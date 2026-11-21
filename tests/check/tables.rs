@@ -111,7 +111,7 @@ fn a_shared_field_whose_rows_are_lists_takes_as_many_ies_as_they_allow() {
             ipv4_address: Some(Ipv4Addr::new(232, 0, 0, 1)),
             ..Default::default()
         },
-        source.clone(),
+        [source.clone()],
     )
     .with_source_ip_address(source);
     let mut message = establishment();

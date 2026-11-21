@@ -145,6 +145,8 @@ impl oxirush_utils::tables::Protocol for Pfcp {
     }
 }
 
+pub use oxirush_utils::tables::Missing;
+
 /// Why a message does not decode or encode.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -221,6 +223,15 @@ pub enum Error {
         /// The clause.
         clause: &'static str,
     },
+    /// A mandatory IE that a message lacks, which its accessor requires
+    /// (`request.cp_f_seid()`).
+    Missing(Missing),
+}
+
+impl From<Missing> for Error {
+    fn from(missing: Missing) -> Self {
+        Self::Missing(missing)
+    }
 }
 
 impl fmt::Display for Error {
@@ -267,6 +278,7 @@ impl fmt::Display for Error {
                     "{field} of {ie} disagrees with its flags or its other fields (TS 29.244 {clause})"
                 )
             }
+            Self::Missing(missing) => write!(f, "{missing}"),
         }
     }
 }

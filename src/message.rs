@@ -27,6 +27,7 @@ use crate::header::Header;
 use crate::known::Known;
 use crate::macros::pfcp_messages;
 use crate::table::{Interfaces, Presence};
+use crate::values::NodeId;
 
 pfcp_messages! {
     1 HeartbeatRequest [SXA SXB SXC N4 N4MB],
@@ -121,6 +122,21 @@ impl Message {
             header: Header::session(seid, sequence),
             body: body.into(),
         }
+    }
+
+    /// The Cause of the message, whichever response it is.
+    pub fn cause(&self) -> Option<CauseValue> {
+        self.body.cause()
+    }
+
+    /// The Node ID of the message, whichever message it is.
+    pub fn node_id(&self) -> Option<&NodeId> {
+        self.body.node_id()
+    }
+
+    /// The Recovery Time Stamp of the message, whichever message it is (§8.2.65).
+    pub fn recovery_time_stamp(&self) -> Option<u32> {
+        self.body.recovery_time_stamp()
     }
 
     /// Decode one message, which `octets` are whole.
@@ -679,6 +695,46 @@ impl Body {
             _ => return None,
         };
         cause.as_ref().map(|cause| cause.value)
+    }
+
+    /// The Node ID of the message, of the node that sends it or that it is about,
+    /// whichever message it is.
+    pub fn node_id(&self) -> Option<&NodeId> {
+        match self {
+            Self::PfdManagementRequest(body) => body.node_id.as_ref(),
+            Self::PfdManagementResponse(body) => body.node_id.as_ref(),
+            Self::AssociationSetupRequest(body) => body.node_id.as_ref(),
+            Self::AssociationSetupResponse(body) => body.node_id.as_ref(),
+            Self::AssociationUpdateRequest(body) => body.node_id.as_ref(),
+            Self::AssociationUpdateResponse(body) => body.node_id.as_ref(),
+            Self::AssociationReleaseRequest(body) => body.node_id.as_ref(),
+            Self::AssociationReleaseResponse(body) => body.node_id.as_ref(),
+            Self::NodeReportRequest(body) => body.node_id.as_ref(),
+            Self::NodeReportResponse(body) => body.node_id.as_ref(),
+            Self::SessionSetDeletionRequest(body) => body.node_id.as_ref(),
+            Self::SessionSetDeletionResponse(body) => body.node_id.as_ref(),
+            Self::SessionSetModificationRequest(body) => body.node_id.as_ref(),
+            Self::SessionSetModificationResponse(body) => body.node_id.as_ref(),
+            Self::SessionEstablishmentRequest(body) => body.node_id.as_ref(),
+            Self::SessionEstablishmentResponse(body) => body.node_id.as_ref(),
+            Self::SessionModificationRequest(body) => body.node_id.as_ref(),
+            Self::SessionDeletionRequest(body) => body.node_id.as_ref(),
+            Self::SessionReportResponse(body) => body.node_id.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// The Recovery Time Stamp of the message, whichever message it is (§8.2.65).
+    pub fn recovery_time_stamp(&self) -> Option<u32> {
+        let stamp = match self {
+            Self::HeartbeatRequest(body) => &body.recovery_time_stamp,
+            Self::HeartbeatResponse(body) => &body.recovery_time_stamp,
+            Self::AssociationSetupRequest(body) => &body.recovery_time_stamp,
+            Self::AssociationSetupResponse(body) => &body.recovery_time_stamp,
+            Self::SessionEstablishmentRequest(body) => &body.recovery_time_stamp,
+            _ => return None,
+        };
+        stamp.as_ref().map(|stamp| stamp.value)
     }
 
     /// Each rule that the message creates, updates or removes more than once (§5.2.1,

@@ -499,7 +499,7 @@ fn overload_of_the_address_of_the_up_f_seid() {
             ..Default::default()
         },
     );
-    let establishment = SessionEstablishmentRequest::new_n4(node_id(SMF), f_seid, pdr, far);
+    let establishment = SessionEstablishmentRequest::new_n4(node_id(SMF), f_seid, [pdr], [far]);
     let message = Message::session(0, 0, establishment);
     smf.request(at(1), UPF, message).unwrap();
     pass(&mut smf, &mut upf, UPF, at(1));

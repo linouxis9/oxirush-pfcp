@@ -285,8 +285,8 @@ fn eps_cups_on_its_interfaces() {
     let sxa = SessionEstablishmentRequest::new_sxa(
         smf.clone(),
         seid.clone(),
-        CreatePdr::new_sxa(PdrId::new(1), pdi()).with_far_id(FarId::new(1)),
-        buffering.clone(),
+        [CreatePdr::new_sxa(PdrId::new(1), pdi()).with_far_id(FarId::new(1))],
+        [buffering.clone()],
     )
     .with_create_bar(CreateBar::new(BarId::new(1)));
     let sxa = Message::session(0, 1, sxa);
@@ -339,8 +339,8 @@ fn eps_cups_on_its_interfaces() {
     let sxb = SessionEstablishmentRequest::new_sxb(
         smf.clone(),
         seid.clone(),
-        CreatePdr::new_sxb(PdrId::new(2), Precedence::new(1), pdi()).with_far_id(FarId::new(2)),
-        forward.clone(),
+        [CreatePdr::new_sxb(PdrId::new(2), Precedence::new(1), pdi()).with_far_id(FarId::new(2))],
+        [forward.clone()],
     )
     .with_create_urr(urr);
     let sxb = Message::session(0, 2, sxb);
@@ -366,8 +366,8 @@ fn eps_cups_on_its_interfaces() {
     let both = SessionEstablishmentRequest::new_sxa(
         smf,
         seid,
-        CreatePdr::new_sxa(PdrId::new(1), pdi()).with_far_id(FarId::new(1)),
-        buffering,
+        [CreatePdr::new_sxa(PdrId::new(1), pdi()).with_far_id(FarId::new(1))],
+        [buffering],
     )
     .with_create_pdr(
         CreatePdr::new_sxb(PdrId::new(2), Precedence::new(1), pdi()).with_far_id(FarId::new(2)),
@@ -470,19 +470,19 @@ fn session_messages_of_each_interface() {
                 SessionEstablishmentRequest::new_sxc(
                     node.clone(),
                     seid.clone(),
-                    CreatePdr::new_sxc(
+                    [CreatePdr::new_sxc(
                         PdrId::new(1),
                         Precedence::new(1),
                         pdi().with_application_id(ApplicationId(b"app".to_vec().into())),
                     )
-                    .with_far_id(FarId::new(1)),
-                    CreateFar::new(
+                    .with_far_id(FarId::new(1))],
+                    [CreateFar::new(
                         FarId::new(1),
                         ApplyAction {
                             drop: true,
                             ..Default::default()
                         },
-                    ),
+                    )],
                 ),
             ),
             Interfaces::SXC,
@@ -495,15 +495,17 @@ fn session_messages_of_each_interface() {
                 SessionEstablishmentRequest::new_n4mb(
                     node.clone(),
                     seid,
-                    CreatePdr::new_n4mb(PdrId::new(1), Precedence::new(1), pdi())
-                        .with_far_id(FarId::new(1)),
-                    CreateFar::new(
+                    [
+                        CreatePdr::new_n4mb(PdrId::new(1), Precedence::new(1), pdi())
+                            .with_far_id(FarId::new(1)),
+                    ],
+                    [CreateFar::new(
                         FarId::new(1),
                         ApplyAction {
                             drop: true,
                             ..Default::default()
                         },
-                    ),
+                    )],
                     MbsSessionN4mbControlInformation::new(MbsSessionIdentifier {
                         tmgi: true,
                         tmgi_field: Some([1, 2, 3, 4, 5, 6]),
@@ -545,7 +547,7 @@ fn node_messages_of_each_interface() {
                 5,
                 PfdManagementRequest::default().with_application_ids_pfds(
                     ApplicationIDsPFDs::new(ApplicationId(b"app".to_vec().into()))
-                        .with_pfd_context(PfdContext::new(pfd)),
+                        .with_pfd_context(PfdContext::new([pfd])),
                 ),
             ),
             Interfaces::SXC,

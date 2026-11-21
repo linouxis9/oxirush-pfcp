@@ -58,7 +58,7 @@ fn far(id: u32) -> CreateFar {
 
 fn establishment() -> Message {
     let seid = FSeid::ipv4(0x1001, SMF);
-    let request = SessionEstablishmentRequest::new_n4(NodeId::Ipv4(SMF), seid, pdr(1), far(1));
+    let request = SessionEstablishmentRequest::new_n4(NodeId::Ipv4(SMF), seid, [pdr(1)], [far(1)]);
     Message::session(0, 7, request)
 }
 

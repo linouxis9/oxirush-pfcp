@@ -249,7 +249,7 @@ fn a_downlink_data_report_has_a_service_information_for_each_pdr() {
         paging_policy_indication: Some(Narrow::new(Number(3))),
         ..Default::default()
     };
-    let report = DownlinkDataReport::new(PdrId::new(1))
+    let report = DownlinkDataReport::new([PdrId::new(1)])
         .with_pdr_id(PdrId::new(2))
         .with_downlink_data_service_information(service.clone())
         .with_downlink_data_service_information(service);

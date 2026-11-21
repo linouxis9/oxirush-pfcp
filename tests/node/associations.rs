@@ -325,7 +325,7 @@ fn session_needs_association() {
     let establishment = Message::session(
         0,
         6,
-        SessionEstablishmentRequest::new_n4(node_id(SMF), f_seid, pdr, far),
+        SessionEstablishmentRequest::new_n4(node_id(SMF), f_seid, [pdr], [far]),
     );
     upf.handle_datagram(at(0), SMF, &establishment.encode().unwrap());
     assert_eq!(
@@ -378,7 +378,7 @@ fn node_report_and_session_sets() {
         ),
         (
             true,
-            SessionSetModificationRequest::new(node_id(SMF), change).into(),
+            SessionSetModificationRequest::new(node_id(SMF), [change]).into(),
             SessionSetModificationResponse::new(node_id(UPF), accepted()).into(),
         ),
     ];
@@ -705,7 +705,7 @@ fn peers_on_one_address() {
             let establishment = Message::session(
                 0,
                 2,
-                SessionEstablishmentRequest::new_n4(fqdn(name), f_seid, pdr, far),
+                SessionEstablishmentRequest::new_n4(fqdn(name), f_seid, [pdr], [far]),
             );
             upf.handle_datagram(at(1), peer, &establishment.encode().unwrap());
             let (received, _) = request(&mut upf);

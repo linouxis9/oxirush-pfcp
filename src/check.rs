@@ -758,7 +758,7 @@ impl oxirush_utils::tables::Checking for crate::Pfcp {
         }
     }
 
-    fn of_no_row(path: &str, ie: &crate::ie::RawIe) -> Option<Deviation> {
+    fn of_no_row(path: &str, _table: &'static Table, ie: &crate::ie::RawIe) -> Option<Deviation> {
         let (clause, kind) = match ie.ie_type {
             VENDOR.. if ie.enterprise_id.is_none_or(|id| id == 10415) => {
                 ("8.1.1", DeviationKind::VendorId)

@@ -504,3 +504,37 @@ fn the_spare_bits_of_a_header_are_in_their_places() {
         assert_eq!(Message::decode(&octets).unwrap().header, header);
     }
 }
+
+#[test]
+fn a_mandatory_ie_of_a_received_message_is_required_by_name() {
+    let mut message = establishment();
+    let request = message.body.as_session_establishment_request_mut().unwrap();
+    assert_eq!(request.create_pdr().map(<[_]>::len), Ok(2));
+    let pdi = request.create_pdr().unwrap()[0].pdi().unwrap();
+    assert_eq!(
+        pdi.source_interface().map(|from| from.interface_value),
+        Ok(SourceInterfaceValue::Access)
+    );
+    request.clear_cp_f_seid();
+    let missing = request.cp_f_seid().unwrap_err();
+    let named = "the mandatory CP F-SEID of the PFCP Session Establishment Request \
+                 (Table 7.5.2.1-1) is missing";
+    assert_eq!(missing.to_string(), named);
+    assert_eq!(Error::from(missing).to_string(), named);
+}
+
+#[test]
+fn the_node_id_cause_and_recovery_time_stamp_are_read_of_any_message() {
+    let smf = NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 1));
+    let setup = Message::node(
+        1,
+        AssociationSetupRequest::new(smf.clone(), RecoveryTimeStamp::new(7)),
+    );
+    assert_eq!(
+        (setup.node_id(), setup.cause(), setup.recovery_time_stamp()),
+        (Some(&smf), None, Some(7))
+    );
+    let establishment = establishment();
+    assert_eq!(establishment.node_id(), Some(&smf));
+    assert_eq!(heartbeat_request().node_id(), None);
+}

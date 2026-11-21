@@ -111,7 +111,7 @@ fn establishment(from: SocketAddr, cp_seid: u64) -> Message {
             ..Default::default()
         },
     );
-    Message::session(0, 0, SessionEstablishmentRequest::new_n4(node_id(from), f_seid, pdr, far))
+    Message::session(0, 0, SessionEstablishmentRequest::new_n4(node_id(from), f_seid, [pdr], [far]))
 }
 
 /// What a node keeps of the load and overload of its peers, checked: each is of a session

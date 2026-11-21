@@ -1294,7 +1294,7 @@ fn requests_go_to_port_8805() {
     let establishment = Message::session(
         0,
         2,
-        SessionEstablishmentRequest::new_n4(node_id(SMF), f_seid, pdr, far),
+        SessionEstablishmentRequest::new_n4(node_id(SMF), f_seid, [pdr], [far]),
     );
     upf.handle_datagram(at(11), ephemeral, &establishment.encode().unwrap());
     let (received, _) = request(&mut upf);

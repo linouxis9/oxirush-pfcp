@@ -17,7 +17,7 @@ use oxirush_pfcp::*;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // An SMF builds a Session Establishment Request with one uplink PDR and its FAR.
     // The UPF chooses the F-TEID. `new()` takes the mandatory IEs (`new_n4()` when they
-    // differ between interfaces) and `with_*()` adds the optional ones
+    // differ between interfaces), a list as its values, and `with_*()` adds the others
     let smf = Ipv4Addr::new(10, 0, 0, 1);
     let access = SourceInterface::new(SourceInterfaceValue::Access);
     let pdi = Pdi::new(access).with_local_f_teid(FTeid::choose_ipv4());
@@ -27,17 +27,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let forward = ApplyAction { forw: true, ..Default::default() };
     let far = CreateFar::new(FarId::new(1), forward).with_forwarding_parameters(to);
     let cp_f_seid = FSeid::ipv4(0x1001, smf);
-    let request = SessionEstablishmentRequest::new_n4(NodeId::Ipv4(smf), cp_f_seid, pdr, far);
+    let request = SessionEstablishmentRequest::new_n4(NodeId::Ipv4(smf), cp_f_seid, [pdr], [far]);
     let octets = Message::session(0, 7, request).encode()?;
     assert_eq!((octets.len(), &hex::encode(&octets)[..8]), (109, "21320069"));
 
-    // The UPF decodes it and reads its IEs as typed fields
+    // The UPF decodes it and reads its IEs. A mandatory IE has an accessor, whose error
+    // names the IE that a faulty message lacks
     let message = Message::decode(&octets)?;
     assert_eq!(message.to_string(), "PFCP Session Establishment Request (SEID 0x0, sequence 7)");
-    let Body::SessionEstablishmentRequest(request) = &message.body else { unreachable!() };
-    let pdi = request.create_pdr[0].pdi.as_ref().ok_or("no PDI")?;
-    let from = pdi.source_interface.as_ref().ok_or("no Source Interface")?;
-    assert_eq!(request.create_pdr.len(), 1);
+    let request = message.body.as_session_establishment_request().ok_or("another message")?;
+    let from = request.create_pdr()?[0].pdi()?.source_interface()?;
+    assert_eq!(request.create_pdr()?.len(), 1);
     assert_eq!(from.interface_value, SourceInterfaceValue::Access);
 
     // check() reports nothing on N4. On Sxa, a Create PDR has no Precedence
@@ -65,7 +65,7 @@ hex = "0.4" # for the examples of this page
 | `endpoint` | `Endpoint`, a `Node` on a UDP socket | `std`, a Tokio runtime |
 
 The crate is `no_std` with `alloc`, and is written with the fields and tables
-of oxirush-utils 0.3. The minimum supported Rust version is 1.88.
+of oxirush-utils 0.4. The minimum supported Rust version is 1.88.
 
 ## Set up an association between an SMF and a UPF
 
@@ -162,11 +162,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-## Decode a message and read its IEs
+## Read and change the IEs of a message
 
 A message has a header and a body. The body is a struct for each message type,
-with one field for each row of its table in the specification. Each IE has its
-own type.
+with one public field for each row of its table in the specification: an
+`Option` of a row there once, a `Vec` of a list, a struct of the content of a
+grouped IE. Each IE has its own type, and codes are named values.
+
+`as_<message>()` and `as_<message>_mut()` give the message that a body is. A
+mandatory row also has an accessor of its name, `cause()`, which a received
+message may lack: it gives the value, or an error that names the IE and its
+table. `message.cause()`, `node_id()` and `recovery_time_stamp()` read those
+IEs of any message. In place, `set_<row>()` gives a row its value,
+`push_<row>()` adds one to a list and `clear_<row>()` removes it.
 
 ```rust
 use std::net::Ipv4Addr;
@@ -177,16 +185,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The response of a UPF: its Node ID, the Cause and the F-SEID that it chose
     let response = "2133002b000000000000100100000700003c0005000a0000020013000101\
                     0039000d0200000000000020010a000002";
-    let octets = hex::decode(response)?;
-    let message = Message::decode(&octets)?;
-    let Body::SessionEstablishmentResponse(response) = &message.body else { unreachable!() };
-    let cause = response.cause.as_ref().ok_or("no Cause")?.value;
-    let up_f_seid = response.up_f_seid.as_ref().ok_or("no F-SEID")?;
+    let mut message = Message::decode(&hex::decode(response)?)?;
     let established = "PFCP Session Establishment Response (SEID 0x1001, sequence 7)";
     assert_eq!(message.to_string(), established);
+    assert_eq!(message.node_id(), Some(&NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 2))));
+    let response = message.body.as_session_establishment_response().ok_or("another message")?;
+    let cause = response.cause()?.value;
     assert_eq!(cause, CauseValue::RequestAccepted);
     assert_eq!((cause.to_string(), cause.value()), ("Request accepted (success)".into(), 1));
+    let up_f_seid = response.up_f_seid.as_ref().ok_or("no F-SEID")?;
     assert_eq!((up_f_seid.seid, up_f_seid.ipv4), (0x2001, Some(Ipv4Addr::new(10, 0, 0, 2))));
+
+    // A test changes it in place: a rejection, without the F-SEID
+    let response = message.body.as_session_establishment_response_mut().ok_or("another message")?;
+    response.set_cause(Cause::new(CauseValue::NoResourcesAvailable));
+    response.clear_up_f_seid();
+    let rejected = Message::decode(&message.encode()?)?;
+    assert_eq!(rejected.cause(), Some(CauseValue::NoResourcesAvailable));
+    assert!(rejected.check(Interfaces::N4).is_empty());
+
+    // Without its Cause, the response is refused by name
+    let response = message.body.as_session_establishment_response_mut().ok_or("another message")?;
+    response.clear_cause();
+    let missing = "the mandatory Cause of the PFCP Session Establishment Response \
+                   (Table 7.5.3.1-1) is missing";
+    assert_eq!(response.cause().unwrap_err().to_string(), missing);
     Ok(())
 }
 ```
@@ -220,7 +243,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let modification = SessionModificationRequest::default()
         .with_create_pdr(pdr.clone())
         .with_remove_pdr(RemovePdr::new(PdrId::new(3)));
-    pdr.pdr_id = None;
+    pdr.clear_pdr_id();
     let request = Message::session(0x2001, 8, modification.with_create_pdr(pdr));
     let found: Vec<_> = request.check(Interfaces::N4).iter().map(ToString::to_string).collect();
     assert_eq!(found, [
@@ -229,14 +252,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "the message changes PDR 3 more than once (TS 29.244 6.3.3.2), at /pfcp",
     ]);
 
-    // Build the response from the first deviation that has a Cause
+    // Build the response from the first deviation that has a Cause and an offending IE
     let checked = request.check(Interfaces::N4);
-    let deviation = checked.into_iter().find(|found| found.cause.is_some()).ok_or("none")?;
-    let response = SessionModificationResponse {
-        cause: deviation.cause.map(Cause::new),
-        offending_ie: deviation.offending_ie().map(OffendingIe::new),
-        ..Default::default()
-    };
+    let first = checked.iter().find_map(|found| Some((found.cause?, found.offending_ie()?)));
+    let (cause, ie) = first.ok_or("none")?;
+    let response = SessionModificationResponse::new(Cause::new(cause))
+        .with_offending_ie(OffendingIe::new(ie));
     let answer = Message::session(0x1001, request.header.sequence, response);
     assert_eq!(answer.to_string(), "PFCP Session Modification Response (SEID 0x1001, sequence 8)");
     let octets = "213500170000000000001001000008000013000143002800020038";

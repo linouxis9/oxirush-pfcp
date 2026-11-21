@@ -177,7 +177,7 @@ fn established_on(smf: &mut Node, upf: &mut Node, now: Duration, address: Ipv4Ad
             ..Default::default()
         },
     );
-    let establishment = SessionEstablishmentRequest::new_n4(node_id(SMF), f_seid, pdr, far);
+    let establishment = SessionEstablishmentRequest::new_n4(node_id(SMF), f_seid, [pdr], [far]);
     smf.request(now, UPF, Message::session(0, 0, establishment))
         .unwrap();
     pass(smf, upf, UPF, now);
@@ -323,7 +323,7 @@ fn establishment(cp_seid: u64) -> Message {
     Message::session(
         0,
         0,
-        SessionEstablishmentRequest::new_n4(node_id(SMF), f_seid, pdr, far),
+        SessionEstablishmentRequest::new_n4(node_id(SMF), f_seid, [pdr], [far]),
     )
 }
 

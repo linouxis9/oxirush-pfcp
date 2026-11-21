@@ -306,7 +306,8 @@ fn a_bundle_of_an_f_seid_address_is_taken_as_its_messages_alone() {
                     ..Default::default()
                 },
             );
-            let establishment = SessionEstablishmentRequest::new_n4(node_id(SMF), f_seid, pdr, far);
+            let establishment =
+                SessionEstablishmentRequest::new_n4(node_id(SMF), f_seid, [pdr], [far]);
             let message = Message::session(0, 0, establishment);
             smf.request(at(1), UPF, message).unwrap();
             pass(&mut smf, &mut upf, UPF, at(1));

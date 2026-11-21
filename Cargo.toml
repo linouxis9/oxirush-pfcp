@@ -41,7 +41,7 @@ spec = []
 [dependencies]
 pastey = "0.2"
 tokio = { version = "1.38", features = ["macros", "net", "rt", "sync", "time"], optional = true }
-oxirush-utils = { version = "0.3.0", default-features = false, features = ["alloc", "fields", "tables"] }
+oxirush-utils = { version = "0.4.0", default-features = false, features = ["alloc", "fields", "tables"] }
 
 [dev-dependencies]
 hex = "0.4.3"
@@ -88,8 +88,7 @@ rustdoc-args = ["--cfg", "docsrs"]
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)'] }
 
-# tree::Takes of oxirush-utils, its trees that hold the names of the crate without copying
-# them, and its fields are not released yet: every crate of the build takes oxirush-utils
-# from this revision until its next release.
+# oxirush-utils 0.4.0 is not released yet: every crate of the build takes oxirush-utils
+# from this revision until it is.
 [patch.crates-io]
-oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "5d22965aee97b66f962dcc72d7fbbd2d682c0a7f" }
+oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "ee04f4eff50c2f099884479e7f71965ea546cd9e" }

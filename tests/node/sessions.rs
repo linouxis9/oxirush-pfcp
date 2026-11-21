@@ -161,7 +161,7 @@ fn a_session_follows_its_f_seids() {
             ..Default::default()
         },
     );
-    let establishment = SessionEstablishmentRequest::new_n4(node_id(SMF), f_seid, pdr, far);
+    let establishment = SessionEstablishmentRequest::new_n4(node_id(SMF), f_seid, [pdr], [far]);
     smf.request(at(0), UPF, Message::session(0, 0, establishment))
         .unwrap();
     pass(&mut smf, &mut upf, UPF, at(0));
@@ -263,7 +263,7 @@ fn sessions_that_end_without_a_procedure() {
         Message::session(
             0,
             0,
-            SessionEstablishmentRequest::new_n4(node_id(SMF), f_seid, pdr, far),
+            SessionEstablishmentRequest::new_n4(node_id(SMF), f_seid, [pdr], [far]),
         ),
     )
     .unwrap();
@@ -571,7 +571,7 @@ fn a_seid_of_zero_is_of_no_session() {
     let again = Message::session(
         0,
         0,
-        SessionEstablishmentRequest::new_n4(node_id(SMF), f_seid, pdr, far),
+        SessionEstablishmentRequest::new_n4(node_id(SMF), f_seid, [pdr], [far]),
     );
     assert!(smf.request(at(3), UPF, again).is_ok());
     let (mut smf, mut upf) = associated(at(0));
@@ -624,7 +624,7 @@ fn a_peer_seid_of_zero_is_kept_by_no_session() {
     let establishment = Message::session(
         0,
         40,
-        SessionEstablishmentRequest::new_n4(node_id(SMF), zero.clone(), pdr, far),
+        SessionEstablishmentRequest::new_n4(node_id(SMF), zero.clone(), [pdr], [far]),
     );
     upf.handle_datagram(at(1), SMF, &establishment.encode().unwrap());
     assert_eq!(violations(&mut upf), [ViolationKind::SeidZero]);
@@ -752,7 +752,7 @@ fn upf_of_set(
     let establishment = Message::session(
         0,
         2,
-        SessionEstablishmentRequest::new_n4(node_id.clone(), f_seid, pdr, far),
+        SessionEstablishmentRequest::new_n4(node_id.clone(), f_seid, [pdr], [far]),
     );
     upf.handle_datagram(at(0), *from, &establishment.encode().unwrap());
     let (received, _) = request(&mut upf);
@@ -2015,7 +2015,7 @@ fn a_peer_at_its_ipv4_mapped_address_is_its_ipv4_address() {
         Pdi::new(SourceInterface::new(SourceInterfaceValue::Access)),
     );
     let far = CreateFar::new(FarId::new(1), ApplyAction::default());
-    let establishment = SessionEstablishmentRequest::new_n4(node_id(SMF), cp_f_seid, pdr, far);
+    let establishment = SessionEstablishmentRequest::new_n4(node_id(SMF), cp_f_seid, [pdr], [far]);
     let establishment = Message::session(0, 0, establishment);
     smf.request(at(0), mapped(UPF), establishment).unwrap();
     carry(&mut smf, &mut upf, UPF, SMF);

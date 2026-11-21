@@ -108,8 +108,8 @@ async fn an_smf_and_a_upf_set_up_an_association_and_a_session() {
         let request = SessionEstablishmentRequest::new_n4(
             NodeId::Ipv4(Ipv4Addr::LOCALHOST),
             f_seid,
-            pdr,
-            far,
+            [pdr],
+            [far],
         );
         let response = within(smf.request(upf_address, Message::session(0, 0, request)))
             .await
@@ -211,7 +211,7 @@ async fn both_ways_at_once() {
             Message::session(
                 0,
                 0,
-                SessionEstablishmentRequest::new_n4(node_id, f_seid, pdr, far),
+                SessionEstablishmentRequest::new_n4(node_id, f_seid, [pdr], [far]),
             ),
         );
         tokio::pin!(report, establishment);

@@ -2,10 +2,19 @@
 
 All notable changes to `oxirush-pfcp` are recorded here.
 
-## Unreleased
+## 0.2.0 - unreleased
 
 ### Added
 
+- Each row of a message or of a grouped IE has `set_<row>()`, which gives it its value
+  in place, `push_<row>()`, which adds one to a list, and `clear_<row>()`, which
+  removes it. A body has `as_<message>()` and `as_<message>_mut()`, the message that it
+  is or `None`.
+- A mandatory row has an accessor named as its field: `request.cp_f_seid()` gives the
+  value, or the values of a list, or `Missing`, which names the IE, the message and its
+  table, as a received message may lack it. `Error::Missing` holds it.
+- `Message::cause()`, `node_id()` and `recovery_time_stamp()` read those IEs of any
+  message.
 - `request_of()`: the request that a response of Table 7.3-1 answers, which is the type
   before it, as 50, the Session Establishment Request, of 51. It is `None` for a
   request, for 11, the Version Not Supported Response, which answers a message of any
@@ -18,6 +27,14 @@ All notable changes to `oxirush-pfcp` are recorded here.
   messages, and `tests/wireshark/compare.py` compares its PDML with the crate's reading field
   by field, by the mapping of `tests/wireshark/mapping.tsv`; each difference is a row of
   `tests/wireshark/known.tsv`, with its clause.
+
+### Changed
+
+- Breaking: `new()` takes a mandatory row that is a list as its values, in any
+  collection or iterator: `SessionEstablishmentRequest::new_n4(node, f_seid, pdr, far)`
+  becomes `new_n4(node, f_seid, [pdr], [far])`.
+- The crate is written with oxirush-utils 0.4, which is not released yet: the build
+  takes it by revision.
 
 ### Removed
 

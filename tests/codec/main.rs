@@ -57,19 +57,15 @@ fn establishment() -> Message {
     .with_far_id(FarId::new(2));
     let smf = Ipv4Addr::new(10, 0, 0, 1);
     let seid = FSeid::ipv4(0x1001, smf);
-    let request = SessionEstablishmentRequest::new_n4(
-        NodeId::Ipv4(smf),
-        seid,
-        uplink,
-        CreateFar::new(
-            FarId::new(1),
-            ApplyAction {
-                forw: true,
-                ..Default::default()
-            },
-        ),
-    )
-    .with_create_pdr(downlink);
+    let forward = CreateFar::new(
+        FarId::new(1),
+        ApplyAction {
+            forw: true,
+            ..Default::default()
+        },
+    );
+    let request =
+        SessionEstablishmentRequest::new_n4(NodeId::Ipv4(smf), seid, [uplink, downlink], [forward]);
     Message::session(0, 7, request)
 }
 

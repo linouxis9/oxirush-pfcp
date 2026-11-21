@@ -663,21 +663,21 @@ fn a_condition_reads_the_rows_of_the_interface_alone() {
         Message::session(
             0,
             1,
-            SessionEstablishmentRequest::new_sxa(node.clone(), seid.clone(), pdr, far),
+            SessionEstablishmentRequest::new_sxa(node.clone(), seid.clone(), [pdr], [far]),
         )
     };
     let sxb = |pdr: CreatePdr| {
         Message::session(
             0,
             1,
-            SessionEstablishmentRequest::new_sxb(node.clone(), seid.clone(), pdr, far.clone()),
+            SessionEstablishmentRequest::new_sxb(node.clone(), seid.clone(), [pdr], [far.clone()]),
         )
     };
     let n4 = |pdr: CreatePdr, far: CreateFar| {
         Message::session(
             0,
             1,
-            SessionEstablishmentRequest::new_n4(node.clone(), seid.clone(), pdr, far),
+            SessionEstablishmentRequest::new_n4(node.clone(), seid.clone(), [pdr], [far]),
         )
     };
     let at = |message: &Message, interface| -> Vec<(String, DeviationKind, Option<CauseValue>)> {

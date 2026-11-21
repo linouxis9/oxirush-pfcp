@@ -810,8 +810,8 @@ mod tests {
         let mut request = SessionEstablishmentRequest::new_n4(
             NodeId::Ipv4([10, 0, 0, 1].into()),
             f_seid,
-            pdr.clone(),
-            far,
+            [pdr.clone()],
+            [far],
         )
         .with_create_pdr(pdr)
         .with_create_bar(CreateBar::new(BarId::new(1)));

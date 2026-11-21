@@ -87,7 +87,7 @@ pub fn establishment(pdrs: u16) -> Vec<u8> {
         labels.push(label.len() as u8);
         labels.extend_from_slice(label.as_bytes());
     }
-    let mut request = SessionEstablishmentRequest::new_n4(NodeId::Fqdn(labels.into()), seid, pdr(1, true), far(1, true));
+    let mut request = SessionEstablishmentRequest::new_n4(NodeId::Fqdn(labels.into()), seid, [pdr(1, true)], [far(1, true)]);
     for id in 2..=pdrs {
         request = request.with_create_pdr(pdr(id, id % 2 == 1));
     }

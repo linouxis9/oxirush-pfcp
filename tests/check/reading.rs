@@ -291,7 +291,7 @@ fn a_message_is_checked_as_its_octets_whatever_holds_them() {
     by_octets.raw.push(bad);
     let of = |pdr: CreatePdr| {
         let seid = FSeid::ipv4(1, SMF);
-        let request = SessionEstablishmentRequest::new_n4(NodeId::Ipv4(SMF), seid, pdr, far(1));
+        let request = SessionEstablishmentRequest::new_n4(NodeId::Ipv4(SMF), seid, [pdr], [far(1)]);
         Message::session(0, 1, request)
     };
     assert_eq!(
