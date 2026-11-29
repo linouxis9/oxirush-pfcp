@@ -33,8 +33,7 @@ All notable changes to `oxirush-pfcp` are recorded here.
 - Breaking: `new()` takes a mandatory row that is a list as its values, in any
   collection or iterator: `SessionEstablishmentRequest::new_n4(node, f_seid, pdr, far)`
   becomes `new_n4(node, f_seid, [pdr], [far])`.
-- The crate is written with oxirush-utils 0.4, which is not released yet: the build
-  takes it by revision.
+- The crate takes oxirush-utils 0.4.
 
 ### Removed
 
