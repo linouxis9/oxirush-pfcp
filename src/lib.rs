@@ -20,8 +20,17 @@
 //! and Sxa, Sxb and Sxc in the EPC.
 //!
 //! - [`Message`] decodes and encodes a message, byte for byte. Its [`Body`] is a struct
-//!   for each message type of Table 7.3-1, with one field for each row of its table.
-//!   Each IE has its own type, with the fields of its figure in clause 8.2.
+//!   for each message type of Table 7.3-1, with one field for each row of its table:
+//!   an `Option` of a row there once, a `Vec` of a list, the struct of a grouped IE.
+//!   Each IE has its own type, with the fields of its figure in clause 8.2, and codes
+//!   are named values.
+//! - A message or a grouped IE is built with `new()`, which takes its mandatory IEs (a
+//!   list for one that repeats), and `with_<row>()`; `set_<row>()`, `push_<row>()` and
+//!   `clear_<row>()` change it in place. A mandatory row has an accessor of its name,
+//!   which gives [`Error::Missing`] where a received message lacks it. A body gives the
+//!   message that it is with `as_<message>()` and `as_<message>_mut()`, and
+//!   [`Message::cause`], [`Message::node_id`] and [`Message::recovery_time_stamp`] read
+//!   those IEs of any message.
 //! - [`Message::check`] validates one message against TS 29.244 on an interface: the
 //!   IE tables of clause 7 and the values of clause 8.2. It returns each deviation with
 //!   its clause and the Cause of the answer. [`Message::check_with`] also validates a

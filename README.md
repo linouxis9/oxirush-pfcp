@@ -16,8 +16,9 @@ use oxirush_pfcp::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     // An SMF builds a Session Establishment Request with one uplink PDR and its FAR.
-    // The UPF chooses the F-TEID. `new()` takes the mandatory IEs (`new_n4()` when they
-    // differ between interfaces), a list as its values, and `with_*()` adds the others
+    // The UPF chooses the F-TEID. `new()` takes the mandatory IEs (a list for one that
+    // repeats; `new_n4()` when they differ between interfaces), and `with_*()` adds the
+    // others
     let smf = Ipv4Addr::new(10, 0, 0, 1);
     let access = SourceInterface::new(SourceInterfaceValue::Access);
     let pdi = Pdi::new(access).with_local_f_teid(FTeid::choose_ipv4());
@@ -164,17 +165,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Read and change the IEs of a message
 
-A message has a header and a body. The body is a struct for each message type,
-with one public field for each row of its table in the specification: an
-`Option` of a row there once, a `Vec` of a list, a struct of the content of a
-grouped IE. Each IE has its own type, and codes are named values.
-
-`as_<message>()` and `as_<message>_mut()` give the message that a body is. A
-mandatory row also has an accessor of its name, `cause()`, which a received
-message may lack: it gives the value, or an error that names the IE and its
-table. `message.cause()`, `node_id()` and `recovery_time_stamp()` read those
-IEs of any message. In place, `set_<row>()` gives a row its value,
-`push_<row>()` adds one to a list and `clear_<row>()` removes it.
+A body is a struct for each message type. A mandatory IE has an accessor that
+names it when a message lacks it, and `set_`, `push_` and `clear_` change a
+message in place.
 
 ```rust
 use std::net::Ipv4Addr;
@@ -193,6 +186,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cause = response.cause()?.value;
     assert_eq!(cause, CauseValue::RequestAccepted);
     assert_eq!((cause.to_string(), cause.value()), ("Request accepted (success)".into(), 1));
+    // The F-SEID is conditional: it is a field, without an accessor
     let up_f_seid = response.up_f_seid.as_ref().ok_or("no F-SEID")?;
     assert_eq!((up_f_seid.seid, up_f_seid.ipv4), (0x2001, Some(Ipv4Addr::new(10, 0, 0, 2))));
 
