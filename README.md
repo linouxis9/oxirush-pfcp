@@ -32,14 +32,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let octets = Message::session(0, 7, request).encode()?;
     assert_eq!((octets.len(), &hex::encode(&octets)[..8]), (109, "21320069"));
 
-    // The UPF decodes it and reads its IEs. A mandatory IE has an accessor, whose error
-    // names the IE that a faulty message lacks
+    // The UPF decodes it and reads its IEs. Each IE has an accessor, whose error names
+    // the IE that a message lacks
     let message = Message::decode(&octets)?;
     assert_eq!(message.to_string(), "PFCP Session Establishment Request (SEID 0x0, sequence 7)");
-    let request = message.body.as_session_establishment_request().ok_or("another message")?;
+    let request = message.as_session_establishment_request()?;
     let from = request.create_pdr()?[0].pdi()?.source_interface()?;
-    assert_eq!(request.create_pdr()?.len(), 1);
-    assert_eq!(from.interface_value, SourceInterfaceValue::Access);
+    assert_eq!((request.create_pdr()?.len(), from), (1, SourceInterfaceValue::Access));
 
     // check() reports nothing on N4. On Sxa, a Create PDR has no Precedence
     assert!(message.check(Interfaces::N4).is_empty());
@@ -66,7 +65,7 @@ hex = "0.4" # for the examples of this page
 | `endpoint` | `Endpoint`, a `Node` on a UDP socket | `std`, a Tokio runtime |
 
 The crate is `no_std` with `alloc`, and is written with the fields and tables
-of oxirush-utils 0.4. The minimum supported Rust version is 1.88.
+of oxirush-utils 0.5. The minimum supported Rust version is 1.88.
 
 ## Set up an association between an SMF and a UPF
 
@@ -165,9 +164,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Read and change the IEs of a message
 
-A body is a struct for each message type. A mandatory IE has an accessor that
-names it when a message lacks it, and `set_`, `push_` and `clear_` change a
-message in place.
+Each IE has an accessor that names it when a message lacks it, and an IE of one
+field gives its value. `set_`, `push_` and `clear_` change a message in place.
 
 ```rust
 use std::net::Ipv4Addr;
@@ -182,16 +180,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let established = "PFCP Session Establishment Response (SEID 0x1001, sequence 7)";
     assert_eq!(message.to_string(), established);
     assert_eq!(message.node_id(), Some(&NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 2))));
-    let response = message.body.as_session_establishment_response().ok_or("another message")?;
-    let cause = response.cause()?.value;
+    let response = message.as_session_establishment_response()?;
+    let cause = response.cause()?;
     assert_eq!(cause, CauseValue::RequestAccepted);
     assert_eq!((cause.to_string(), cause.value()), ("Request accepted (success)".into(), 1));
-    // The F-SEID is conditional: it is a field, without an accessor
-    let up_f_seid = response.up_f_seid.as_ref().ok_or("no F-SEID")?;
+    let up_f_seid = response.up_f_seid()?;
     assert_eq!((up_f_seid.seid, up_f_seid.ipv4), (0x2001, Some(Ipv4Addr::new(10, 0, 0, 2))));
 
     // A test changes it in place: a rejection, without the F-SEID
-    let response = message.body.as_session_establishment_response_mut().ok_or("another message")?;
+    let response = message.as_session_establishment_response_mut()?;
     response.set_cause(Cause::new(CauseValue::NoResourcesAvailable));
     response.clear_up_f_seid();
     let rejected = Message::decode(&message.encode()?)?;
@@ -199,7 +196,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(rejected.check(Interfaces::N4).is_empty());
 
     // Without its Cause, the response is refused by name
-    let response = message.body.as_session_establishment_response_mut().ok_or("another message")?;
+    let response = message.as_session_establishment_response_mut()?;
     response.clear_cause();
     let missing = "the mandatory Cause of the PFCP Session Establishment Response \
                    (Table 7.5.3.1-1) is missing";

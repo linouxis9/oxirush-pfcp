@@ -511,10 +511,7 @@ fn a_mandatory_ie_of_a_received_message_is_required_by_name() {
     let request = message.body.as_session_establishment_request_mut().unwrap();
     assert_eq!(request.create_pdr().map(<[_]>::len), Ok(2));
     let pdi = request.create_pdr().unwrap()[0].pdi().unwrap();
-    assert_eq!(
-        pdi.source_interface().map(|from| from.interface_value),
-        Ok(SourceInterfaceValue::Access)
-    );
+    assert_eq!(pdi.source_interface(), Ok(SourceInterfaceValue::Access));
     request.clear_cp_f_seid();
     let missing = request.cp_f_seid().unwrap_err();
     let named = "the mandatory CP F-SEID of the PFCP Session Establishment Request \
@@ -537,4 +534,34 @@ fn the_node_id_cause_and_recovery_time_stamp_are_read_of_any_message() {
     let establishment = establishment();
     assert_eq!(establishment.node_id(), Some(&smf));
     assert_eq!(heartbeat_request().node_id(), None);
+}
+
+#[test]
+fn the_ies_of_a_received_message_are_read_by_their_rows() -> Result<(), Error> {
+    let message = establishment();
+
+    // The message of its type, or an error that names both
+    let request = message.as_session_establishment_request()?;
+    let wrong = heartbeat_request()
+        .as_session_establishment_request()
+        .unwrap_err();
+    let named = "the message is the PFCP Heartbeat Request, not the PFCP Session \
+                 Establishment Request";
+    assert_eq!(wrong.to_string(), named);
+    assert_eq!(Error::from(wrong).to_string(), named);
+
+    // An IE of one field gives its value; another IE, itself
+    let pdr = &request.create_pdr()?[0];
+    assert_eq!((pdr.pdr_id()?, pdr.precedence()?), (1, 255));
+    assert_eq!(pdr.pdi()?.source_interface()?, SourceInterfaceValue::Access);
+    assert!(pdr.pdi()?.local_f_teid()?.ch);
+    assert_eq!(request.cp_f_seid()?.seid, 0x1001);
+
+    // An optional IE that the reader requires: the same error, without "mandatory"
+    assert!(request.pdn_type.is_none());
+    let missing = request.pdn_type().unwrap_err().to_string();
+    let named = "the PDN Type of the PFCP Session Establishment Request (Table 7.5.2.1-1) \
+                 is missing";
+    assert_eq!(missing, named);
+    Ok(())
 }

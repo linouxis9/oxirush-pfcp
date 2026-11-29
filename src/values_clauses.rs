@@ -1218,3 +1218,6 @@ listed_value!(
     MacAddressesDetected,
     MacAddressesRemoved
 );
+
+// The values written by hand read as themselves: the accessor of their row gives the value.
+oxirush_utils::reads_itself!(FqCsid);

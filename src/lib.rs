@@ -26,9 +26,10 @@
 //!   are named values.
 //! - A message or a grouped IE is built with `new()`, which takes its mandatory IEs (a
 //!   list for one that repeats), and `with_<row>()`; `set_<row>()`, `push_<row>()` and
-//!   `clear_<row>()` change it in place. A mandatory row has an accessor of its name,
-//!   which gives [`Error::Missing`] where a received message lacks it. A body gives the
-//!   message that it is with `as_<message>()` and `as_<message>_mut()`, and
+//!   `clear_<row>()` change it in place. Each row has an accessor of its name, which
+//!   gives the value of an IE of one field, or the IE, and [`Error::Missing`] where a
+//!   received message lacks it; the field stays for an IE that may be absent. A message
+//!   gives the message of a type with `as_<message>()`, or [`Error::WrongMessage`], and
 //!   [`Message::cause`], [`Message::node_id`] and [`Message::recovery_time_stamp`] read
 //!   those IEs of any message.
 //! - [`Message::check`] validates one message against TS 29.244 on an interface: the
@@ -154,7 +155,7 @@ impl oxirush_utils::tables::Protocol for Pfcp {
     }
 }
 
-pub use oxirush_utils::tables::Missing;
+pub use oxirush_utils::tables::{Missing, WrongMessage};
 
 /// Why a message does not decode or encode.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -232,9 +233,18 @@ pub enum Error {
         /// The clause.
         clause: &'static str,
     },
-    /// A mandatory IE that a message lacks, which its accessor requires
+    /// An IE that a message lacks, which its accessor requires
     /// (`request.cp_f_seid()`).
     Missing(Missing),
+    /// A message of another type than the one that its accessor asks for
+    /// (`message.as_session_establishment_request()`).
+    WrongMessage(WrongMessage),
+}
+
+impl From<WrongMessage> for Error {
+    fn from(wrong: WrongMessage) -> Self {
+        Self::WrongMessage(wrong)
+    }
 }
 
 impl From<Missing> for Error {
@@ -288,6 +298,7 @@ impl fmt::Display for Error {
                 )
             }
             Self::Missing(missing) => write!(f, "{missing}"),
+            Self::WrongMessage(wrong) => write!(f, "{wrong}"),
         }
     }
 }

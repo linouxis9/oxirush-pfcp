@@ -10,9 +10,13 @@ All notable changes to `oxirush-pfcp` are recorded here.
   in place, `push_<row>()`, which adds one to a list, and `clear_<row>()`, which
   removes it. A body has `as_<message>()` and `as_<message>_mut()`, the message that it
   is or `None`.
-- A mandatory row has an accessor named as its field: `request.cp_f_seid()` gives the
-  value, or the values of a list, or `Missing`, which names the IE, the message and its
-  table, as a received message may lack it. `Error::Missing` holds it.
+- Each row has an accessor named as its field: `request.cp_f_seid()` gives the IE, or
+  its value where it has one field (`response.cause()` is the `CauseValue`), or the
+  values of a list, or `Missing`, which names the IE, the message and its table, as a
+  received message may lack it. `Error::Missing` holds it. The field stays for an IE
+  that may be absent.
+- `message.as_<message>()` and `as_<message>_mut()`: the message of a type, or
+  `Error::WrongMessage`, which names the type asked for and the type of the message.
 - `Message::cause()`, `node_id()` and `recovery_time_stamp()` read those IEs of any
   message.
 - `request_of()`: the request that a response of Table 7.3-1 answers, which is the type
@@ -33,7 +37,7 @@ All notable changes to `oxirush-pfcp` are recorded here.
 - Breaking: `new()` takes a mandatory row that is a list as its values, in any
   collection or iterator: `SessionEstablishmentRequest::new_n4(node, f_seid, pdr, far)`
   becomes `new_n4(node, f_seid, [pdr], [far])`.
-- The crate takes oxirush-utils 0.4.
+- The crate takes oxirush-utils 0.5.
 
 ### Removed
 

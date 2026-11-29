@@ -37,7 +37,7 @@ macro_rules! pfcp_field {
     ($( $(#[$meta:meta])* $ty:ident($t:ty) $field:literal $clause:literal $( check($this:ident, $path:ident, $found:ident) $rules:block )?; )*) => {$(
         crate::macros::pfcp_layout! {
             $(#[$meta])*
-            pub struct $ty $clause { fields { value $field: $t } }
+            pub struct $ty $clause read value: $t { fields { value $field: $t } }
             $( check($this, $path, $found) $rules )?
         }
 
@@ -821,6 +821,8 @@ macro_rules! pfcp_octets {
         #[derive(Clone, Default, PartialEq, Eq)]
         pub struct $ty(pub Octets);
 
+        oxirush_utils::reads_itself!($ty);
+
         impl $ty {
             /// The name of its field.
             pub(crate) const FIELDS: &'static [&'static str] = &[$name];
@@ -937,3 +939,6 @@ macro_rules! pfcp_octets {
 }
 
 pub(crate) use {pfcp_field, pfcp_octets};
+
+// The values written by hand read as themselves: the accessor of their row gives the value.
+oxirush_utils::reads_itself!(NodeId, NetworkInstance);
