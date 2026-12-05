@@ -958,3 +958,38 @@ fn what_a_response_returns_is_not_missing() {
     let paths: Vec<&str> = found.iter().map(|(path, ..)| path.as_str()).collect();
     assert_eq!(paths, ["/pfcp/Updated PDR/0/UE IP Address"]);
 }
+
+/// A Created Bridge/Router Info beside another that the crate keeps as octets: the tree
+/// lists the two, and the path of what the first lacks names its position, which
+/// `paths::select` takes.
+#[test]
+fn the_bridge_information_beside_another_kept_as_octets() {
+    let bridge = establishment_with(tree!({"Create Bridge/Router Info": {"BII": true}}));
+    let known = Known::default().with_request(&bridge);
+    let node = tree!({"BID": true, "User Plane Node ID value": 7});
+    for (infos, nth) in [
+        (
+            tree!([{"5GS User Plane Node ID": node.clone()}, {"octets": "00"}]),
+            0,
+        ),
+        (
+            tree!([{"octets": "00"}, {"5GS User Plane Node ID": node.clone()}]),
+            1,
+        ),
+    ] {
+        let response = response_with(
+            ESTABLISHED,
+            ACCEPTED,
+            tree!({"Created Bridge/Router Info": infos}),
+        );
+        let path = format!("/pfcp/Created Bridge~1Router Info/{nth}/Port Number");
+        let missing = DeviationKind::ConditionalMissing { ie_type: 196 };
+        assert!(
+            more(&response, &known).contains(&(path.clone(), "7.5.3.6-1", missing)),
+            "{:?}",
+            more(&response, &known)
+        );
+        let tree = response.to_tree();
+        assert!(paths::select(&tree, &path).is_ok_and(|at| at.is_empty()));
+    }
+}

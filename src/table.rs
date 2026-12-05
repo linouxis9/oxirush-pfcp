@@ -177,6 +177,28 @@ pub(crate) trait Scope: oxirush_utils::tables::Scope<P = crate::Pfcp> {}
 
 impl<S: oxirush_utils::tables::Scope<P = crate::Pfcp>> Scope for S {}
 
+/// The path of the value `nth` of the row of `ie_type` of `scope`, at `path`: with its
+/// position where the row is a list, or where the scope keeps IEs of the row as octets,
+/// which the tree lists with the values.
+pub(crate) fn value_path<'a, S: Scope>(
+    scope: &S,
+    path: &'a crate::check::Path<'a>,
+    ie_type: u16,
+    nth: usize,
+) -> crate::check::Path<'a> {
+    let row = S::table().row_of(ie_type).expect("a row of the table");
+    let kept = scope.raw().iter().any(|ie| ie.ie_type == ie_type);
+    let nth = match kept {
+        true => Some(value_positions(scope, row)[nth]),
+        false => row.is_list().then_some(nth),
+    };
+    crate::check::Path::Row {
+        parent: path,
+        row: row.name,
+        nth,
+    }
+}
+
 /// Write the `nth` value of a field as its IE: `false` when it has no such value.
 #[inline]
 pub(crate) fn emit_field<T: IeType + Codec, F: FieldValues<T>>(

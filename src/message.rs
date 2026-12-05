@@ -447,8 +447,15 @@ impl Message {
                 .as_ref()
                 .is_some_and(|flags| flags.aoci)
         {
+            let root = crate::check::Path::Root("/pfcp");
+            let overload = crate::table::value_path(&**response, &root, 54, 0);
+            let flags = crate::check::Path::Row {
+                parent: &overload,
+                row: "Overload Control Information Flags",
+                nth: None,
+            };
             found.push(Deviation::new(
-                "/pfcp/Overload Control Information/Overload Control Information Flags",
+                flags,
                 "8.2.76",
                 DeviationKind::Rule(
                     "an Overload Control Information of a rejected establishment without AOCI",

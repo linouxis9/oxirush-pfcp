@@ -443,13 +443,15 @@ pub(crate) fn against(
                 if !oxirush_utils::tables::Scope::raw(info).is_empty() {
                     return;
                 }
-                let port = at(&here, "Port Number", None);
+                // The first of the row, which the tree lists with those kept as octets.
+                let first = crate::table::value_path(&**answer, &root, row.ie_type, 0);
+                let port = at(&first, "Port Number", None);
                 if info.port_number.is_none() {
                     let kind = missing(PortNumber::IE_TYPE);
                     found.push(Deviation::new(port, "7.5.3.6-1", kind));
                 }
                 if info.n5gs_user_plane_node_id.is_none() {
-                    let node = at(&here, "5GS User Plane Node ID", None);
+                    let node = at(&first, "5GS User Plane Node ID", None);
                     let kind = missing(FiveGsUserPlaneNodeId::IE_TYPE);
                     found.push(Deviation::new(node, "7.5.3.6-1", kind));
                 }

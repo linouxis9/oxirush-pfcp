@@ -25,26 +25,11 @@ use crate::check::{Context, Deviation, DeviationKind, Path};
 use crate::enums::{PriorityValue, SteeringModeValue};
 use crate::ie::IeType;
 use crate::registry::*;
-use crate::table::{Presence, Scope};
+use crate::table::{Presence, Scope, value_path};
 use crate::values::{MeasurementMethod, SubsequentTimeThreshold, SubsequentVolumeThreshold};
 use crate::values_figures::{
     EventQuota, EventThreshold, SubsequentTimeQuota, SubsequentVolumeQuota,
 };
-
-/// The place of the value `nth` of the row of `ie_type` of `scope`, at `path`.
-fn at<'a, S: Scope>(scope: &S, path: &'a Path<'a>, ie_type: u16, nth: usize) -> Path<'a> {
-    let row = S::table().row_of(ie_type).expect("a row of the table");
-    let kept = scope.raw().iter().any(|ie| ie.ie_type == ie_type);
-    let nth = match kept {
-        true => Some(crate::table::value_positions(scope, row)[nth]),
-        false => row.is_list().then_some(nth),
-    };
-    Path::Row {
-        parent: path,
-        row: row.name,
-        nth,
-    }
-}
 
 /// Tell the row of `T` in the table of `S`, at `scope`, as there where a scope above it
 /// has it absent, on an interface that has the row.
@@ -103,7 +88,7 @@ fn additional_monitoring_time<S: Scope>(
     found: &mut Vec<Deviation>,
 ) {
     for (nth, time) in times.iter().enumerate() {
-        let here = at(urr, path, AdditionalMonitoringTime::IE_TYPE, nth);
+        let here = value_path(urr, path, AdditionalMonitoringTime::IE_TYPE, nth);
         let context = context.within(Presence::Optional);
         type Time = AdditionalMonitoringTime;
         if !method.volum && time.subsequent_volume_threshold.is_some() {
@@ -224,7 +209,7 @@ pub(crate) fn create_mar(
         priority.as_ref().map(|priority| priority.priority_value)
     };
     if let Some(access_3gpp) = n3gpp {
-        let here = at(mar, path, Access3::IE_TYPE, 0);
+        let here = value_path(mar, path, Access3::IE_TYPE, 0);
         access(
             here,
             access_3gpp.weight.is_some(),
@@ -233,7 +218,7 @@ pub(crate) fn create_mar(
         );
     }
     if let Some(access_non_3gpp) = non_3gpp {
-        let here = at(mar, path, AccessN::IE_TYPE, 0);
+        let here = value_path(mar, path, AccessN::IE_TYPE, 0);
         access(
             here,
             access_non_3gpp.weight.is_some(),
@@ -276,8 +261,8 @@ fn pdi_qfis<S: Scope>(
             continue;
         };
         if !pdi.qfi.is_empty() && pdi.traffic_endpoint_id.iter().any(with_qfis) {
-            let above = at(scope, path, CreatePdr::IE_TYPE, nth);
-            let here = at(pdr, &above, Pdi::IE_TYPE, 0);
+            let above = value_path(scope, path, CreatePdr::IE_TYPE, nth);
+            let here = value_path(pdr, &above, Pdi::IE_TYPE, 0);
             excluded::<Pdi, crate::Qfi>(&here, context.within(Presence::Mandatory), found);
         }
     }
@@ -295,7 +280,7 @@ pub(crate) fn establishment(
     let tunnels = &request.l2tp_tunnel_information;
     for (nth, tunnel) in tunnels.iter().enumerate() {
         if tunnels.len() > 1 && tunnel.tunnel_preference.is_none() {
-            let here = at(request, path, L2tpTunnelInformation::IE_TYPE, nth);
+            let here = value_path(request, path, L2tpTunnelInformation::IE_TYPE, nth);
             let context = context.within(Presence::Conditional);
             missing::<L2tpTunnelInformation, crate::TunnelPreference>(&here, context, found);
         }

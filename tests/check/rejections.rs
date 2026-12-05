@@ -282,3 +282,30 @@ fn the_aoci_of_a_rejected_establishment() {
     );
     assert_eq!(found(modification), []);
 }
+
+/// The AOCI of a rejected establishment that has a second Overload Control Information,
+/// which the crate keeps as octets: the tree lists the two, and the path of the rule names
+/// the position of the first, which `paths::select` takes.
+#[cfg(feature = "tree")]
+#[test]
+fn the_aoci_of_an_overload_control_information_beside_another() {
+    let oci = [
+        super::ie(52, &[0, 0, 0, 1]),
+        super::ie(53, &[50]),
+        super::ie(55, &[0x21]),
+    ];
+    let node = super::ie(60, &[0, 10, 0, 0, 1]);
+    // No resources available
+    let cause = super::ie(19, &[75]);
+    let (first, second) = (super::ie(54, &oci.concat()), super::ie(54, &[0, 1]));
+    let octets = super::session_message(51, 0, &[node, cause, first, second]);
+    let message = Message::decode(&octets).unwrap();
+    let rule = message
+        .check(Interfaces::N4)
+        .into_iter()
+        .find(|found| found.clause == "8.2.76")
+        .expect("the rule of AOCI");
+    let flags = "/pfcp/Overload Control Information/0/Overload Control Information Flags";
+    assert_eq!(rule.path, flags);
+    assert!(paths::select(&message.to_tree(), flags).is_ok_and(|at| at.is_empty()));
+}

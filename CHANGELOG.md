@@ -45,6 +45,13 @@ All notable changes to `oxirush-pfcp` are recorded here.
   failed the scheduled runs on panics and strict readings of rs-pfcp, not on the crate.
   The tests compare the crate with go-pfcp.
 
+### Fixed
+
+- `check()` names the position of an Overload Control Information, or of a Created
+  Bridge/Router Info, beside another of its row that the crate keeps as octets, in the
+  path of a deviation inside it: the tree lists the two, and `paths::select` refused the
+  path without the position.
+
 ## 0.1.0 - 2026-11-16
 
 The first version. It implements TS 29.244 V19.6.0 (2026-06):
