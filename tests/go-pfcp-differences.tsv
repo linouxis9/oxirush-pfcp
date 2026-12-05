@@ -15,33 +15,52 @@ framing	message	stops at a Message Length that runs past the octets	reads the oc
 grouped	>=272	reads IEs in it	reads a value	8.1.2	neither	A grouped IE type of a release after go-pfcp v0.0.24, whose last IE type is 271; go-pfcp keeps it as octets
 value	21	keeps it as octets	decodes	8.2.3	crate	CHID gives a CHOOSE ID after the address, which the value lacks; the accessor of go-pfcp returns no error
 value	23	keeps it as octets	decodes	8.2.5	crate	The Length of Flow Description of an SDF Filter runs past its octets; the accessor of go-pfcp returns no error
+value	23	decodes	refuses: unexpected EOF	8.2.5	crate	An SDF Filter of no field, its flags and its spare octet: go-pfcp needs three octets
+value	31	decodes	refuses: unexpected EOF	8.2.13	both	A Volume Threshold of no flag: check() tells "no bit is set", go-pfcp refuses its value
+value	34	decodes	refuses: unexpected EOF	8.2.16	both	A Subsequent Volume Threshold of no flag: check() tells "no bit is set", go-pfcp refuses its value
 value	38	keeps it as octets	decodes	8.2.20	crate	A Redirect Information whose lengths run past its octets, or whose Redirect Address Type is spare; the accessor of go-pfcp returns no error
+value	38	decodes	refuses: unexpected EOF	8.2.20	crate	The Other Redirect Server Address is there for the Redirect Address Type "IPv4 and IPv6 address": go-pfcp reads its length from octets 6 and 7, those of the Redirect Server Address Length, and looks for a second address of that length
 value	41	keeps it as octets	decodes	8.2.23	crate	The length of the Forwarding Policy Identifier runs past its octets; the accessor of go-pfcp returns the octets
 value	45	keeps it as octets	decodes	8.2.27	crate	DLPSI (bit 3) gives a DL Data Packets Size of two octets, which the value lacks; go-pfcp v0.0.24 does not have DLPSI
 value	60	decodes	refuses: got invalid NodeID: N	8.2.38	both	A Node ID of a spare Node ID Type: check() tells that it cannot be read, go-pfcp refuses its value
 value	60	decodes	refuses: unexpected EOF	8.2.38	both	A Node ID value shorter than its type: check() tells it, go-pfcp refuses its value
+value	61	decodes	refuses: unexpected EOF	8.2.39	crate	go-pfcp compares the octets left at a field with the offset of the field added to its length (len(b[offset:]) < offset+2+...), and refuses a value whose fields are there
+value	61	keeps it as octets	decodes	8.2.39	crate	An entry of the Additional Domain Name and Domain Name Protocol lacks its Length of Domain Name Protocol; go-pfcp stops at an entry that it cannot read and returns no error
 value	65	keeps it as octets	decodes	8.2.43	crate	The Node Address of an FQ-CSID lacks octets of its Node-ID Type; the accessor of go-pfcp returns the octets
 value	66	decodes	refuses: unexpected EOF	8.2.44	both	A Volume Measurement of no flag: check() tells "no bit is set", go-pfcp refuses its value
 value	72	keeps it as octets	decodes	8.2.49	crate	A flag of a Dropped DL Traffic Threshold gives a field of eight octets that the value lacks; the accessor of go-pfcp returns no error
+value	73	decodes	refuses: unexpected EOF	8.2.50	both	A Volume Quota of no flag: check() tells "no bit is set", go-pfcp refuses its value
 value	84	decodes	refuses: unexpected EOF	8.2.56	crate	C-TAG and S-TAG are bits 5/7 and 5/8 of the Outer Header Creation Description: go-pfcp takes them from bits 6/7 and 6/8, and looks for a C-TAG or an S-TAG that is not there
 value	84	keeps it as octets	decodes	8.2.56	crate	Bit 5/7 or 5/8 gives a C-TAG or an S-TAG that the value lacks; go-pfcp takes those flags from octet 6
 value	92	keeps it as octets	decodes	8.2.61	crate	The Length of Flow Description of a Flow Information runs past its octets; the accessor of go-pfcp returns the octets
+value	93	keeps it as octets	decodes	8.2.62	crate	IPv6D and IP6PL give the IPv6 Prefix Delegation Bits and the IPv6 Prefix Length, an octet each, which the value lacks; go-pfcp reads both from the same octet
 value	94	decodes	refuses: unexpected EOF	8.2.63	both	A Packet Rate of no flag, where "At least one bit in Octet 5 shall be set": check() tells it, go-pfcp refuses its value
 value	94	keeps it as octets	decodes	8.2.63	crate	APRC gives the additional packet rates that the value lacks; the accessor of go-pfcp returns no error
+value	103	decodes	refuses: unexpected EOF	8.2.70	both	A Remote GTP-U Peer of no address: check() tells "neither V4 nor V6 is set", go-pfcp refuses its value
+value	103	keeps it as octets	decodes	8.2.70	crate	RTS (bit 5) gives a Recovery Time Stamp of four octets, which the value lacks; go-pfcp v0.0.24 reads no Recovery Time Stamp
 value	114	decodes	refuses: unexpected EOF	8.2.80	both	A Rule ID value of another length than the ID of its Rule ID Type: check() tells it, go-pfcp refuses its value
 value	115	keeps it as octets	decodes	8.2.81	crate	The Base Time Interval has four octets, which the value lacks; the accessor of go-pfcp returns no error
 value	116	has no such type	decodes	8.1.2	crate	Table 8.1.2-1 has 116 Reserved; go-pfcp reads it as the User Plane IP Resource Information of Release 15
 value	116	has no such type	refuses: unexpected EOF	8.1.2	crate	Table 8.1.2-1 has 116 Reserved; go-pfcp reads it as the User Plane IP Resource Information of Release 15
 value	119	keeps it as octets	decodes	8.2.84	crate	A Multiplier has 12 octets; go-pfcp returns the octets of any length
+value	121	decodes	refuses: unexpected EOF	8.2.86	both	A Subsequent Volume Quota of no flag: check() tells "no bit is set", go-pfcp refuses its value
 value	122	keeps it as octets	decodes	8.2.87	crate	The Subsequent Time Quota has four octets, which the value lacks; the accessor of go-pfcp returns no error
+value	141	keeps it as octets	decodes	8.2.101	crate	SUPIF, GPSIF or PEIF (bits 5 to 7) gives a field whose length runs past the value; go-pfcp v0.0.24 reads the fields of bits 1 to 4 alone
 value	144	decodes	refuses: unexpected EOF	8.2.103	crate	The Number of MAC addresses, the addresses, and the C-TAG and the S-TAG after their lengths, as Figure 8.2.103-1 has them: go-pfcp reads one MAC address more than the number says (i <= n) and both lengths at one octet, and refuses its own vector
+value	144	keeps it as octets	decodes	8.2.103	crate	The Length of C-TAG or of S-TAG runs past the value; go-pfcp reads one MAC address more than the number says and returns no error
 value	145	decodes	refuses: unexpected EOF	8.2.104	crate	As the MAC Addresses Detected of §8.2.103: go-pfcp reads one MAC address more than the number says, and refuses its own vector
+value	145	keeps it as octets	decodes	8.2.104	crate	As the MAC Addresses Detected of §8.2.103: the Length of C-TAG or of S-TAG runs past the value, and go-pfcp returns no error
 value	177	keeps it as octets	decodes	8.2.128	crate	The UE IP address Pool Id Length has two octets (octets 5 to 6); go-pfcp writes it in one, and returns the octets
 value	178	decodes	refuses: unexpected EOF	8.2.129	both	An Alternative SMF IP Address of no address: check() tells "neither V4 nor V6 is set", go-pfcp refuses its value
+value	185	decodes	refuses: unexpected EOF	8.2.135	both	A CP PFCP Entity IP Address of no address: check() tells "neither V4 nor V6 is set", go-pfcp refuses its value
 value	191	decodes	refuses: unexpected EOF	8.2.137	both	An IP Multicast Address of no flag: check() tells "none, or more than one, of V6, V4 and A is set", go-pfcp refuses its value
+value	191	keeps it as octets	decodes	8.2.137	both	An IP Multicast Address with A and V4 or V6, of which one and only one is set: check() tells it; the crate reads the address that V4 or V6 gives, which the value lacks, and go-pfcp reads A and no address
+value	192	decodes	refuses: unexpected EOF	8.2.138	crate	A Source IP Address of no flag, one octet, which its clause allows: go-pfcp needs two
 value	193	decodes	refuses: unexpected EOF	8.2.139	crate	The Rate Control Status Validity Time is present where UL or DL is set: go-pfcp reads it in a Packet Rate Status of neither
 value	198	keeps it as octets	decodes	8.2.143	crate	The User Plane Node ID value has eight octets (Unsigned64); go-pfcp reads six, as the Bridge ID of an earlier release
+value	224	keeps it as octets	decodes	8.2.156	crate	PQPM (bit 3) gives the Number of QFI and the QFIs, which the value lacks; go-pfcp v0.0.24 reads PMFI alone
 value	230	decodes	refuses: unexpected EOF	8.2.159	crate	The PMF ports come with a PMF IP address (V4 or V6); go-pfcp reads them in a PMF Address Information of neither
+value	248	keeps it as octets	decodes	8.2.171	crate	DLCI and ULCI (bits 5 and 6) give a congestion information of two octets each, which the value lacks; go-pfcp v0.0.24 does not have them
 value	>=272	decodes	has no accessor	8.1.2	neither	An IE type of a release after go-pfcp v0.0.24, whose last IE type is 271
 told	message	ConditionalIncorrect	accepts	7.6.8	crate	A conditional IE is incorrect, which its receiver answers "Conditional IE incorrect" where it can verify it; message.Parse of go-pfcp leaves it to its user
 told	message	ConditionalMissing	accepts	7.6.6	crate	A conditional IE whose condition holds is missing, which its receiver answers "Conditional IE missing"; message.Parse of go-pfcp leaves it to its user
@@ -50,3 +69,4 @@ told	message	MandatoryIncorrect	accepts	7.6.8	crate	A mandatory IE that does not
 told	message	MandatoryMissing	accepts	7.6.6	crate	A mandatory IE of the message is missing, which its receiver answers "Mandatory IE missing"; message.Parse of go-pfcp does not check the IEs of a table, and leaves it to its user
 told	message	ReservedValue	accepts	7.6.8	crate	A value that its clause has as reserved is invalid, which its receiver answers "Mandatory IE incorrect"; message.Parse of go-pfcp does not read the values
 told	message	Rule	accepts	7.6.8	crate	A value breaks a rule of its clause, which its receiver answers "Mandatory IE incorrect"; message.Parse of go-pfcp does not read the values
+told	message	FixedLength	accepts	8.1.2	crate	An IE of a fixed length of Table 8.1.2-1 has another length, which check() tells; message.Parse of go-pfcp does not read the lengths, or has no such type
