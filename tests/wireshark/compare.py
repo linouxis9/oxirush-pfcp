@@ -18,6 +18,11 @@ Each message is then one of:
                  and finds nothing incorrect;
   crate-refuses  Wireshark reads it without an error, and the crate does not decode it.
 
+A message whose FO flag is set where the datagram ends (§7.2.1A), which the crate reads as one
+message, Wireshark reads as the first of two, and finds malformed where the second would
+start: it is compared with Wireshark's reading of it without the flag, and the flag is a
+difference of its header.
+
 A difference is explained by a row of --known, or fails the run. OUT has report.json (each
 message that is not `agree`, with its differences), summary.txt and coverage.tsv (each field
 that Wireshark showed in an IE, and how many times it was compared or why not). The run fails
@@ -45,6 +50,11 @@ BEFORE = 14 + 20 + 8
 INCORRECT = re.compile(r": (InvalidLength|MandatoryIncorrect|ConditionalIncorrect|FixedLength|ReservedValue|Rule|VendorId|UnknownType)\b")
 # The fields of an IE that are its frame, or spare, and compared as such or not at all
 FRAME = {"pfcp.ie_type", "pfcp.enterprise_ie", "pfcp.ie_len", "pfcp.enterprise_id"}
+
+
+def follow_on_to_nothing(octets):
+    """Whether the FO flag of a message is set, and its Message Length ends the datagram."""
+    return len(octets) >= 4 and octets[0] & 4 == 4 and 4 + int.from_bytes(octets[2:4], "big") == len(octets)
 
 
 def pcap(messages, path):
@@ -126,6 +136,7 @@ class Dissection:
         self.ies = []
         self.errors = []
         self.pfcp = False
+        self.follow_on = False
         for proto in packet:
             name = proto.get("name")
             if name == "pfcp" and not self.pfcp:
@@ -195,6 +206,10 @@ def same(kind, show, field, member, names):
     if isinstance(member, str) and re.fullmatch(r"(?:[0-9a-f]{2})+", member) and member == octets:
         return True
     if kind == "int":
+        # A number that Wireshark shows as its octets, in hexadecimal without 0x (the CHOOSE
+        # ID of an F-TEID, the SST of an S-NSSAI)
+        if octets and show.lower() == octets and isinstance(member, (int, bool)):
+            return int(octets, 16) == int(member)
         if isinstance(member, str) and re.fullmatch(r"[0-9a-f]+", member):
             return number(show) == int(member, 16)
         return isinstance(member, (int, bool)) and number(show) == int(member)
@@ -349,7 +364,7 @@ def read_where(dissection, crate):
     where the crate stops, an IE that does not frame; or its reading. Wireshark reports an
     exception after the message, and its subtree ends with the last IE that it dissected:
     the exception is in that IE or in the next, and the crate's reading of either that finds
-    something is the one given."""
+    something is the one given, or else that of the last IE that Wireshark dissected."""
     ies = crate.get("ies", [])
     told = " ".join(crate.get("told", []))
     discarded = {int(found) for found in re.findall(
@@ -365,6 +380,8 @@ def read_where(dissection, crate):
             return "the crate stops there"
         if mine is None:
             return "the crate has no IE there"
+        if any("fault" in inner for inner in mine.get("ies", [])):
+            return "the crate stops there"
         if mine.get("grouped"):
             return "the crate reads its IEs"
         if mine.get("tree") is None:
@@ -387,7 +404,12 @@ def read_where(dissection, crate):
             next_types = types[:-1] + [following["type"] if following else "next"]
             candidates.append((next_types, after))
         outer = [ie.offset for ie in chain[:-1]]
-        best = min(((reading(types, offset, outer), types) for types, offset in candidates), key=lambda pair: order.index(pair[0]))
+        # The next IE is given where the crate finds something in it, and the last one that
+        # Wireshark dissected otherwise
+        readings = [(reading(types, offset, outer), types) for types, offset in candidates]
+        best = min(readings, key=lambda pair: order.index(pair[0]))
+        if order.index(best[0]) > order.index("the crate keeps it as octets"):
+            best = readings[0]
         found.append(f"IE {'/'.join(str(ie_type) for ie_type in best[1]) or 'none'}: {text} ({best[0]})")
     return found
 
@@ -457,8 +479,17 @@ def main():
     with tempfile.TemporaryDirectory() as scratch:
         pcap(messages, Path(scratch) / "messages.pcap")
         dissections = dissect(Path(scratch) / "messages.pcap", Path(scratch) / "messages.pdml")
-    if len(dissections) != len(messages):
-        sys.exit(f"tshark dissected {len(dissections)} of {len(messages)} messages")
+        if len(dissections) != len(messages):
+            sys.exit(f"tshark dissected {len(dissections)} of {len(messages)} messages")
+        following = [at for at, (_, octets) in enumerate(messages) if follow_on_to_nothing(octets)]
+        alone = [(messages[at][0], bytes([messages[at][1][0] & ~4]) + messages[at][1][1:]) for at in following]
+        pcap(alone, Path(scratch) / "alone.pcap")
+        again = dissect(Path(scratch) / "alone.pcap", Path(scratch) / "alone.pdml")
+        if len(again) != len(alone):
+            sys.exit(f"tshark dissected {len(again)} of {len(alone)} messages")
+        for at, dissection in zip(following, again):
+            dissection.follow_on = True
+            dissections[at] = dissection
     mapping, known = Mapping(arguments.mapping), Known(arguments.known)
     coverage = collections.defaultdict(collections.Counter)
     classes = collections.Counter()
@@ -467,6 +498,9 @@ def main():
     report = []
     for (name, octets), dissection, reading in zip(messages, dissections, crate):
         kind, differences = classify(dissection, reading, mapping, coverage)
+        if dissection.follow_on:
+            differences.insert(0, ("header", "pfcp.fo_flag: set where the datagram ends, which Wireshark reads as the start of another message"))
+            kind = "differs" if kind == "agree" else kind
         classes[kind] += 1
         entries = []
         for what, where in differences:
