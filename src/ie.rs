@@ -66,7 +66,7 @@ pub(crate) trait Listed<'a>: Codec<'a> + crate::check::Rules {
     }
 
     /// Decode at the end of the field of a row that is a list.
-    fn decode_push(list: &mut Vec<Self>, octets: &'a [u8]) -> bool;
+    fn decode_push(list: &mut impl oxirush_utils::tables::Entries<Self>, octets: &'a [u8]) -> bool;
 
     /// The octets that a value takes beyond its own size: those of the boxes, the lists
     /// and the kept IEs of a grouped IE, which a few octets of the wire make, and not the
@@ -100,7 +100,7 @@ macro_rules! listed_value {
     ($($ty:ident $(<$lt:lifetime>)?),* $(,)?) => {$(
         impl<'a> crate::ie::Listed<'a> for $ty $(<$lt>)? {
             #[inline]
-            fn decode_push(list: &mut alloc::vec::Vec<Self>, octets: &'a [u8]) -> bool {
+            fn decode_push(list: &mut impl oxirush_utils::tables::Entries<Self>, octets: &'a [u8]) -> bool {
                 match <Self as crate::ie::Codec<'a>>::decode(octets) {
                     Some(value) => {
                         list.push(value);

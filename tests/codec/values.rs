@@ -330,7 +330,7 @@ fn numbers_and_their_spare_bits_as_their_clauses_have_them() {
     let multiplier = Multiplier {
         value_digits: 5,
         exponent: -2,
-        extra: Octets::default(),
+        extra: Extra::default(),
     };
     let tree = tree::Tree::to_tree(&multiplier);
     assert_eq!(tree["Exponent"], tree!(-2), "{tree}");
@@ -740,7 +740,7 @@ fn a_value_whose_octets_would_read_as_another_is_refused() {
         mac_addresses: vec![[2, 0, 0, 0, 0, 1]],
         ..Default::default()
     };
-    let unknown = Octets::from(vec![3u8, 0, 0, 0]);
+    let unknown = Extra::from(vec![3u8, 0, 0, 0]);
     let tag = Lv8(Octets::from(vec![1u8, 0, 1]));
     refused(
         MacAddressesDetected {
@@ -785,14 +785,14 @@ fn a_value_whose_octets_would_read_as_another_is_refused() {
     };
     refused(
         FqCsid {
-            extra: unknown.clone(),
+            extra: Octets::from(unknown.to_vec()),
             ..csid.clone()
         },
         "Node Type",
     );
     kept(FqCsid {
         node_type: Some(Narrow::default()),
-        extra: unknown.clone(),
+        extra: Octets::from(unknown.to_vec()),
         ..csid
     });
     let offending = OffendingIeInformation {

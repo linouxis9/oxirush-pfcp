@@ -12,8 +12,8 @@ datagram that makes a decoder or a node panic, loop or allocate without bound
 is a vulnerability, and so is a node that a peer can make answer for another
 peer.
 
-A decoded message takes up to 242.6 times its octets, in its lists of grouped
-IEs: a datagram of 64 KiB, some 15.9 MB. The worst is a Session Establishment
+A decoded message takes up to 195.3 times its octets, in its lists of grouped
+IEs: a datagram of 64 KiB, some 12.8 MB. The worst is a Session Establishment
 or Modification Request full of Create URRs of 12 octets, each with an
 Additional Monitoring Time that holds an IE of a null length; the test
 `allocation` finds it by search, over the lists of grouped IEs of every table

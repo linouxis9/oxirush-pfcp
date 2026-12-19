@@ -116,7 +116,7 @@ fn a_redirection_carries_the_address_of_the_new_smf() {
     let report = |cause: CauseValue, addresses: usize| {
         let response = SessionReportResponse {
             cause: Some(Cause::new(cause)),
-            alternative_smf_ip_address: vec![address.clone(); addresses],
+            alternative_smf_ip_address: vec![address.clone(); addresses].into(),
             ..Default::default()
         };
         kinds(&Message::session(0x1001, 7, response), Interfaces::N4)

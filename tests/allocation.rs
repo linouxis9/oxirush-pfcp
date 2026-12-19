@@ -239,7 +239,7 @@ fn filled(message_type: u8, outer: &[u16], unit: &[u8]) -> Vec<u8> {
 /// The worst is an entry of 12 octets: a Create URR with an Additional Monitoring Time
 /// that holds an IE of a null length.
 #[test]
-fn a_decoded_message_takes_at_most_243_times_its_octets() {
+fn a_decoded_message_takes_at_most_196_times_its_octets() {
     let mut worst = (0.0, String::new());
     let mut measured = std::collections::BTreeSet::new();
     for info in MESSAGE_TYPES {
@@ -302,22 +302,26 @@ fn a_decoded_message_takes_at_most_243_times_its_octets() {
             }
         }
     }
-    assert!((242.0..=243.0).contains(&worst.0), "{worst:?}");
+    assert!((195.0..=196.0).contains(&worst.0), "{worst:?}");
 }
 
-/// Octets borrowed from a slice take nothing of the heap, and an owned copy takes its
-/// length: of what was borrowed, from a list and from an array alike.
+/// Octets borrowed from a slice take nothing of the heap, owned octets up to 22 neither,
+/// as they are held in place, and longer owned ones their length.
 #[test]
-fn borrowed_octets_take_nothing_of_the_heap() {
+fn borrowed_octets_and_short_owned_ones_take_nothing_of_the_heap() {
     let source = [1; 23];
     let mut kept = None;
     assert_eq!(held(|| kept = Some(Octets::from(&source[..]))), 0);
     assert!(kept.as_ref().unwrap().is_borrowed());
     assert_eq!(held(|| kept = kept.take().map(Octets::into_owned)), 23);
-    assert_eq!(held(|| kept = Some(Octets::from(vec![1, 2, 3]))), -20);
+    assert_eq!(held(|| kept = Some(Octets::from(vec![1, 2, 3]))), -23);
     assert_eq!(kept.as_deref().unwrap(), [1, 2, 3]);
     assert_eq!(held(|| kept = Some(Octets::from([4, 5, 6]))), 0);
     assert_eq!(kept.as_deref().unwrap(), [4, 5, 6]);
+    let short = [7; 22];
+    let borrowed = Octets::from(&short[..]);
+    assert_eq!(allocated(|| kept = Some(borrowed.into_owned())), 0);
+    assert!(!kept.as_ref().unwrap().is_borrowed());
     kept = None;
     assert!(kept.is_none());
 }

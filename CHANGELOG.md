@@ -50,6 +50,17 @@ All notable changes to `oxirush-pfcp` are recorded here.
   `OwnedMessage`, and `Message::from_tree()` gives one. A node's `request()`,
   `respond()`, `respond_as()` and `session_request()` take a message or a body of any
   lifetime: the node keeps their octets alone.
+- Breaking: a row that is a list of values that borrow nothing (`urr_id`, `qer_id`,
+  `qfi`, `ue_ip_address`, `f_teid` and the others) is a `List` of oxirush-utils, which
+  holds its first value in place and reads as a slice; a list of grouped IEs, or of values
+  that borrow octets, stays a `Vec`. The octets that a later release adds after the
+  fields of a value, `extra`, are an `Extra`, of the size of a pointer. Owned octets of up
+  to 22 are held in place, as in 0.1.
+- The allocations of a Session Establishment Request with 16 PDRs (4 PDRs; the message of
+  go-pfcp's tests), against 0.1: `decode` 13 (7; 38) in place of 70 (22; 60), with 45,200
+  octets in place of 62,894 for 16 PDRs; `decode` then `into_owned()` 23 (11; 52);
+  `clone()` of an owned message 22 (10; 42) in place of 70 (22; 60);
+  `Node::handle_datagram` of a UPF 31 (19) in place of 80 (32).
 - The crate takes oxirush-utils 0.6.
 
 ### Migration from 0.1
@@ -60,6 +71,8 @@ All notable changes to `oxirush-pfcp` are recorded here.
 | a field or a return of type `Message`, `CreatePdr` | `OwnedMessage`, `OwnedCreatePdr`, or `Message<'a>` of octets `&'a [u8]` |
 | `Octets::copied(slice)` | `Octets::from(slice)` to borrow, `Octets::from(slice.to_vec())` to own |
 | `fn f<T: Codec>(octets: &[u8])` | `fn f<'a, T: Codec<'a>>(octets: &'a [u8])` |
+| `pdi.ue_ip_address = vec![address];`, of a list of values that borrow nothing | `pdi.ue_ip_address = [address].into();` |
+| `extra: Octets::default()` of a value built field by field | `extra: Extra::default()`, or `..Default::default()` |
 
 ### Removed
 

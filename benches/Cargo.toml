@@ -27,4 +27,4 @@ codegen-units = 1
 # oxirush-utils 0.6.0 is not released yet: every crate of the build takes oxirush-utils
 # from this revision until its release.
 [patch.crates-io]
-oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "6ebc67eab417561c5b2b20b063854812d9753fb6" }
+oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "b5bbf032687aabe17ff7eab578b8f601bc161099" }

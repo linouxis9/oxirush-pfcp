@@ -550,7 +550,7 @@ fn an_fq_csid_of_a_reserved_node_id_type_reads_back_from_its_tree() {
 fn the_unknown_octets_of_an_ie() {
     let mut precedence = Precedence::new(1);
     assert_eq!(tree::Tree::to_tree(&precedence), tree!(1));
-    precedence.extra = Octets::from(&[0xaa]);
+    precedence.extra = Extra::from([0xaa]);
     let tree = tree::Tree::to_tree(&precedence);
     assert_eq!(
         tree.to_string(),
@@ -564,7 +564,7 @@ fn the_unknown_octets_of_an_ie() {
     let tree = tree::Tree::to_tree(&policy);
     assert_eq!(tree, tree!("7031"));
     assert_eq!(tree::from_value::<ForwardingPolicy>(&tree).unwrap(), policy);
-    policy.extra = Octets::from(&[0xaa]);
+    policy.extra = Extra::from([0xaa]);
     let tree = tree::Tree::to_tree(&policy);
     assert_eq!(
         tree.to_string(),

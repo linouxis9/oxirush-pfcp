@@ -314,7 +314,7 @@ fn eps_cups_on_its_interfaces() {
         Multiplier {
             value_digits: 1,
             exponent: 0,
-            extra: Octets::default(),
+            extra: Extra::default(),
         },
     );
     let urr = CreateUrr::new(

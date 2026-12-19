@@ -522,10 +522,10 @@ fn the_ipv6d_of_a_ue_ip_address_is_of_a_pdi_and_a_traffic_endpoint() {
     let mut message = establishment();
     request_with(&mut message, |request| {
         let pdi = request.create_pdr[0].pdi.as_mut().unwrap();
-        pdi.ue_ip_address = vec![delegated.clone()];
+        pdi.ue_ip_address = [delegated.clone()].into();
         request.create_traffic_endpoint = vec![CreateTrafficEndpoint {
             traffic_endpoint_id: Some(TrafficEndpointId::new(1)),
-            ue_ip_address: vec![delegated.clone()],
+            ue_ip_address: [delegated.clone()].into(),
             ..Default::default()
         }];
     });
@@ -533,7 +533,7 @@ fn the_ipv6d_of_a_ue_ip_address_is_of_a_pdi_and_a_traffic_endpoint() {
     let update = SessionModificationRequest {
         update_traffic_endpoint: vec![UpdateTrafficEndpoint {
             traffic_endpoint_id: Some(TrafficEndpointId::new(1)),
-            ue_ip_address: vec![delegated.clone()],
+            ue_ip_address: [delegated.clone()].into(),
             ..Default::default()
         }],
         ..Default::default()
@@ -546,7 +546,7 @@ fn the_ipv6d_of_a_ue_ip_address_is_of_a_pdi_and_a_traffic_endpoint() {
         up_f_seid: Some(FSeid::ipv4(1, SMF)),
         created_pdr: vec![CreatedPdr {
             pdr_id: Some(PdrId::new(1)),
-            ue_ip_address: vec![delegated.clone()],
+            ue_ip_address: [delegated.clone()].into(),
             ..Default::default()
         }],
         ..Default::default()
@@ -1701,11 +1701,11 @@ fn what_the_place_of_a_value_has_it_set() {
     let mut message = establishment();
     request_with(&mut message, |request| {
         let pdi = request.create_pdr[0].pdi.as_mut().unwrap();
-        pdi.ue_ip_address = vec![destination.clone(), chosen.clone()];
+        pdi.ue_ip_address = [destination.clone(), chosen.clone()].into();
         pdi.local_f_teid = Some(FTeid::choose_ipv4());
         request.create_traffic_endpoint = vec![CreateTrafficEndpoint {
             traffic_endpoint_id: Some(TrafficEndpointId::new(1)),
-            ue_ip_address: vec![destination.clone(), chosen.clone()],
+            ue_ip_address: [destination.clone(), chosen.clone()].into(),
             ..Default::default()
         }];
     });
@@ -1713,7 +1713,7 @@ fn what_the_place_of_a_value_has_it_set() {
     let update = SessionModificationRequest {
         update_traffic_endpoint: vec![UpdateTrafficEndpoint {
             traffic_endpoint_id: Some(TrafficEndpointId::new(1)),
-            ue_ip_address: vec![destination.clone()],
+            ue_ip_address: [destination.clone()].into(),
             ..Default::default()
         }],
         ..Default::default()
@@ -1726,13 +1726,13 @@ fn what_the_place_of_a_value_has_it_set() {
         up_f_seid: Some(FSeid::ipv4(1, SMF)),
         created_pdr: vec![CreatedPdr {
             pdr_id: Some(PdrId::new(1)),
-            f_teid: vec![FTeid::choose_ipv4()],
-            ue_ip_address: vec![destination.clone(), chosen.clone()],
+            f_teid: [FTeid::choose_ipv4()].into(),
+            ue_ip_address: [destination.clone(), chosen.clone()].into(),
             ..Default::default()
         }],
         created_traffic_endpoint: vec![CreatedTrafficEndpoint {
             traffic_endpoint_id: Some(TrafficEndpointId::new(1)),
-            ue_ip_address: vec![destination.clone()],
+            ue_ip_address: [destination.clone()].into(),
             mapped_n6_ip_address: Some(MappedN6IpAddress {
                 chv4: true,
                 ..Default::default()
@@ -1794,7 +1794,7 @@ fn what_the_place_of_a_value_has_it_set() {
         cause: Some(Cause::new(CauseValue::RequestAccepted)),
         updated_pdr: vec![UpdatedPdr {
             pdr_id: Some(PdrId::new(1)),
-            ue_ip_address: vec![destination.clone()],
+            ue_ip_address: [destination.clone()].into(),
             ..Default::default()
         }],
         ..Default::default()

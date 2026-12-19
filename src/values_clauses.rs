@@ -1041,7 +1041,7 @@ macro_rules! mac_addresses {
             /// The S-TAG field, after its length.
             pub s_tag: Option<Lv8<'static>>,
             /// The octets after them, which a later release adds.
-            pub extra: Octets<'static>,
+            pub extra: crate::fields::Extra,
         }
 
         oxirush_utils::owned_as_itself!($ty);
@@ -1081,7 +1081,7 @@ macro_rules! mac_addresses {
                 }
                 let c_tag = if rest.is_empty() { None } else { Some(Lv8::read(&mut rest)?.into_owned()) };
                 let s_tag = if rest.is_empty() { None } else { Some(Lv8::read(&mut rest)?.into_owned()) };
-                Some(Self { mac_addresses, c_tag, s_tag, extra: Octets::owned(rest.to_vec()) })
+                Some(Self { mac_addresses, c_tag, s_tag, extra: crate::fields::Extra::from(rest) })
             }
             fn encode(&self, out: &mut Vec<u8>) -> Result<(), Error> {
                 if self.mac_addresses.len() > 255 {
@@ -1147,7 +1147,7 @@ macro_rules! mac_addresses {
                 let c_tag = reading.optional(&read, "C-TAG", Lv8::from_tree)?;
                 let s_tag = reading.optional(&read, "S-TAG", Lv8::from_tree)?;
                 let extra = reading.optional(&read, crate::ie::UNKNOWN_OCTETS, |value, reading| reading.octets(value))?;
-                let value = Self { mac_addresses, c_tag, s_tag, extra: extra.map(Octets::from).unwrap_or_default() };
+                let value = Self { mac_addresses, c_tag, s_tag, extra: extra.map(crate::fields::Extra::from).unwrap_or_default() };
                 if let Some(field) = value.trailing() {
                     let why = alloc::format!("{field} is missing where a later field or unknown octets would read as it ({})", $clause);
                     return Err(reading.refuse(oxirush_utils::tree::ErrorKind::Value, why));

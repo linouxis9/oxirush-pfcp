@@ -32,7 +32,7 @@ pub(crate) use oxirush_utils::fields::*;
 #[doc(hidden)]
 pub use oxirush_utils::fields::{Bits, Layout, Member, NarrowCell};
 pub use oxirush_utils::fields::{
-    Counted, DigitsLv8, Each, Entries16, Fqdn, Ipv4Address, Lv8, Lv16, Mac, Narrow, Number,
+    Counted, DigitsLv8, Each, Entries16, Extra, Fqdn, Ipv4Address, Lv8, Lv16, Mac, Narrow, Number,
     OctetArray16, Percent, PlmnId, Rest, SecretLv8, SecretTextLv8, SixBits, Spare, TextLv8,
     TextLv16, U24, U40, VlanTag,
 };
