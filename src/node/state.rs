@@ -354,11 +354,16 @@ pub(crate) struct Digest {
 }
 
 impl Digest {
-    /// The digest of a request: FNV-1a of its octets, eight at a time. Each step is a
-    /// bijection of the hash, so two requests of one length that differ in one word of
-    /// eight octets never have one digest.
+    /// The digest of a request: its octets eight at a time, each word added to the hash,
+    /// which is multiplied by an odd number, then its high half is folded into its low
+    /// half. Each step is a bijection of the hash, so two requests of one length that
+    /// differ in one word never have one digest, and the fold brings each change of a
+    /// high bit down, so that the changes of two words do not cancel.
     pub(crate) fn of(octets: &[u8]) -> Self {
-        let step = |hash: u64, word: u64| (hash ^ word).wrapping_mul(0x0100_0000_01b3);
+        let step = |hash: u64, word: u64| {
+            let hash = (hash ^ word).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+            hash ^ (hash >> 32)
+        };
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
         let (words, rest) = octets.as_chunks::<8>();
         for (at, word) in words.iter().enumerate() {
