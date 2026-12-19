@@ -62,6 +62,9 @@ All notable changes to `oxirush-pfcp` are recorded here.
   octets in place of 62,894 for 16 PDRs; `decode` then `into_owned()` 23 (11; 52);
   `clone()` of an owned message 22 (10; 42) in place of 70 (22; 60);
   `Node::handle_datagram` of a UPF 31 (19) in place of 80 (32).
+- `OwnedOctets`, the `Owned` forms of the octet kinds that the crate re-exports
+  (`OwnedLv8`, `OwnedTextLv16` and the others), `List` and `IntoOwned` are re-exported
+  from oxirush-utils, so a program that keeps parts of a message names them without it.
 - The crate takes oxirush-utils 0.6.
 
 ### Migration from 0.1

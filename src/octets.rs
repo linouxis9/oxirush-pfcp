@@ -18,5 +18,5 @@
 //! The octets of a value: borrowed from the octets that they were decoded from, or owned,
 //! as oxirush-utils has them.
 
-pub use oxirush_utils::fields::Octets;
 pub(crate) use oxirush_utils::fields::together;
+pub use oxirush_utils::fields::{Octets, OwnedOctets};

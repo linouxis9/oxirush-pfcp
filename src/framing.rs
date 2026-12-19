@@ -35,7 +35,8 @@ use crate::Error;
 use crate::header::Header;
 use crate::ie::{IeFault, VENDOR};
 
-/// One IE, as a slice of the octets that hold it.
+/// One IE, as a slice of the octets that hold it. It is a view of those octets, which
+/// has no owned form: [`RawIe`](crate::RawIe) is the IE that a message keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IeSlice<'a> {
     /// The IE type.
@@ -61,7 +62,8 @@ impl<'a> IeSlice<'a> {
     }
 }
 
-/// The IEs of a scope, in the order of the wire. After a fault, it ends.
+/// The IEs of a scope, in the order of the wire. After a fault, it ends. It is a view of
+/// the octets of the scope, which has no owned form.
 #[derive(Debug, Clone)]
 pub struct Ies<'a> {
     rest: &'a [u8],

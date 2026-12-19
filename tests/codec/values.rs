@@ -1137,3 +1137,28 @@ fn a_field_that_the_value_of_another_has_or_not() {
     let tree = tree!({"Reporting Urgency value": "Delay tolerant"});
     assert!(tree::from_value::<ReportingSuggestionInfo>(&tree).is_err());
 }
+
+/// The owned forms of the octet kinds, of `Octets` and the trait that makes them are
+/// named by the crate: a program keeps parts of a message without oxirush-utils.
+#[test]
+fn a_kept_part_is_named_by_the_crate() {
+    struct Kept {
+        flow: OwnedTextLv16,
+        octets: OwnedOctets,
+        instance: OwnedNetworkInstance,
+    }
+    fn keep<T: IntoOwned>(value: T) -> T::Owned {
+        value.into_owned()
+    }
+    let received = b"\x08internet".to_vec();
+    let kept = Kept {
+        flow: keep(TextLv16(Octets::from(
+            &b"permit out ip from any to assigned"[..],
+        ))),
+        octets: keep(Octets::from(&received[..])),
+        instance: keep(NetworkInstance(Octets::from(&received[..]))),
+    };
+    drop(received);
+    assert_eq!(kept.flow.0, b"permit out ip from any to assigned"[..]);
+    assert_eq!((kept.octets.len(), kept.instance.0.len()), (9, 9));
+}

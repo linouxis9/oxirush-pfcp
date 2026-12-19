@@ -103,7 +103,7 @@ pub use message::{
     Body, MESSAGE_TYPES, Message, MessageTypeInfo, OwnedBody, OwnedMessage, is_node_related,
     is_request, message_type_info, request_of,
 };
-pub use octets::Octets;
+pub use octets::{Octets, OwnedOctets};
 pub use registry::*;
 pub use session::SessionRules;
 pub use table::{Interfaces, On, Presence, Repeat, Role, Row, Table};

@@ -34,6 +34,7 @@ use crate::{
 /// Context that one message does not carry, for
 /// [`Message::check_with`](crate::Message::check_with). Every part is optional: a part
 /// that is `None` is not checked, and [`Message::check`](crate::Message::check) uses none.
+/// It borrows what the caller keeps for one check, and has no owned form.
 ///
 /// ```
 /// use oxirush_pfcp::{Known, UpFunctionFeatures};
