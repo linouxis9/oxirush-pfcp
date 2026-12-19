@@ -1,7 +1,7 @@
-//! `measure WORKLOAD MESSAGE ROUNDS`: a workload on a message (frame, decode, read,
-//! encode, check, and with the feature `tree` to_tree and from_tree), ROUNDS times, and the
-//! time of a round, which is a note and no measurement; with the feature `heap`, the
-//! allocations of one round, by dhat.
+//! `measure WORKLOAD MESSAGE ROUNDS`: a workload on a message (frame, decode, read, keep,
+//! clone, encode, check, with the feature `tree` to_tree and from_tree, and with the
+//! feature `node` node), ROUNDS times, and the time of a round, which is a note and no
+//! measurement; with the feature `heap`, the allocations of one round, by dhat.
 
 use std::hint::black_box;
 #[cfg(not(feature = "heap"))]
@@ -23,6 +23,12 @@ fn run(workload: &str, octets: &[u8]) -> u64 {
             0
         }
         "read" => read(&Message::decode(black_box(octets)).unwrap()),
+        // A message that is kept after its octets: decoded, then made owned
+        "keep" => {
+            let message = Message::decode(black_box(octets)).unwrap().into_owned();
+            black_box(&message);
+            0
+        }
         // The octets of the message, for go-pfcp
         "hex" => {
             println!("{}", hex::encode(octets));
@@ -92,6 +98,20 @@ fn main() {
     #[cfg(feature = "heap")]
     let _profiler = dhat::Profiler::builder().testing().build();
     #[cfg(feature = "heap")]
+    if workload == "clone" {
+        let owned = Message::decode(octets).unwrap().into_owned();
+        let before = dhat::HeapStats::get();
+        drop(black_box(owned.clone()));
+        let after = dhat::HeapStats::get();
+        println!(
+            "clone {name} {} octets: {} allocations, {} octets allocated",
+            octets.len(),
+            after.total_blocks - before.total_blocks,
+            after.total_bytes - before.total_bytes
+        );
+        return;
+    }
+    #[cfg(feature = "heap")]
     {
         let message = Message::decode(octets).unwrap();
         let before = dhat::HeapStats::get();
@@ -137,6 +157,16 @@ fn main() {
                 black_box(&message).encode_into(&mut buffer).unwrap();
                 sum += black_box(&buffer).len() as u64;
             }
+        } else if workload == "clone" {
+            let owned = Message::decode(octets).unwrap().into_owned();
+            for _ in 0..rounds {
+                sum += u64::from(black_box(black_box(&owned).clone()).header.sequence);
+            }
+        } else if workload == "node" {
+            #[cfg(feature = "node")]
+            {
+                sum += node(octets, rounds);
+            }
         } else if workload == "check" {
             let message = Message::decode(octets).unwrap();
             for _ in 0..rounds {
@@ -163,4 +193,45 @@ fn main() {
         black_box(sum);
         eprintln!("{workload} {name}: {:.0} ns a round (a note)", elapsed.as_nanos() as f64 / rounds.max(1) as f64);
     }
+}
+
+/// `node`: a UPF whose association with the SMF is set up takes the message, a Session
+/// Establishment Request of `establishment` (`ser-4`, `ser-16`), as a request of a new
+/// sequence number each round, gives it as its event, and forgets it.
+#[cfg(all(feature = "node", not(feature = "heap")))]
+fn node(octets: &[u8], rounds: u64) -> u64 {
+    use oxirush_pfcp::node::{Event, Function, Node, NodeConfig};
+    use oxirush_pfcp::*;
+    use std::net::{Ipv4Addr, SocketAddr};
+    use std::time::Duration;
+
+    let smf: SocketAddr = "10.0.0.1:8805".parse().unwrap();
+    let upf_id = NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 2));
+    let mut upf = Node::new(NodeConfig::new(upf_id.clone(), Function::Up, 1));
+    let now = Duration::ZERO;
+    // The SMF's Node ID, which the Session Establishment Requests of `establishment` carry
+    let mut labels = Vec::new();
+    for label in "smf.5gc.mnc093.mcc208.3gppnetwork.org".split('.') {
+        labels.push(label.len() as u8);
+        labels.extend_from_slice(label.as_bytes());
+    }
+    let setup = AssociationSetupRequest::new(NodeId::Fqdn(labels.into()), RecoveryTimeStamp::new(7));
+    upf.handle_datagram(now, smf, &Message::node(1, setup).encode().unwrap());
+    let Some(Event::Request { request, .. }) = upf.poll_event() else { panic!("no setup") };
+    let accepted = AssociationSetupResponse::new(upf_id, Cause::new(CauseValue::RequestAccepted), RecoveryTimeStamp::new(1));
+    upf.respond(now, &request, accepted).unwrap();
+    while upf.poll_transmit().is_some() {}
+    while upf.poll_event().is_some() {}
+    let mut octets = octets.to_vec();
+    let at = if octets[0] & 0x01 != 0 { 12 } else { 4 };
+    let mut sum = 0;
+    for round in 0..rounds {
+        let sequence = (round % 0xff_ffff + 2) as u32;
+        octets[at..at + 3].copy_from_slice(&sequence.to_be_bytes()[1..]);
+        upf.handle_datagram(now, smf, black_box(&octets));
+        let Some(Event::Request { request, message }) = upf.poll_event() else { panic!("no request") };
+        sum += u64::from(black_box(&message).header.sequence);
+        upf.forget(&request);
+    }
+    sum
 }

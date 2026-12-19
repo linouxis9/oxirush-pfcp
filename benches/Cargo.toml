@@ -14,6 +14,8 @@ license = "Apache-2.0"
 heap = ["dep:dhat"]
 # The workloads of the trees.
 tree = ["oxirush-pfcp/tree"]
+# The workload of a node.
+node = ["oxirush-pfcp/node"]
 
 [dependencies]
 oxirush-pfcp = { path = ".." }

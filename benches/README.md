@@ -5,7 +5,7 @@ workload on one message, ROUNDS times, and prints the time of a round; with the 
 `heap`, it counts the allocations of one round with dhat.
 
 ```sh
-cargo build --release --features tree        # measure, with the workloads of the trees
+cargo build --release --features tree,node   # measure, with the workloads of the trees and of a node
 taskset -c 1 target/release/measure decode ser-16 100000
 cargo build --release --features heap,tree   # measure, counting the allocations of a round
 target/release/measure decode ser-16 1
@@ -30,6 +30,9 @@ target/release/measure decode ser-16 1
 | `frame` | The IEs walked as slices (`framing`), without decoding |
 | `decode` | `Message::decode` |
 | `read` | `decode`, then each value that a program takes from the message read |
+| `keep` | `decode`, then `into_owned()`: a message kept after its octets |
+| `clone` | `clone()` of a decoded message made owned |
+| `node` | `Node::handle_datagram` of a UPF that takes the message as a request of a new sequence number, then its event, with the feature `node`: `ser-4` and `ser-16` |
 | `encode` | `Message::encode` of a decoded message |
 | `encode_into` | `Message::encode_into` of a decoded message, into a buffer that is cleared and used again |
 | `check` | `Message::check` of a decoded message |
