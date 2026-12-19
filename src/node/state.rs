@@ -354,12 +354,27 @@ pub(crate) struct Digest {
 }
 
 impl Digest {
-    /// The digest of a request: FNV-1a of its octets.
+    /// The digest of a request: FNV-1a of its octets, eight at a time. Each step is a
+    /// bijection of the hash, so two requests of one length that differ in one word of
+    /// eight octets never have one digest.
     pub(crate) fn of(octets: &[u8]) -> Self {
+        let step = |hash: u64, word: u64| (hash ^ word).wrapping_mul(0x0100_0000_01b3);
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
-        for (at, octet) in octets.iter().enumerate() {
-            let octet = if at == 0 { octet & !4 } else { *octet };
-            hash = (hash ^ u64::from(octet)).wrapping_mul(0x0100_0000_01b3);
+        let (words, rest) = octets.as_chunks::<8>();
+        for (at, word) in words.iter().enumerate() {
+            let mut word = u64::from_le_bytes(*word);
+            if at == 0 {
+                word &= !4;
+            }
+            hash = step(hash, word);
+        }
+        if !rest.is_empty() {
+            let mut last = [0; 8];
+            last[..rest.len()].copy_from_slice(rest);
+            if words.is_empty() {
+                last[0] &= !4;
+            }
+            hash = step(hash, u64::from_le_bytes(last));
         }
         Self {
             length: octets.len(),
@@ -616,6 +631,25 @@ impl Answers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A digest tells apart two requests of one length that differ in any one octet, at
+    /// any place and in any bit, but for the FO flag, which a retransmission may change.
+    #[test]
+    fn a_digest_tells_apart_requests_of_one_length() {
+        for length in [1, 7, 8, 9, 15, 16, 17, 41, 2824] {
+            let octets: Vec<u8> = (0..length).map(|at| (at * 37 + 11) as u8).collect();
+            let digest = Digest::of(&octets);
+            assert_eq!(Digest::of(&octets.clone()), digest);
+            for at in 0..length {
+                for bit in 0..8 {
+                    let mut changed = octets.clone();
+                    changed[at] ^= 1 << bit;
+                    let same = at == 0 && bit == 2;
+                    assert_eq!(Digest::of(&changed) == digest, same, "{length} {at} {bit}");
+                }
+            }
+        }
+    }
 
     fn session(mark: u64, adopted: bool) -> Session {
         Session {

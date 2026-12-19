@@ -228,6 +228,54 @@ fn retransmitted_request_answered_from_cache() {
     );
 }
 
+/// A request of the same sequence number and the same length that differs in one octet
+/// is no retransmission: its Graceful Release Period has another value.
+#[test]
+fn a_changed_request_of_the_same_length_is_no_retransmission() {
+    let (_, mut upf) = associated(at(0));
+    let update = |timer_value| {
+        let period = GracefulReleasePeriod {
+            timer_value,
+            ..GracefulReleasePeriod::default()
+        };
+        let request = AssociationUpdateRequest::new(node_id(SMF));
+        Message::node(78, request.with_graceful_release_period(period))
+            .encode()
+            .unwrap()
+    };
+    let (octets, changed) = (update(1), update(2));
+    upf.handle_datagram(at(1), SMF, &octets);
+    let (received, _) = request(&mut upf);
+    assert_eq!(changed.len(), octets.len());
+    upf.handle_datagram(at(2), SMF, &changed);
+    assert_eq!(violations(&mut upf), [ViolationKind::ChangedRetransmission]);
+    upf.handle_datagram(at(2), SMF, &octets);
+    assert_eq!(
+        events(&mut upf),
+        [Event::Retransmission {
+            from: SMF,
+            sequence: 78,
+            answered: false
+        }]
+    );
+    upf.respond(
+        at(2),
+        &received,
+        AssociationUpdateResponse::new(node_id(UPF), accepted()),
+    )
+    .unwrap();
+    let answer = sent(&mut upf).remove(0);
+    upf.handle_datagram(at(3), SMF, &octets);
+    assert_eq!(sent(&mut upf), [answer]);
+    // Once answered, the changed one is a new request
+    let _ = events(&mut upf);
+    upf.handle_datagram(at(4), SMF, &changed);
+    let (_, message) = request(&mut upf);
+    assert!(
+        matches!(message.body, Body::AssociationUpdateRequest(update) if update.graceful_release_period.as_ref().is_some_and(|period| period.timer_value == 2))
+    );
+}
+
 #[test]
 fn duplicate_response_discarded() {
     let mut smf = node(SMF, Function::Cp);
