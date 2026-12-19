@@ -734,7 +734,7 @@ impl Node {
     /// association with it says the bundling that they agreed (§6.5), and the address of
     /// the peer's F-SEID of a session is the one that the node knows. Without an
     /// association, the peer takes no bundle.
-    fn peer_reads(&self, peer: SocketAddr, octets: &[u8]) -> Vec<Read> {
+    fn peer_reads<'o>(&self, peer: SocketAddr, octets: &'o [u8]) -> Vec<Read<'o>> {
         let parts = read_datagram(
             octets,
             |_| {
@@ -772,7 +772,7 @@ impl Node {
                 continue;
             }
             reads.push(match Message::decode(this) {
-                Ok(message) => Read::Takes(sequence, message.into_owned()),
+                Ok(message) => Read::Takes(sequence, message),
                 Err(_) => Read::Ends(sequence),
             });
         }
@@ -789,10 +789,11 @@ impl Node {
     }
 }
 
-/// What the peer of the node does with a message of an answer to one of its requests.
-enum Read {
+/// What the peer of the node does with a message of an answer to one of its requests: the
+/// message borrows the octets of the answer, which the node reads before it sends them.
+enum Read<'o> {
     /// It takes the response of its request of this sequence number.
-    Takes(u32, OwnedMessage),
+    Takes(u32, Message<'o>),
     /// It ends the request of this sequence number unread: a response of another version
     /// (§7.6.2), or whose Message Length or IEs do not decode (§7.6.1, §7.6.3).
     Ends(u32),
