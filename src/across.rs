@@ -33,7 +33,11 @@ use crate::values_figures::{
 
 /// Tell the row of `T` in the table of `S`, at `scope`, as there where a scope above it
 /// has it absent, on an interface that has the row.
-fn excluded<S: Scope, T: IeType>(scope: &Path<'_>, context: Context, found: &mut Vec<Deviation>) {
+fn excluded<'s, S: Scope<'s>, T: IeType>(
+    scope: &Path<'_>,
+    context: Context,
+    found: &mut Vec<Deviation>,
+) {
     let table = S::table();
     let Some(row) = table.row_of(T::IE_TYPE) else {
         return;
@@ -53,7 +57,11 @@ fn excluded<S: Scope, T: IeType>(scope: &Path<'_>, context: Context, found: &mut
 
 /// Tell the row of `T` in the table of `S`, at `scope`, as missing where a scope above it
 /// has its condition hold (§7.6.6), on an interface that has the row.
-fn missing<S: Scope, T: IeType>(scope: &Path<'_>, context: Context, found: &mut Vec<Deviation>) {
+fn missing<'s, S: Scope<'s>, T: IeType>(
+    scope: &Path<'_>,
+    context: Context,
+    found: &mut Vec<Deviation>,
+) {
     let table = S::table();
     let Some(row) = table.row_of(T::IE_TYPE) else {
         return;
@@ -79,7 +87,7 @@ fn missing<S: Scope, T: IeType>(scope: &Path<'_>, context: Context, found: &mut 
 /// The subsequent thresholds and quotas of an Additional Monitoring Time "may be present
 /// if" the measurement of their kind "is used" (Table 7.5.2.4-3), which the Measurement
 /// Method of the URR above it says: one of another kind is told.
-fn additional_monitoring_time<S: Scope>(
+fn additional_monitoring_time<'s, S: Scope<'s>>(
     urr: &S,
     method: &MeasurementMethod,
     times: &[AdditionalMonitoringTime],
@@ -90,24 +98,24 @@ fn additional_monitoring_time<S: Scope>(
     for (nth, time) in times.iter().enumerate() {
         let here = value_path(urr, path, AdditionalMonitoringTime::IE_TYPE, nth);
         let context = context.within(Presence::Optional);
-        type Time = AdditionalMonitoringTime;
+        type Time<'t> = AdditionalMonitoringTime<'t>;
         if !method.volum && time.subsequent_volume_threshold.is_some() {
-            excluded::<Time, SubsequentVolumeThreshold>(&here, context, found);
+            excluded::<Time<'_>, SubsequentVolumeThreshold>(&here, context, found);
         }
         if !method.volum && time.subsequent_volume_quota.is_some() {
-            excluded::<Time, SubsequentVolumeQuota>(&here, context, found);
+            excluded::<Time<'_>, SubsequentVolumeQuota>(&here, context, found);
         }
         if !method.durat && time.subsequent_time_threshold.is_some() {
-            excluded::<Time, SubsequentTimeThreshold>(&here, context, found);
+            excluded::<Time<'_>, SubsequentTimeThreshold>(&here, context, found);
         }
         if !method.durat && time.subsequent_time_quota.is_some() {
-            excluded::<Time, SubsequentTimeQuota>(&here, context, found);
+            excluded::<Time<'_>, SubsequentTimeQuota>(&here, context, found);
         }
         if !method.event && time.subsequent_event_threshold.is_some() {
-            excluded::<Time, EventThreshold>(&here, context, found);
+            excluded::<Time<'_>, EventThreshold>(&here, context, found);
         }
         if !method.event && time.subsequent_event_quota.is_some() {
-            excluded::<Time, EventQuota>(&here, context, found);
+            excluded::<Time<'_>, EventQuota>(&here, context, found);
         }
     }
 }
@@ -158,8 +166,8 @@ pub(crate) fn create_mar(
     else {
         return;
     };
-    type Access3 = ThreeGppAccessForwardingActionInformation;
-    type AccessN = NonThreeGppAccessForwardingActionInformation;
+    type Access3<'t> = ThreeGppAccessForwardingActionInformation<'t>;
+    type AccessN<'t> = NonThreeGppAccessForwardingActionInformation<'t>;
     let context = context.within(Presence::Conditional);
     let of_mode = |priority: PriorityValue| match mode {
         ActiveStandby => priority.value() <= 2,
@@ -168,41 +176,44 @@ pub(crate) fn create_mar(
         _ => true,
     };
     // One access: whether it has a Weight, and its Priority.
-    let mut access = |here: Path<'_>,
-                      weight: bool,
-                      priority: Option<PriorityValue>,
-                      n3gpp: bool| {
-        match (n3gpp, mode == LoadBalancing && !weight) {
-            (true, true) => missing::<Access3, crate::Weight>(&here, context, found),
-            (false, true) => missing::<AccessN, crate::Weight>(&here, context, found),
-            _ => {}
-        }
-        let needed = matches!(mode, ActiveStandby | PriorityBased);
-        let allowed = needed || mode == Redundant;
-        match (n3gpp, priority) {
-            (true, None) if needed => missing::<Access3, crate::Priority>(&here, context, found),
-            (false, None) if needed => missing::<AccessN, crate::Priority>(&here, context, found),
-            (true, Some(_)) if !allowed => {
-                excluded::<Access3, crate::Priority>(&here, context, found)
+    let mut access =
+        |here: Path<'_>, weight: bool, priority: Option<PriorityValue>, n3gpp: bool| {
+            match (n3gpp, mode == LoadBalancing && !weight) {
+                (true, true) => missing::<Access3<'_>, crate::Weight>(&here, context, found),
+                (false, true) => missing::<AccessN<'_>, crate::Weight>(&here, context, found),
+                _ => {}
             }
-            (false, Some(_)) if !allowed => {
-                excluded::<AccessN, crate::Priority>(&here, context, found)
+            let needed = matches!(mode, ActiveStandby | PriorityBased);
+            let allowed = needed || mode == Redundant;
+            match (n3gpp, priority) {
+                (true, None) if needed => {
+                    missing::<Access3<'_>, crate::Priority>(&here, context, found)
+                }
+                (false, None) if needed => {
+                    missing::<AccessN<'_>, crate::Priority>(&here, context, found)
+                }
+                (true, Some(_)) if !allowed => {
+                    excluded::<Access3<'_>, crate::Priority>(&here, context, found)
+                }
+                (false, Some(_)) if !allowed => {
+                    excluded::<AccessN<'_>, crate::Priority>(&here, context, found)
+                }
+                (_, Some(priority)) if !of_mode(priority) => {
+                    let at = Path::Row {
+                        parent: &here,
+                        row: "Priority",
+                        nth: None,
+                    };
+                    let rule =
+                        "the Priority value is not allowed with the Steering Mode of its MAR";
+                    let mut deviation = Deviation::new(at, "7.5.2.8-2", DeviationKind::Rule(rule));
+                    deviation.cause = context.cause(false);
+                    deviation.ie_type = Some(crate::Priority::IE_TYPE);
+                    found.push(deviation);
+                }
+                _ => {}
             }
-            (_, Some(priority)) if !of_mode(priority) => {
-                let at = Path::Row {
-                    parent: &here,
-                    row: "Priority",
-                    nth: None,
-                };
-                let rule = "the Priority value is not allowed with the Steering Mode of its MAR";
-                let mut deviation = Deviation::new(at, "7.5.2.8-2", DeviationKind::Rule(rule));
-                deviation.cause = context.cause(false);
-                deviation.ie_type = Some(crate::Priority::IE_TYPE);
-                found.push(deviation);
-            }
-            _ => {}
-        }
-    };
+        };
     let n3gpp = mar.n3gpp_access_forwarding_action_information.as_deref();
     let non_3gpp = mar.non_3gpp_access_forwarding_action_information.as_deref();
     let priority = |priority: &Option<crate::Priority>| {
@@ -240,7 +251,7 @@ pub(crate) fn create_mar(
 /// The PDIs of the Create PDRs of a message whose Traffic Endpoint the message creates
 /// with QFIs: their QFI "shall not be present if Traffic Endpoint ID is present and the
 /// QFI(s) are included in the Traffic Endpoint" (Table 7.5.2.2-2).
-fn pdi_qfis<S: Scope>(
+fn pdi_qfis<'s, S: Scope<'s>>(
     scope: &S,
     pdrs: &[CreatePdr],
     endpoints: &[CreateTrafficEndpoint],

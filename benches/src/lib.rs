@@ -6,11 +6,11 @@ use std::net::Ipv4Addr;
 use oxirush_pfcp::*;
 
 /// A Network Instance, as an APN: `internet`.
-fn network_instance() -> NetworkInstance {
+fn network_instance() -> NetworkInstance<'static> {
     NetworkInstance(b"\x08internet".to_vec().into())
 }
 
-fn far(id: u32, core: bool) -> CreateFar {
+fn far(id: u32, core: bool) -> CreateFar<'static> {
     // FAR ID, Apply Action (FORW), Forwarding Parameters: Destination Interface, Network
     // Instance and, toward the access, Outer Header Creation (GTP-U/UDP/IPv4)
     let mut forwarding = ForwardingParameters::new(DestinationInterface::new(DestinationInterfaceValue::from_value(u8::from(core))))
@@ -22,7 +22,7 @@ fn far(id: u32, core: bool) -> CreateFar {
     CreateFar::new(FarId::new(id), ApplyAction { forw: true, ..Default::default() }).with_forwarding_parameters(forwarding)
 }
 
-fn urr(id: u32) -> CreateUrr {
+fn urr(id: u32) -> CreateUrr<'static> {
     // URR ID, Measurement Method (VOLUM DURAT), Reporting Triggers (VOLTH TIMTH),
     // Volume Threshold (TOVOL), Time Threshold
     CreateUrr::new(
@@ -34,7 +34,7 @@ fn urr(id: u32) -> CreateUrr {
     .with_time_threshold(TimeThreshold::new(3600))
 }
 
-fn qer(id: u32) -> CreateQer {
+fn qer(id: u32) -> CreateQer<'static> {
     // QER ID, Gate Status, MBR, QFI
     CreateQer::new(QerId::new(id), GateStatus::default())
         .with_maximum_bitrate(Mbr { ul_mbr: U40(1_000_000), dl_mbr: U40(1_000_000), ..Default::default() })
@@ -42,19 +42,19 @@ fn qer(id: u32) -> CreateQer {
 }
 
 /// The value of the octets of an IE.
-fn value<T: Codec>(octets: &[u8]) -> T {
+fn value<'a, T: Codec<'a>>(octets: &'a [u8]) -> T {
     T::decode(octets).unwrap()
 }
 
-fn sdf_filter(text: &str) -> SdfFilter {
+fn sdf_filter(text: &str) -> SdfFilter<'static> {
     // FD, then the length of the Flow Description and the description
     let mut octets = vec![0x01, 0x00];
     octets.extend_from_slice(&(text.len() as u16).to_be_bytes());
     octets.extend_from_slice(text.as_bytes());
-    value::<SdfFilter>(&octets)
+    value::<SdfFilter>(&octets).into_owned()
 }
 
-fn pdr(id: u16, uplink: bool) -> CreatePdr {
+fn pdr(id: u16, uplink: bool) -> CreatePdr<'static> {
     let pdi = if uplink {
         Pdi::new(SourceInterface::new(SourceInterfaceValue::Access))
             .with_local_f_teid(FTeid::choose_ipv4())

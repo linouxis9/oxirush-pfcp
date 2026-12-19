@@ -464,7 +464,8 @@ fn set_adds_an_entry_at_the_end_of_a_list() {
 #[test]
 fn what_is_not_there_selects_nothing_whatever_the_path_names_below_it() {
     let response = "2133002b000000000000100100000700003c0005000a00000200130001010039000d0200000000000020010a000002";
-    let response = Message::decode(&hex::decode(response).unwrap()).unwrap();
+    let encoded = hex::decode(response).unwrap();
+    let response = Message::decode(&encoded).unwrap();
     let mut with_pdr = response.clone();
     let Body::SessionEstablishmentResponse(body) = &mut with_pdr.body else {
         panic!()
@@ -984,7 +985,7 @@ fn an_identity_has_one_rule_in_either_form() {
     let none = Ok(Vec::<tree::Value>::new());
     let misspelt = Err(tree::ErrorKind::NoSuchMember);
     // An identity of digits, of text, of other octets, and none
-    let user = |imsi: Option<DigitsLv8>| UserId {
+    let user = |imsi: Option<DigitsLv8<'static>>| UserId {
         imsif: imsi.is_some(),
         imsi,
         naif: true,

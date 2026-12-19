@@ -361,7 +361,8 @@ fn each_captured_message_is_checked_with_its_context() {
     for line in lines {
         let cells: Vec<&str> = line.split('\t').collect();
         let (run, number, from, to) = (cells[0], cells[1], cells[2], cells[3]);
-        let message = Message::decode(&hex::decode(cells[5]).unwrap()).unwrap();
+        let encoded = hex::decode(cells[5]).unwrap();
+        let message = Message::decode(&encoded).unwrap().into_owned();
         let interface = match cells[4] {
             "Sxa" => Interfaces::SXA,
             "Sxb" => Interfaces::SXB,
@@ -464,7 +465,10 @@ fn each_deviation_is_at_a_path_that_select_takes() {
     let mut messages: Vec<Message> = include_str!("captures/messages.tsv")
         .lines()
         .filter(|line| !line.starts_with('#'))
-        .map(|line| Message::decode(&hex::decode(line.split('\t').nth(5).unwrap()).unwrap()))
+        .map(|line| {
+            Message::decode(&hex::decode(line.split('\t').nth(5).unwrap()).unwrap())
+                .map(Message::into_owned)
+        })
         .map(Result::unwrap)
         .collect();
     // A Created/Updated Traffic Endpoint without its ID; an APN/DNN of no row of its
@@ -502,7 +506,7 @@ fn each_deviation_is_at_a_path_that_select_takes() {
         }
     }
     assert!(paths > 900, "{paths}");
-    let escaped = |message: &Message| {
+    let escaped = |message: &Message<'static>| {
         let found = message.check(Interfaces::N4).into_iter();
         found
             .map(|deviation| deviation.path)
@@ -760,7 +764,8 @@ fn each_captured_message_has_the_tree_recorded() {
             continue;
         }
         let name = format!("{}/{}", columns[0], columns[1]);
-        let message = Message::decode(&hex::decode(columns[5]).unwrap()).unwrap();
+        let encoded = hex::decode(columns[5]).unwrap();
+        let message = Message::decode(&encoded).unwrap();
         let tree = message.to_tree();
         let written = match Message::from_tree(&tree).map(|written| written.encode()) {
             Ok(Ok(octets)) => hex::encode(octets),

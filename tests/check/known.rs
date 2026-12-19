@@ -4,7 +4,7 @@
 use oxirush_pfcp::*;
 
 /// The message `name` of `ies`.
-fn message(name: &str, ies: tree::Value) -> Message {
+fn message(name: &str, ies: tree::Value) -> Message<'static> {
     let header = match name.contains("Session") {
         true => tree!({"SEID": 1, "Sequence Number": 1}),
         false => tree!({"Sequence Number": 1}),
@@ -159,7 +159,7 @@ fn more(message: &Message, known: &Known<'_>) -> Vec<(String, &'static str, Devi
 }
 
 /// The message `name` with `header` and `ies`.
-fn message_of(name: &str, header: tree::Value, ies: tree::Value) -> Message {
+fn message_of(name: &str, header: tree::Value, ies: tree::Value) -> Message<'static> {
     let written = tree!({"message": name.to_string(), "header": header, "ies": ies});
     Message::from_tree(&written).unwrap_or_else(|error| panic!("{error}"))
 }
@@ -171,7 +171,7 @@ const MODIFIED: &str = "PFCP Session Modification Response";
 
 /// A Session Establishment Request with CP F-SEID 0x1001 and sequence number 7, and `more`
 /// IEs.
-fn establishment_with(more: tree::Value) -> Message {
+fn establishment_with(more: tree::Value) -> Message<'static> {
     let mut ies = tree!({
         "Node ID": "10.0.0.1",
         "CP F-SEID": {"V4": true, "SEID": 0x1001, "IPv4 address": "10.0.0.1"},
@@ -183,7 +183,7 @@ fn establishment_with(more: tree::Value) -> Message {
 }
 
 /// A response `name` with `cause`, SEID 0x1001, sequence number 7, and `more` IEs.
-fn response_with(name: &str, cause: &str, more: tree::Value) -> Message {
+fn response_with(name: &str, cause: &str, more: tree::Value) -> Message<'static> {
     let mut ies = tree!({"Cause": cause.to_string()});
     for (name, value) in more.as_object().unwrap() {
         ies[name] = value.clone();
@@ -445,7 +445,7 @@ fn established(ies: tree::Value) -> SessionRules {
 }
 
 /// A modification of `ies`.
-fn modification_of(ies: tree::Value) -> Message {
+fn modification_of(ies: tree::Value) -> Message<'static> {
     message_of(
         MODIFICATION,
         tree!({"SEID": 0x2001, "Sequence Number": 8}),

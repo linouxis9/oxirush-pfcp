@@ -94,7 +94,7 @@ fn reserved_values_and_fixed_lengths() {
 /// at most (§8.2.276).
 #[test]
 fn the_lengths_of_clause_8_2() {
-    fn rules<T: Codec + Check>(octets: &[u8]) -> Vec<(&'static str, DeviationKind)> {
+    fn rules<'a, T: Codec<'a> + Check>(octets: &'a [u8]) -> Vec<(&'static str, DeviationKind)> {
         let value = T::decode(octets).unwrap();
         let mut again = Vec::new();
         value.encode(&mut again).unwrap();
@@ -197,7 +197,7 @@ fn a_reserved_value_follows_the_presence_of_its_own_row() {
         (DeviationKind::ReservedValue { value: 0 }, None, None)
     );
     let mut message = establishment();
-    let forwarding = |request: &mut SessionEstablishmentRequest| {
+    let forwarding = |request: &mut SessionEstablishmentRequest<'static>| {
         request.create_far[0]
             .forwarding_parameters
             .as_mut()
@@ -343,7 +343,7 @@ fn a_reserved_node_id_type_of_an_fq_csid_is_incorrect() {
 /// labels that run past their end or are too many.
 #[test]
 fn the_fqdn_of_an_smf_set_id_is_labels() {
-    let setup = |fqdn: Fqdn| {
+    let setup = |fqdn: Fqdn<'static>| {
         Message::node(
             1,
             AssociationSetupRequest::new(NodeId::Ipv4(SMF), RecoveryTimeStamp::new(1))
@@ -682,9 +682,10 @@ fn a_field_encoded_as_an_ie_is_checked_as_that_ie() {
     assert_eq!(qfis, [("8.1.2", DeviationKind::SpareBits)]);
 }
 
-fn value_found<T: Codec + Check>(octets: &str) -> Vec<(&'static str, DeviationKind)> {
-    let octets = hex::decode(octets).unwrap();
-    let value = T::decode(&octets).unwrap();
+fn value_found<T: Codec<'static> + Check>(octets: &str) -> Vec<(&'static str, DeviationKind)> {
+    // Leaked, so that a value of any lifetime borrows them
+    let octets: &'static [u8] = hex::decode(octets).unwrap().leak();
+    let value = T::decode(octets).unwrap();
     let mut again = Vec::new();
     value.encode(&mut again).unwrap();
     assert_eq!(again, octets);
@@ -752,7 +753,8 @@ fn the_fields_of_a_media_identification_of_an_sdf_filter() {
     // of a Payload Type above 127, and of 0
     let all = "1f000000c87f02c80001c8";
     assert_eq!(found(all), []);
-    let filter = SdfFilter::decode(&octets(all)).unwrap();
+    let all_octets = octets(all);
+    let filter = SdfFilter::decode(&all_octets).unwrap();
     let media = &filter.rtp_multiplexed_media.as_ref().unwrap().0[0];
     assert_eq!(
         (
@@ -803,8 +805,8 @@ fn the_fields_of_a_media_identification_of_an_sdf_filter() {
     assert_eq!(found("0c016100"), rule(zero));
     // In a tree, a media identification is its flags and its fields; a deviation is at its
     // place in the list, and has the Cause of its SDF Filter
-    let second =
-        SdfFilter::decode(&hex::decode("2000020002027f0002".to_owned() + "02c8").unwrap()).unwrap();
+    let second = hex::decode("2000020002027f0002".to_owned() + "02c8").unwrap();
+    let second = SdfFilter::decode(&second).unwrap();
     let name = "(S)RTP Multiplexed Media Identification Information";
     assert_eq!(
         tree::Tree::to_tree(&second)[name],
@@ -848,7 +850,9 @@ fn the_fields_of_a_media_identification_of_an_sdf_filter() {
 #[cfg(feature = "tree")]
 #[test]
 fn the_additional_fields_of_pfd_contents() {
-    let decoded = |octets: &str| PfdContents::decode(&hex::decode(octets).unwrap());
+    let decoded = |octets: &str| {
+        PfdContents::decode(&hex::decode(octets).unwrap()).map(PfdContents::into_owned)
+    };
     for flag in ["20", "40", "80"] {
         // "abc" then "de": two flow descriptions or URLs, or a domain name and its protocol
         let two = format!("{flag}000009000361626300026465");
@@ -894,7 +898,7 @@ fn the_additional_fields_of_pfd_contents() {
 /// 15" (§8.2.282). A value outside its range is told, and the ends of the range are not.
 #[test]
 fn the_ranges_of_the_values_of_clause_8_2() {
-    fn told<T: Codec + Check>(
+    fn told<T: Codec<'static> + Check>(
         clause: &'static str,
         rule: &'static str,
         outside: &[&str],
@@ -946,7 +950,7 @@ fn the_ranges_of_the_values_of_clause_8_2() {
 /// and/or IPv6 address": one of neither V4 nor V6 is told.
 #[test]
 fn an_ie_of_an_address_has_an_address() {
-    fn told<T: Codec + Check>(clause: &'static str) {
+    fn told<T: Codec<'static> + Check>(clause: &'static str) {
         let rule = DeviationKind::Rule("neither V4 nor V6 is set");
         assert_eq!(value_found::<T>("00"), [(clause, rule)]);
         for octets in [
@@ -1035,7 +1039,7 @@ fn an_apn_dnn_has_its_operator_identifier() {
 /// §8.2.276). A value of another format is told.
 #[test]
 fn the_formats_of_the_values_of_clause_8_2() {
-    fn told<T: Codec + Check>(
+    fn told<T: Codec<'static> + Check>(
         clause: &'static str,
         rule: &'static str,
         other: &[&str],

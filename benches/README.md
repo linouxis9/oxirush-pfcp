@@ -71,7 +71,8 @@ are exact. A cell is the time of a round, then its allocations.
 | the 213 captures | this crate | 47.2 µs, 0 | 129.4 µs, 519 | 137.1 µs, 519 |  |  |  |  |
 
 Decoding allocates the box of the message, each row that is a list, of one value too,
-each conditional or optional grouped IE, and each octet string longer than 22 octets.
+and each conditional or optional grouped IE. It borrows each octet string from the
+octets that it decodes.
 `encode` allocates once, as it computes the length first, and `check` allocates 12 times
 for a message without a deviation that keeps no IE as octets (none for the heartbeat):
 one that keeps some, as go-pfcp's does, is read again from its octets, an `encode` and a

@@ -200,7 +200,8 @@ fn a_mandatory_ie_that_does_not_decode_is_of_7_6_8() {
     );
     let [_, far] = rules();
     let ies = [ie(60, &[0, 10, 0, 0, 1]), ie(57, &f_seid), pdr, far.clone()];
-    let message = Message::decode(&session_message(50, 0, &ies)).unwrap();
+    let encoded = session_message(50, 0, &ies);
+    let message = Message::decode(&encoded).unwrap();
     let Body::SessionEstablishmentRequest(request) = &message.body else {
         panic!()
     };
@@ -220,7 +221,8 @@ fn a_mandatory_ie_that_does_not_decode_is_of_7_6_8() {
         pdr,
         far.clone(),
     ];
-    let message = Message::decode(&session_message(50, 0, &ies)).unwrap();
+    let encoded = session_message(50, 0, &ies);
+    let message = Message::decode(&encoded).unwrap();
     let Body::SessionEstablishmentRequest(request) = &message.body else {
         panic!()
     };
@@ -232,7 +234,8 @@ fn a_mandatory_ie_that_does_not_decode_is_of_7_6_8() {
         ie(1, &[0, 56, 0, 9]),
         far,
     ];
-    let message = Message::decode(&session_message(50, 0, &ies)).unwrap();
+    let encoded = session_message(50, 0, &ies);
+    let message = Message::decode(&encoded).unwrap();
     let found = message.check(Interfaces::N4);
     let found: Vec<_> = found
         .iter()
@@ -422,7 +425,8 @@ fn an_ie_beyond_its_list_is_repeated() {
     let node = ie(60, &[0, 10, 0, 0, 1]);
     let fq_csids = (0..7u8).map(|csid| ie(65, &[0x01, 10, 0, 0, 1, 0, csid]));
     let ies: Vec<Vec<u8>> = [node].into_iter().chain(fq_csids).collect();
-    let message = Message::decode(&node_message(14, &ies)).unwrap();
+    let encoded = node_message(14, &ies);
+    let message = Message::decode(&encoded).unwrap();
     let found: Vec<(String, DeviationKind)> = message
         .check(Interfaces::SXB)
         .into_iter()
@@ -582,7 +586,7 @@ fn a_conditional_ie_that_does_not_decode_is_incorrect() {
         length: None,
         octets: octets.to_vec().into(),
     };
-    let checked = |message: &Message| {
+    let checked = |message: &Message<'static>| {
         Message::decode(&message.encode().unwrap())
             .unwrap()
             .check(Interfaces::N4)

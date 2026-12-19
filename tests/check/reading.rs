@@ -52,7 +52,11 @@ fn a_built_value_of_no_octets_is_an_ie_of_a_null_length() {
 /// list, whose MAR ID the message then changes twice (§6.3.3.2).
 #[test]
 fn an_ie_kept_as_octets_that_decode_is_checked_as_its_value() {
-    let read = |message: &Message| Message::decode(&message.encode().unwrap()).unwrap();
+    let read = |message: &Message<'static>| {
+        Message::decode(&message.encode().unwrap())
+            .unwrap()
+            .into_owned()
+    };
     let mut setup = AssociationSetupRequest {
         node_id: Some(NodeId::Ipv4(SMF)),
         ..Default::default()
@@ -85,7 +89,8 @@ fn an_ie_kept_as_octets_that_decode_is_checked_as_its_value() {
     );
     // A Node ID of a spare Node ID Type, decoded or kept as its octets
     let ies = [ie(60, &[8, 127, 0, 0, 1]), ie(96, &[0, 0, 0, 7])];
-    let decoded = Message::decode(&node_message(5, &ies)).unwrap();
+    let encoded = node_message(5, &ies);
+    let decoded = Message::decode(&encoded).unwrap();
     let Body::AssociationSetupRequest(setup) = &decoded.body else {
         panic!()
     };
@@ -248,7 +253,7 @@ fn an_ie_whose_length_runs_past_its_grouped_ie_is_of_an_invalid_length() {
 /// before its value, as a tree may write it, whose receiver handles the first (§7.6.10).
 #[test]
 fn a_message_is_checked_as_its_octets_whatever_holds_them() {
-    let same = |a: &Message, b: &Message| {
+    let same = |a: &Message<'static>, b: &Message<'static>| {
         assert_eq!(a.encode().unwrap(), b.encode().unwrap());
         let found = a.check(Interfaces::N4);
         assert_eq!(found, b.check(Interfaces::N4));
@@ -289,7 +294,7 @@ fn a_message_is_checked_as_its_octets_whatever_holds_them() {
     by_octets.raw.push(RawIe::new(56, vec![0, 1]));
     by_value.raw.push(bad.clone());
     by_octets.raw.push(bad);
-    let of = |pdr: CreatePdr| {
+    let of = |pdr: CreatePdr<'static>| {
         let seid = FSeid::ipv4(1, SMF);
         let request = SessionEstablishmentRequest::new_n4(NodeId::Ipv4(SMF), seid, [pdr], [far(1)]);
         Message::session(0, 1, request)
@@ -320,7 +325,8 @@ fn a_message_is_checked_as_its_octets_whatever_holds_them() {
         "Create QER": [{"QER ID": [{"octets": ""}, 3], "Gate Status": {"UL Gate": "OPEN", "DL Gate": "OPEN"}}]}});
         let message = Message::from_tree(&written).unwrap();
         assert_eq!(message.to_tree(), written);
-        let read = Message::decode(&message.encode().unwrap()).unwrap();
+        let encoded = message.encode().unwrap();
+        let read = Message::decode(&encoded).unwrap().into_owned();
         assert_eq!(
             same(&message, &read),
             [

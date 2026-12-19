@@ -94,14 +94,14 @@ pub use check::{Check, Deviation, DeviationKind};
 pub use enums::*;
 pub use fields::*;
 pub use header::Header;
-pub use ie::{Codec, IeFault, IeType, Placed, RawIe, VENDOR};
+pub use ie::{Codec, IeFault, IeType, OwnedRawIe, Placed, RawIe, VENDOR};
 pub use known::Known;
 #[doc(hidden)]
 #[cfg(feature = "spec")]
 pub use known::ROWS as FEATURE_ROWS;
 pub use message::{
-    Body, MESSAGE_TYPES, Message, MessageTypeInfo, is_node_related, is_request, message_type_info,
-    request_of,
+    Body, MESSAGE_TYPES, Message, MessageTypeInfo, OwnedBody, OwnedMessage, is_node_related,
+    is_request, message_type_info, request_of,
 };
 pub use octets::Octets;
 pub use registry::*;
@@ -133,7 +133,7 @@ pub struct Pfcp;
 
 impl oxirush_utils::tables::Protocol for Pfcp {
     type Key = u16;
-    type Raw = RawIe;
+    type Raw<'a> = RawIe<'a>;
     type Error = Error;
     type Fault = IeFault;
     type Presence = Presence;
@@ -150,7 +150,7 @@ impl oxirush_utils::tables::Protocol for Pfcp {
     }
 
     #[inline]
-    fn raw(ie_type: u16, content: &[u8]) -> RawIe {
+    fn raw(ie_type: u16, content: &[u8]) -> RawIe<'_> {
         ie::raw(ie_type, content)
     }
 }

@@ -54,7 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ```toml
 [dependencies]
-oxirush-pfcp = { version = "0.1", features = ["tree", "endpoint"] }
+oxirush-pfcp = { version = "0.2", features = ["tree", "endpoint"] }
 hex = "0.4" # for the examples of this page
 ```
 
@@ -65,7 +65,7 @@ hex = "0.4" # for the examples of this page
 | `endpoint` | `Endpoint`, a `Node` on a UDP socket | `std`, a Tokio runtime |
 
 The crate is `no_std` with `alloc`, and is written with the fields and tables
-of oxirush-utils 0.5. The minimum supported Rust version is 1.88.
+of oxirush-utils 0.6. The minimum supported Rust version is 1.88.
 
 ## Set up an association between an SMF and a UPF
 
@@ -176,7 +176,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The response of a UPF: its Node ID, the Cause and the F-SEID that it chose
     let response = "2133002b000000000000100100000700003c0005000a0000020013000101\
                     0039000d0200000000000020010a000002";
-    let mut message = Message::decode(&hex::decode(response)?)?;
+    let octets = hex::decode(response)?;
+    let mut message = Message::decode(&octets)?;
     let established = "PFCP Session Establishment Response (SEID 0x1001, sequence 7)";
     assert_eq!(message.to_string(), established);
     assert_eq!(message.node_id(), Some(&NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 2))));
@@ -191,7 +192,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let response = message.as_session_establishment_response_mut()?;
     response.set_cause(Cause::new(CauseValue::NoResourcesAvailable));
     response.clear_up_f_seid();
-    let rejected = Message::decode(&message.encode()?)?;
+    let encoded = message.encode()?;
+    let rejected = Message::decode(&encoded)?;
     assert_eq!(rejected.cause(), Some(CauseValue::NoResourcesAvailable));
     assert!(rejected.check(Interfaces::N4).is_empty());
 
@@ -207,6 +209,47 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 An IE that the crate cannot decode is kept as raw octets in its position, so
 decoding a message and encoding it again returns the same bytes.
+
+## Receive datagrams into one buffer
+
+`Message::decode` borrows the octets of its IEs from the buffer that it reads,
+and copies none of them. `into_owned()` copies them for a message that you
+keep after the buffer is reused: an `OwnedMessage` is `Send + 'static`.
+
+```rust
+use std::net::{Ipv4Addr, UdpSocket};
+
+use oxirush_pfcp::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // An SMF sends a heartbeat and a Session Establishment Request to a UPF
+    let upf = UdpSocket::bind("127.0.0.1:0")?;
+    let smf = UdpSocket::bind("127.0.0.1:0")?;
+    let smf_id = NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 1));
+    let heartbeat = HeartbeatRequest::new(RecoveryTimeStamp::new(3_900_000_000));
+    smf.send_to(&Message::node(1, heartbeat).encode()?, upf.local_addr()?)?;
+    let cp_f_seid = FSeid::ipv4(0x1001, Ipv4Addr::new(10, 0, 0, 1));
+    let request = SessionEstablishmentRequest::new_n4(smf_id, cp_f_seid, [], []);
+    smf.send_to(&Message::session(0, 2, request).encode()?, upf.local_addr()?)?;
+
+    // One buffer for every datagram. The UPF reads the heartbeat in place, and keeps
+    // the request after the next datagram
+    let mut buffer = vec![0; 65_535];
+    let mut kept: Vec<OwnedMessage> = Vec::new();
+    for _ in 0..2 {
+        let (length, _peer) = upf.recv_from(&mut buffer)?;
+        let message = Message::decode(&buffer[..length])?;
+        if let Ok(request) = message.as_session_establishment_request() {
+            assert_eq!(request.cp_f_seid()?.seid, 0x1001);
+            kept.push(message.into_owned());
+        } else {
+            assert_eq!(message.recovery_time_stamp(), Some(3_900_000_000));
+        }
+    }
+    assert_eq!(kept[0].to_string(), "PFCP Session Establishment Request (SEID 0x0, sequence 2)");
+    Ok(())
+}
+```
 
 ## Check a message, and answer a faulty one
 

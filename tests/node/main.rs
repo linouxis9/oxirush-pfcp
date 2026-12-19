@@ -39,7 +39,7 @@ const OTHER: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::new(10,
 
 const T1: Duration = Duration::from_secs(3);
 
-fn node_id(address: SocketAddr) -> NodeId {
+fn node_id(address: SocketAddr) -> NodeId<'static> {
     match address.ip() {
         std::net::IpAddr::V4(ip) => NodeId::Ipv4(ip),
         std::net::IpAddr::V6(ip) => NodeId::Ipv6(ip),
@@ -84,7 +84,7 @@ fn pass(from: &mut Node, to: &mut Node, address: SocketAddr, now: Duration) {
 }
 
 /// The one request event of a node.
-fn request(node: &mut Node) -> (Received, Message) {
+fn request(node: &mut Node) -> (Received, Message<'static>) {
     let mut requests = events(node).into_iter().filter_map(|event| match event {
         Event::Request { request, message } => Some((request, message)),
         _ => None,
@@ -192,8 +192,8 @@ fn established_on(smf: &mut Node, upf: &mut Node, now: Duration, address: Ipv4Ad
     (cp_seid, up_seid)
 }
 
-fn decoded(transmit: &Transmit) -> Message {
-    Message::decode(&transmit.octets).unwrap()
+fn decoded(transmit: &Transmit) -> Message<'static> {
+    Message::decode(&transmit.octets).unwrap().into_owned()
 }
 
 /// `message`, of the priority `priority` (§7.2.2.3).
@@ -202,11 +202,11 @@ fn of_priority(priority: u8, mut message: Message) -> Message {
     message
 }
 
-fn heartbeat() -> Message {
+fn heartbeat() -> Message<'static> {
     Message::node(0, HeartbeatRequest::new(RecoveryTimeStamp::new(1000)))
 }
 
-fn with_load(sequence: u32, metric: u8) -> SessionModificationResponse {
+fn with_load(sequence: u32, metric: u8) -> SessionModificationResponse<'static> {
     SessionModificationResponse::new(accepted()).with_load_control_information(
         LoadControlInformation::new(SequenceNumber::new(sequence), Metric::new(Percent(metric))),
     )
@@ -217,7 +217,7 @@ fn with_overload(
     metric: u8,
     minutes: u8,
     of_node: bool,
-) -> SessionModificationResponse {
+) -> SessionModificationResponse<'static> {
     let timer = Timer {
         timer_unit: TimerUnit::OneMinute,
         timer_value: minutes,
@@ -291,12 +291,12 @@ fn setup_of(from: SocketAddr, sequence: u32, stamp: u32) -> Vec<u8> {
     .unwrap()
 }
 
-fn setup_answer() -> AssociationSetupResponse {
+fn setup_answer() -> AssociationSetupResponse<'static> {
     AssociationSetupResponse::new(node_id(UPF), accepted(), RecoveryTimeStamp::new(1000))
 }
 
 /// The FQDN Node ID of `name`.
-fn fqdn(name: &str) -> NodeId {
+fn fqdn(name: &str) -> NodeId<'static> {
     let mut octets = Vec::new();
     for label in name.split('.') {
         octets.push(label.len() as u8);
@@ -306,7 +306,7 @@ fn fqdn(name: &str) -> NodeId {
 }
 
 /// An establishment of the SMF with `cp_seid` in its CP F-SEID.
-fn establishment(cp_seid: u64) -> Message {
+fn establishment(cp_seid: u64) -> Message<'static> {
     let f_seid = FSeid::ipv4(cp_seid, Ipv4Addr::new(10, 0, 0, 1));
     let pdr = CreatePdr::new_n4(
         PdrId::new(1),

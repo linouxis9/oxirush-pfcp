@@ -40,7 +40,7 @@ pub use oxirush_utils::fields::{
 /// Write `field`, named `name`, of a value of the IE `ie`: refused where its length, its
 /// number or its type do not fit the bits that say them ([`Field::fits`]). Each value
 /// writes each of its fields so.
-pub(crate) fn put<F: Field>(
+pub(crate) fn put<'a, F: Field<'a>>(
     field: &F,
     ie: &'static str,
     name: &'static str,
@@ -59,22 +59,22 @@ pub(crate) fn field_error(error: FieldError) -> Error {
 /// The octets of a Network Instance after a length of two octets: the Network Instance
 /// field of Remote GTP-U Peer (§8.2.70), whose tree is that of a Network Instance.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct NameLv16(pub Octets);
+pub struct NameLv16<'a>(pub Octets<'a>);
 
 oxirush_utils::__length_value!(NameLv16 u16, name(crate::values::NetworkInstance::FIELDS, crate::values::NAME_TAKES));
 /// An additional Domain Name of PFD Contents together with its Domain Name Protocol
 /// (Figure 8.2.39-4). Each field follows its own two-octet length and has the same format
 /// as the Domain Name and Domain Name Protocol fields of PFD Contents.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct DomainNameAndProtocol {
+pub struct DomainNameAndProtocol<'a> {
     /// The Domain Name.
-    pub domain_name: TextLv16,
+    pub domain_name: TextLv16<'a>,
     /// The Domain Name Protocol.
-    pub domain_name_protocol: Lv16,
+    pub domain_name_protocol: Lv16<'a>,
 }
 
-impl Field for DomainNameAndProtocol {
-    fn read(octets: &mut &[u8]) -> Option<Self> {
+impl<'a> Field<'a> for DomainNameAndProtocol<'a> {
+    fn read(octets: &mut &'a [u8]) -> Option<Self> {
         Some(Self {
             domain_name: TextLv16::read(octets)?,
             domain_name_protocol: Lv16::read(octets)?,
@@ -93,7 +93,7 @@ impl Field for DomainNameAndProtocol {
 }
 
 #[cfg(feature = "tree")]
-impl FieldTree for DomainNameAndProtocol {
+impl<'a> FieldTree<'a> for DomainNameAndProtocol<'a> {
     const TAKES: &'static oxirush_utils::tree::Takes = &oxirush_utils::tree::Takes::Members(
         None,
         &[
@@ -155,7 +155,7 @@ impl From<core::net::IpAddr> for TypedAddress {
     }
 }
 
-impl Field for TypedAddress {
+impl<'a> Field<'a> for TypedAddress {
     #[cfg(feature = "spec")]
     const CELLS: &'static [NarrowCell] = &[
         NarrowCell {
@@ -171,7 +171,7 @@ impl Field for TypedAddress {
             width: 6,
         },
     ];
-    fn read(octets: &mut &[u8]) -> Option<Self> {
+    fn read(octets: &mut &'a [u8]) -> Option<Self> {
         let (&first, rest) = octets.split_first()?;
         let (address, rest) = rest.split_at_checked(usize::from(first & 0x3f))?;
         *octets = rest;
@@ -210,7 +210,7 @@ impl Field for TypedAddress {
 }
 
 #[cfg(feature = "tree")]
-impl FieldTree for TypedAddress {
+impl<'a> FieldTree<'a> for TypedAddress {
     const TAKES: &'static oxirush_utils::tree::Takes = &oxirush_utils::tree::Takes::OneOf(&[
         &oxirush_utils::tree::Takes::Ipv4,
         &oxirush_utils::tree::Takes::Ipv6,
@@ -325,8 +325,8 @@ pub struct SsmAddress {
     pub source: TypedAddress,
 }
 
-impl Field for SsmAddress {
-    fn read(octets: &mut &[u8]) -> Option<Self> {
+impl<'a> Field<'a> for SsmAddress {
+    fn read(octets: &mut &'a [u8]) -> Option<Self> {
         Some(Self {
             distribution: TypedAddress::read(octets)?,
             source: TypedAddress::read(octets)?,
@@ -349,7 +349,7 @@ impl Field for SsmAddress {
 }
 
 #[cfg(feature = "tree")]
-impl FieldTree for SsmAddress {
+impl<'a> FieldTree<'a> for SsmAddress {
     const TAKES: &'static oxirush_utils::tree::Takes = &oxirush_utils::tree::Takes::Members(
         None,
         &[
@@ -385,6 +385,49 @@ impl FieldTree for SsmAddress {
     }
 }
 
+impl oxirush_utils::fields::IntoOwned for NameLv16<'_> {
+    type Owned = NameLv16<'static>;
+    fn into_owned(self) -> NameLv16<'static> {
+        NameLv16(self.0.into_owned())
+    }
+}
+
+impl NameLv16<'_> {
+    /// The same value, which borrows nothing and is kept as long as it is needed: a
+    /// `NameLv16<'static>`, which is the type to write in a struct. What the value borrowed
+    /// from the octets that it was decoded from is copied.
+    #[doc(alias("to_owned", "owned", "keep"))]
+    pub fn into_owned(self) -> NameLv16<'static> {
+        oxirush_utils::fields::IntoOwned::into_owned(self)
+    }
+}
+
+/// `NameLv16` that borrows nothing; see `into_owned`.
+pub type OwnedNameLv16 = NameLv16<'static>;
+
+impl oxirush_utils::fields::IntoOwned for DomainNameAndProtocol<'_> {
+    type Owned = DomainNameAndProtocol<'static>;
+    fn into_owned(self) -> DomainNameAndProtocol<'static> {
+        DomainNameAndProtocol {
+            domain_name: self.domain_name.into_owned(),
+            domain_name_protocol: self.domain_name_protocol.into_owned(),
+        }
+    }
+}
+
+impl DomainNameAndProtocol<'_> {
+    /// The same value, which borrows nothing and is kept as long as it is needed: a
+    /// `DomainNameAndProtocol<'static>`, which is the type to write in a struct. What the
+    /// value borrowed from the octets that it was decoded from is copied.
+    #[doc(alias("to_owned", "owned", "keep"))]
+    pub fn into_owned(self) -> DomainNameAndProtocol<'static> {
+        oxirush_utils::fields::IntoOwned::into_owned(self)
+    }
+}
+
+/// `DomainNameAndProtocol` that borrows nothing; see `into_owned`.
+pub type OwnedDomainNameAndProtocol = DomainNameAndProtocol<'static>;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -403,7 +446,7 @@ mod tests {
             address: alloc::vec![1; 4],
         };
         // Refused, and nothing written
-        fn refused<F: Field>(field: &F) -> bool {
+        fn refused<'a, F: Field<'a>>(field: &F) -> bool {
             let mut out = Vec::new();
             let refused = put(field, "IE", "field", &mut out);
             refused

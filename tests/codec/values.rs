@@ -120,7 +120,7 @@ fn check_names_the_clause() {
 /// §8.2.104). Each decodes from octets written from its figure, and encodes back to them.
 #[test]
 fn the_values_read_by_hand_have_the_places_of_their_figures() {
-    fn again<T: Codec>(value: &T) -> Vec<u8> {
+    fn again<'a, T: Codec<'a>>(value: &T) -> Vec<u8> {
         let mut octets = Vec::new();
         value.encode(&mut octets).unwrap();
         octets
@@ -267,7 +267,8 @@ fn a_downlink_data_report_has_a_service_information_for_each_pdr() {
         "{:?}",
         message.check(Interfaces::N4)
     );
-    let decoded = Message::decode(&message.encode().unwrap()).unwrap();
+    let encoded = message.encode().unwrap();
+    let decoded = Message::decode(&encoded).unwrap();
     assert_eq!(decoded, message);
 }
 
@@ -442,10 +443,11 @@ fn small_values_from_their_fields() {
 /// says, whose tree reads back.
 fn read_back<T>(octets: &str) -> T
 where
-    T: Codec + tree::Tree + PartialEq + std::fmt::Debug,
+    T: Codec<'static> + tree::Tree + PartialEq + std::fmt::Debug,
 {
-    let octets = hex::decode(octets.replace(' ', "")).unwrap();
-    let value = T::decode(&octets).unwrap_or_else(|| panic!("{}", hex::encode(&octets)));
+    // Leaked, so that a value of any lifetime borrows them
+    let octets: &'static [u8] = hex::decode(octets.replace(' ', "")).unwrap().leak();
+    let value = T::decode(octets).unwrap_or_else(|| panic!("{}", hex::encode(octets)));
     let mut again = Vec::new();
     value.encode(&mut again).unwrap();
     assert_eq!(again, octets, "{value:?}");
@@ -713,7 +715,7 @@ fn the_cause_of_each_response() {
 /// that a variant is: its tree is its Node ID Type and value, which load as that variant.
 #[test]
 fn a_value_whose_octets_would_read_as_another_is_refused() {
-    fn refused<T: Codec + Check + tree::Tree + PartialEq>(value: T, field: &str) {
+    fn refused<T: Codec<'static> + Check + tree::Tree + PartialEq>(value: T, field: &str) {
         match value.encode(&mut Vec::new()) {
             Err(Error::Inconsistent { field: named, .. }) => assert_eq!(named, field),
             other => panic!("{field}: {other:?}"),
@@ -729,10 +731,10 @@ fn a_value_whose_octets_would_read_as_another_is_refused() {
         let written = tree::Tree::to_tree(&value);
         assert!(tree::from_value::<T>(&written).is_err(), "{written}");
     }
-    fn kept<T: Codec + PartialEq + core::fmt::Debug>(value: T) {
+    fn kept<T: Codec<'static> + PartialEq + core::fmt::Debug>(value: T) {
         let mut octets = Vec::new();
         value.encode(&mut octets).unwrap();
-        assert_eq!(T::decode(&octets).as_ref(), Some(&value));
+        assert_eq!(T::decode(octets.leak()).as_ref(), Some(&value));
     }
     let mac = MacAddressesDetected {
         mac_addresses: vec![[2, 0, 0, 0, 0, 1]],
@@ -1071,7 +1073,7 @@ fn five_values_of_flags_read_back_as_their_figures_have_them() {
 /// it where it does, is refused, and told by `check()` (`Inconsistent`).
 #[test]
 fn a_field_that_the_value_of_another_has_or_not() {
-    fn refused<T: Codec + Check + tree::Tree + std::fmt::Debug>(value: T, field: &str) {
+    fn refused<T: Codec<'static> + Check + tree::Tree + std::fmt::Debug>(value: T, field: &str) {
         match value.encode(&mut Vec::new()) {
             Err(Error::Inconsistent { field: named, .. }) => assert_eq!(named, field),
             other => panic!("{field}: {other:?}"),

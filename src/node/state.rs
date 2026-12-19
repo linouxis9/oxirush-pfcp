@@ -18,18 +18,17 @@
 //! What a node keeps of its peers: their associations and sessions, and its answers to
 //! their requests.
 
+use crate::values::OwnedNodeId;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 use core::net::{IpAddr, SocketAddr};
 use core::time::Duration;
 
-use crate::values::NodeId;
-
 /// An association with a peer (§6.2.6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Association {
     /// The peer's Node ID, which identifies the association.
-    pub node_id: NodeId,
+    pub node_id: OwnedNodeId,
     /// Where the requests of the node go: the peer's address, on port 8805, or as
     /// `NodeConfig::request_port` has it (§4.2.2).
     pub peer: SocketAddr,

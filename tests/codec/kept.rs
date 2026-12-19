@@ -346,7 +346,8 @@ fn a_value_added_to_a_message_of_its_own_order_goes_to_its_row() {
     };
     request.remove_pdr.push(RemovePdr::new(PdrId::new(2)));
     request.remove_far.push(RemoveFar::new(FarId::new(2)));
-    let again = Message::decode(&message.encode().unwrap()).unwrap();
+    let encoded = message.encode().unwrap();
+    let again = Message::decode(&encoded).unwrap();
     let Body::SessionModificationRequest(request) = again.body else {
         panic!()
     };
@@ -379,7 +380,8 @@ fn the_length_of_its_own_content_is_no_false_length() {
     assert_eq!(request.raw[0].length, Some(1));
     assert_eq!(message.to_tree(), tree);
     assert_eq!(Message::from_tree(&message.to_tree()).unwrap(), message);
-    let read = Message::decode(&message.encode().unwrap()).unwrap();
+    let encoded = message.encode().unwrap();
+    let read = Message::decode(&encoded).unwrap();
     let tree = read.to_tree();
     let features = select(&tree, "/pfcp/CP Function Features/LOAD").unwrap();
     assert_eq!(features, [&tree!(true)]);
@@ -396,7 +398,8 @@ fn a_false_length_reads_as_the_ies_that_its_octets_frame() {
         "ies": {"Node ID": "127.0.0.4", "Recovery Time Stamp": 7, "CP Function Features": {"octets": "9f9f9f0000", "length": 1}}});
     let message = Message::from_tree(&tree).unwrap();
     assert_eq!(message.to_tree(), tree);
-    let read = Message::decode(&message.encode().unwrap()).unwrap();
+    let encoded = message.encode().unwrap();
+    let read = Message::decode(&encoded).unwrap();
     let tree = read.to_tree();
     let features = select(&tree, "/pfcp/CP Function Features").unwrap();
     assert_eq!(features[0]["LOAD"], tree!(true));
@@ -418,7 +421,8 @@ fn an_fq_csid_of_a_reserved_node_id_type_is_received_as_octets() {
     let tree = tree!({"message": "PFCP Session Set Deletion Request", "header": {"Sequence Number": 7},
         "ies": {"FQ-CSID": [{"FQ-CSID Node-ID Type": 13, "Node-Address": "0d3fa72c", "PDN Connection Set Identifiers": [8973]}]}});
     let message = Message::from_tree(&tree).unwrap();
-    let read = Message::decode(&message.encode().unwrap()).unwrap();
+    let encoded = message.encode().unwrap();
+    let read = Message::decode(&encoded).unwrap();
     let tree = read.to_tree();
     let kept = select(&tree, "/pfcp/FQ-CSID").unwrap();
     assert_eq!(kept, [&tree!([{"octets": "d10d3fa72c230d"}])]);
@@ -442,7 +446,8 @@ fn vendor_ies_without_an_enterprise_id_read_with_the_first_two_octets_as_it() {
     let tree = tree!({"message": "PFCP Association Setup Request", "header": {"Sequence Number": 1},
         "ies": {"Node ID": "127.0.0.4", "Recovery Time Stamp": 7, "59392": [{"octets": "1d7777"}, {"octets": ""}]}});
     let message = Message::from_tree(&tree).unwrap();
-    let read = Message::decode(&message.encode().unwrap()).unwrap();
+    let encoded = message.encode().unwrap();
+    let read = Message::decode(&encoded).unwrap();
     let tree = read.to_tree();
     let vendor = select(&tree, "/pfcp/59392").unwrap();
     assert_eq!(

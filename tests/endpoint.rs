@@ -393,7 +393,7 @@ async fn an_endpoint_of_both_families_reaches_an_ipv4_peer() {
     .await;
 }
 
-fn heartbeat() -> Message {
+fn heartbeat() -> Message<'static> {
     Message::node(0, HeartbeatRequest::new(RecoveryTimeStamp::new(7)))
 }
 

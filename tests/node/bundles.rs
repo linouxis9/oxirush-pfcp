@@ -413,7 +413,7 @@ fn an_adopted_peer_bundles_as_an_associated_one() {
 /// and a stranger's Heartbeat Request is answered.
 #[test]
 fn a_lone_message_with_the_fo_flag_is_one_message() {
-    let lone = |message: Message| {
+    let lone = |message: Message<'static>| {
         let mut message = message;
         message.header.follow_on = true;
         message.encode().unwrap()
@@ -530,7 +530,7 @@ fn cut_short(mut answer: Message, cut: u16) -> Message {
 }
 
 /// A raw IE of 4 octets that a Length of 4 says, then `after`, which its IE does not count.
-fn followed_by(after: &[u8]) -> RawIe {
+fn followed_by(after: &[u8]) -> RawIe<'static> {
     RawIe {
         ie_type: 3000,
         enterprise_id: None,

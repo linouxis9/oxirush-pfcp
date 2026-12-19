@@ -49,7 +49,7 @@ macro_rules! pfcp_ies {
 /// ```
 macro_rules! pfcp_layout {
     ($($value:tt)*) => {
-        oxirush_utils::layout! { [crate::ie::Codec, crate::check::Rules, crate::ie::IeType, crate::check::Deviation, crate::Error, crate::fields::field_error] $($value)* }
+        oxirush_utils::layout! { [crate::ie::Codec<'a>, crate::check::Rules, crate::ie::IeType, crate::check::Deviation, crate::Error, crate::fields::field_error] $($value)* }
     };
 }
 
@@ -68,7 +68,7 @@ macro_rules! pfcp_layout {
 /// ```
 macro_rules! pfcp_bits {
     ($($value:tt)*) => {
-        oxirush_utils::bits! { [crate::ie::Codec, crate::check::Rules, crate::ie::IeType, crate::check::Deviation, crate::Error, crate::fields::field_error] $($value)* }
+        oxirush_utils::bits! { [crate::ie::Codec<'a>, crate::check::Rules, crate::ie::IeType, crate::check::Deviation, crate::Error, crate::fields::field_error] $($value)* }
     };
 }
 

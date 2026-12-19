@@ -1045,12 +1045,12 @@ pfcp_layout! {
     /// as Destination Interface IE (from octet 5 ...)", which check() checks as that IE; its
     /// Network Instance field, as a Network Instance IE (§8.2.4), is any octets, and its tree
     /// that of a Network Instance.
-    pub struct RemoteGtpUPeer "8.2.70" {
+    pub struct RemoteGtpUPeer<'a> "8.2.70" {
         flags(u8) { rts "RTS": 5, ni "NI": 4, di "DI": 3, v4 "V4": 2, v6 "V6": 1 }
         ipv4_address "IPv4 address": Ipv4Addr if v4,
         ipv6_address "IPv6 address": Ipv6Addr if v6,
-        destination_interface_field "Destination Interface field": Lv16 if di,
-        network_instance_field "Network Instance field": NameLv16 if ni,
+        destination_interface_field "Destination Interface field": Lv16<'a> if di,
+        network_instance_field "Network Instance field": NameLv16<'a> if ni,
         recovery_timestamp "Recovery Timestamp": u32 if rts,
     }
     check(this, path, found) {
@@ -1084,15 +1084,15 @@ pfcp_layout! {
 pfcp_layout! {
     /// User ID (§8.2.101): the IMSI, the IMEI and the MSISDN as their digits, the others as
     /// text.
-    pub struct UserId "8.2.101" {
+    pub struct UserId<'a> "8.2.101" {
         flags(u8) { peif "PEIF": 7, gpsif "GPSIF": 6, supif "SUPIF": 5, naif "NAIF": 4, msisdnf "MSISDNF": 3, imeif "IMEIF": 2, imsif "IMSIF": 1 }
-        imsi "IMSI": DigitsLv8 if imsif,
-        imei "IMEI": DigitsLv8 if imeif,
-        msisdn "MSISDN": DigitsLv8 if msisdnf,
-        nai "NAI": TextLv8 if naif,
-        supi "SUPI": TextLv8 if supif,
-        gpsi "GPSI": TextLv8 if gpsif,
-        pei "PEI": TextLv8 if peif,
+        imsi "IMSI": DigitsLv8<'a> if imsif,
+        imei "IMEI": DigitsLv8<'a> if imeif,
+        msisdn "MSISDN": DigitsLv8<'a> if msisdnf,
+        nai "NAI": TextLv8<'a> if naif,
+        supi "SUPI": TextLv8<'a> if supif,
+        gpsi "GPSI": TextLv8<'a> if gpsif,
+        pei "PEI": TextLv8<'a> if peif,
     }
     check(this, path, found) {
         // The IMSI, the MEI and the MSISDN of TS 29.274 clauses 8.3, 8.10 and 8.11, TBCD
@@ -1280,9 +1280,9 @@ listed_value!(
     VolumeMeasurement,
     DroppedDlTrafficThreshold,
     DlFlowLevelMarking,
-    RemoteGtpUPeer,
+    RemoteGtpUPeer<'a>,
     SubsequentVolumeQuota,
-    UserId,
+    UserId<'a>,
     AlternativeSmfIpAddress,
     IpMulticastAddress,
     FiveGsUserPlaneNodeId,

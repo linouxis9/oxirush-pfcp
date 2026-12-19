@@ -50,7 +50,7 @@ use crate::{
 #[non_exhaustive]
 pub struct Known<'a> {
     /// The request that the message answers, when the message is a response.
-    pub request: Option<&'a Message>,
+    pub request: Option<&'a Message<'a>>,
     /// The state of the session of the message, before the message.
     pub session: Option<&'a crate::SessionRules>,
     /// The UP Function Features that the UP function announced in the association setup

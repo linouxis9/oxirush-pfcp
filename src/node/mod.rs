@@ -55,7 +55,7 @@ use core::time::Duration;
 use crate::enums::{CauseValue, TimerUnit};
 use crate::header::Header;
 use crate::message::{
-    Body, Message, datagram_parts, is_node_related, is_request, message_type_info,
+    Body, Message, OwnedMessage, datagram_parts, is_node_related, is_request, message_type_info,
 };
 use crate::registry::*;
 use crate::values::*;
@@ -82,7 +82,7 @@ pub enum Function {
 #[derive(Debug, Clone)]
 pub struct NodeConfig {
     /// Its Node ID, in the answers that the node writes itself.
-    pub node_id: NodeId,
+    pub node_id: OwnedNodeId,
     /// Its function.
     pub function: Function,
     /// When it started, as the Recovery Time Stamp has it (§8.2.65).
@@ -126,9 +126,9 @@ impl NodeConfig {
     /// 24 s, default priority 8, throttling on, no priority spared, room for 65,536
     /// requests of the peers and 16 of hosts without an association, and requests to port
     /// 8805.
-    pub fn new(node_id: NodeId, function: Function, recovery_time_stamp: u32) -> Self {
+    pub fn new(node_id: NodeId<'_>, function: Function, recovery_time_stamp: u32) -> Self {
         Self {
-            node_id,
+            node_id: node_id.into_owned(),
             function,
             recovery_time_stamp,
             t1: Duration::from_secs(3),
@@ -219,7 +219,7 @@ pub struct Received {
     /// The SEID of the peer's F-SEID, of an establishment.
     pub peer_seid: Option<u64>,
     /// The Node ID that it carries.
-    pub node_id: Option<NodeId>,
+    pub node_id: Option<OwnedNodeId>,
     /// The mark of the session of `seid` when it came.
     pub(crate) mark: Option<u64>,
     /// What an answer that accepts it changes.
@@ -342,7 +342,7 @@ pub enum ViolationKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ControlScope {
     /// Of the Node ID of an association.
-    Node(NodeId),
+    Node(OwnedNodeId),
     /// Of the address of a UP F-SEID, on port 0 for a node of a
     /// [`NodeConfig::request_port`].
     Address(SocketAddr),
@@ -358,14 +358,14 @@ pub enum Event {
         /// What to answer.
         request: Received,
         /// The request.
-        message: Message,
+        message: OwnedMessage,
     },
     /// The response to a request of the caller.
     Response {
         /// The request.
         request: RequestId,
         /// The response.
-        message: Message,
+        message: OwnedMessage,
     },
     /// A request of the caller that ends without its response. An establishment that
     /// fails or is cancelled takes its local SEID with it.
@@ -382,7 +382,7 @@ pub enum Event {
         /// The peer.
         peer: SocketAddr,
         /// Its Node ID.
-        node_id: NodeId,
+        node_id: OwnedNodeId,
         /// It replaces an association of the same Node ID (§6.2.6.2.2).
         replaced: bool,
         /// The local SEIDs of the sessions of the association that it replaces, which
@@ -394,7 +394,7 @@ pub enum Event {
     /// [`Node::end_association`], with its sessions.
     Released {
         /// The peer's Node ID.
-        node_id: NodeId,
+        node_id: OwnedNodeId,
         /// The local SEIDs of the sessions that ended with it (§6.2.8).
         sessions: Vec<u64>,
         /// The local SEIDs of its sessions that its SMF set keeps, when both the node and

@@ -422,7 +422,7 @@ fn request_of(body: &Body) -> Option<Request> {
 /// The entries of `list`, a list of the scope `scope`, with the position of each in the
 /// tree of the scope. An entry that keeps IEs as octets is left out: the paths below it
 /// would not be those of its tree.
-fn entries<'a, S: Scope, T: Scope + IeType>(
+fn entries<'a, 's, 't, S: Scope<'s>, T: Scope<'t> + IeType>(
     scope: &'a S,
     list: &'a [T],
 ) -> impl Iterator<Item = (usize, &'a T)> + 'a {
@@ -439,7 +439,7 @@ fn rule_ie_type<T: IeType>(_: &T) -> u16 {
 }
 
 /// The clause of the table of a rule's group.
-fn rule_table<T: crate::table::Scope>(_: &T) -> &'static str {
+fn rule_table<'t, T: crate::table::Scope<'t>>(_: &T) -> &'static str {
     T::table().id
 }
 
@@ -472,7 +472,10 @@ fn urr_refs<'a, T: UrrLike + 'a>(
 }
 
 /// The FAR IDs of the access forwarding action information of each Create MAR.
-fn mar_refs<'a>(request: &mut Request, mars: impl Iterator<Item = (usize, &'a crate::CreateMar)>) {
+fn mar_refs<'a>(
+    request: &mut Request,
+    mars: impl Iterator<Item = (usize, &'a crate::CreateMar<'a>)>,
+) {
     let clause = crate::CreateMar::table().id;
     for (nth, mar) in mars {
         let accesses = [
@@ -524,11 +527,11 @@ trait UrrLike {
 
 macro_rules! rule_like {
     ($($far:ident)*; $($urr:ident)*) => {
-        $(impl FarLike for crate::$far {
+        $(impl FarLike for crate::$far<'_> {
             fn bar(&self) -> Option<u32> { self.bar_id.as_ref().map(|id| id.value.into()) }
             fn clause() -> &'static str { crate::$far::table().id }
         })*
-        $(impl UrrLike for crate::$urr {
+        $(impl UrrLike for crate::$urr<'_> {
             fn linked(&self) -> &[crate::LinkedUrrId] { &self.linked_urr_id }
             fn quota_far(&self) -> Option<u32> { self.far_id_for_quota_action.as_ref().map(|id| id.value) }
             fn clause() -> &'static str { crate::$urr::table().id }

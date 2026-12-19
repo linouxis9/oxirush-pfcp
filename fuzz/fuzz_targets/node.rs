@@ -51,7 +51,7 @@ const SMFS: [SocketAddr; 3] = [
 const STRANGER: SocketAddr =
     SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::new(10, 0, 0, 9)), 8805);
 
-fn node_id(address: SocketAddr) -> NodeId {
+fn node_id(address: SocketAddr) -> NodeId<'static> {
     match address.ip() {
         std::net::IpAddr::V4(ip) => NodeId::Ipv4(ip),
         std::net::IpAddr::V6(ip) => NodeId::Ipv6(ip),
@@ -65,7 +65,7 @@ fn ipv4(address: SocketAddr) -> Ipv4Addr {
     }
 }
 
-fn encode(header: Header, body: impl Into<Body>) -> Vec<u8> {
+fn encode<'a>(header: Header, body: impl Into<Body<'a>>) -> Vec<u8> {
     Message {
         header,
         body: body.into(),
@@ -75,7 +75,7 @@ fn encode(header: Header, body: impl Into<Body>) -> Vec<u8> {
 }
 
 /// The CP Function Features and the SMF Set ID that `features` and `set` pick.
-fn of_set(features: u8) -> (CpFunctionFeatures, SmfSetId) {
+fn of_set(features: u8) -> (CpFunctionFeatures, SmfSetId<'static>) {
     let cp = CpFunctionFeatures {
         sset: features & 1 != 0,
         mpas: features & 2 != 0,
@@ -89,7 +89,7 @@ fn of_set(features: u8) -> (CpFunctionFeatures, SmfSetId) {
     (cp, id)
 }
 
-fn setup(from: SocketAddr, features: u8) -> Message {
+fn setup(from: SocketAddr, features: u8) -> Message<'static> {
     let (cp, id) = of_set(features);
     let request = AssociationSetupRequest::new(node_id(from), RecoveryTimeStamp::new(1))
         .with_cp_function_features(cp)
@@ -97,7 +97,7 @@ fn setup(from: SocketAddr, features: u8) -> Message {
     Message::node(0, request)
 }
 
-fn establishment(from: SocketAddr, cp_seid: u64) -> Message {
+fn establishment(from: SocketAddr, cp_seid: u64) -> Message<'static> {
     let f_seid = FSeid::ipv4(cp_seid, ipv4(from));
     let pdr = CreatePdr::new_n4(
         PdrId::new(1),

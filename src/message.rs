@@ -67,7 +67,7 @@ pfcp_messages! {
 /// };
 /// assert_eq!(deletion.to_string(), "PFCP Session Deletion Request (SEID 0x1001, sequence 7)");
 /// ```
-impl core::fmt::Display for Message {
+impl core::fmt::Display for Message<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         match self.body.name() {
             Some(name) => f.write_str(name)?,
@@ -99,17 +99,35 @@ pub fn is_node_related(message_type: u8) -> bool {
 
 /// A PFCP message.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Message {
+pub struct Message<'a> {
     /// Its header.
     pub header: Header,
     /// Its message type and its IEs.
-    pub body: Body,
+    pub body: Body<'a>,
 }
 
-impl Message {
+impl oxirush_utils::fields::IntoOwned for Message<'_> {
+    type Owned = Message<'static>;
+    fn into_owned(self) -> Message<'static> {
+        Message {
+            header: self.header,
+            body: self.body.into_owned(),
+        }
+    }
+}
+
+/// `Message` that borrows nothing; see `into_owned`.
+///
+/// ```
+/// fn kept<T: Send + 'static>() {}
+/// kept::<oxirush_pfcp::OwnedMessage>();
+/// ```
+pub type OwnedMessage = Message<'static>;
+
+impl<'a> Message<'a> {
     /// A node related message of `body` and `sequence`: a node sends a request of its
     /// own with a number of its own.
-    pub fn node(sequence: u32, body: impl Into<Body>) -> Self {
+    pub fn node(sequence: u32, body: impl Into<Body<'a>>) -> Self {
         Self {
             header: Header::node(sequence),
             body: body.into(),
@@ -117,11 +135,19 @@ impl Message {
     }
 
     /// A session related message of `body` and `sequence`, to the peer's SEID `seid`.
-    pub fn session(seid: u64, sequence: u32, body: impl Into<Body>) -> Self {
+    pub fn session(seid: u64, sequence: u32, body: impl Into<Body<'a>>) -> Self {
         Self {
             header: Header::session(seid, sequence),
             body: body.into(),
         }
+    }
+
+    /// The same message, which borrows nothing and is kept as long as it is needed: a
+    /// `Message<'static>`, [`OwnedMessage`], which is the type to write in a struct. What
+    /// the message borrowed from the octets that it was decoded from is copied.
+    #[doc(alias("to_owned", "owned", "keep"))]
+    pub fn into_owned(self) -> OwnedMessage {
+        oxirush_utils::fields::IntoOwned::into_owned(self)
     }
 
     /// The Cause of the message, whichever response it is.
@@ -130,7 +156,7 @@ impl Message {
     }
 
     /// The Node ID of the message, whichever message it is.
-    pub fn node_id(&self) -> Option<&NodeId> {
+    pub fn node_id(&self) -> Option<&NodeId<'a>> {
         self.body.node_id()
     }
 
@@ -146,7 +172,7 @@ impl Message {
     /// Octets shorter than a header, a Message Length that is not the length of the
     /// octets (§7.6.3), and IEs whose framing runs past the message (§7.6.7). The error
     /// has the header, which the answer of a receiver takes.
-    pub fn decode(octets: &[u8]) -> Result<Self, Error> {
+    pub fn decode(octets: &'a [u8]) -> Result<Self, Error> {
         let (message, used) = Self::decode_first(octets)?;
         if used != octets.len() {
             let (header, message_type, length) = Header::decode(octets).ok_or(Error::TooShort {
@@ -168,14 +194,14 @@ impl Message {
     /// message without the FO flag is the rest of the datagram, which has no octets after
     /// it (§7.6.3), and so is one whose FO flag says that another follows where the
     /// datagram ends. A Message Length that runs past the datagram ends it.
-    pub fn decode_datagram(octets: &[u8]) -> Vec<Result<Self, Error>> {
+    pub fn decode_datagram(octets: &'a [u8]) -> Vec<Result<Self, Error>> {
         datagram_parts(octets)
             .into_iter()
             .map(Message::decode)
             .collect()
     }
 
-    fn decode_first(octets: &[u8]) -> Result<(Self, usize), Error> {
+    fn decode_first(octets: &'a [u8]) -> Result<(Self, usize), Error> {
         let (header, message_type, length) = Header::decode(octets).ok_or(Error::TooShort {
             octets: octets.len(),
         })?;
@@ -676,7 +702,7 @@ pub fn request_of(message_type: u8) -> Option<u8> {
     }
 }
 
-impl Body {
+impl<'a> Body<'a> {
     /// Whether its receiver on `interface` takes the IEs of the row of `ie_type`: it
     /// discards those of a row that is not on the interface, and nothing that they hold is
     /// told (§7.6.9).
@@ -706,7 +732,7 @@ impl Body {
 
     /// The Node ID of the message, of the node that sends it or that it is about,
     /// whichever message it is.
-    pub fn node_id(&self) -> Option<&NodeId> {
+    pub fn node_id(&self) -> Option<&NodeId<'a>> {
         match self {
             Self::PfdManagementRequest(body) => body.node_id.as_ref(),
             Self::PfdManagementResponse(body) => body.node_id.as_ref(),
@@ -815,7 +841,7 @@ pub(crate) mod forms {
 
     /// `{"message": NAME, "header": {"SEID": ..., "Sequence Number": ...}, "ies": {...}}`,
     /// with the other fields of the header where they are not what a sender writes.
-    impl Tree for Message {
+    impl Tree for Message<'_> {
         const NAME: &'static str = "PFCP message";
 
         fn to_tree(&self) -> Value {
@@ -931,7 +957,7 @@ pub(crate) mod forms {
         })
     }
 
-    impl Message {
+    impl Message<'_> {
         /// The tree of the message.
         pub fn to_tree(&self) -> Value {
             Tree::to_tree(self)
@@ -943,7 +969,7 @@ pub(crate) mod forms {
         ///
         /// Where the tree is not a message, at the path of the place that it refuses,
         /// which [`paths::select`](crate::paths::select) takes, and why.
-        pub fn from_tree(value: &Value) -> Result<Message, tree::Error> {
+        pub fn from_tree(value: &Value) -> Result<crate::OwnedMessage, tree::Error> {
             tree::from_value(value).map_err(|error| {
                 let said = alloc::format!("this is not a value of {}: ", <Self as Tree>::NAME);
                 let why = error

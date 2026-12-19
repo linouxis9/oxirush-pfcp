@@ -34,7 +34,7 @@ mod values;
 
 /// A Session Establishment Request of an SMF: one uplink PDR whose F-TEID the UPF
 /// chooses, one downlink PDR to the UE's address.
-fn establishment() -> Message {
+fn establishment() -> Message<'static> {
     let uplink = CreatePdr::new_n4(
         PdrId::new(1),
         Precedence::new(255),

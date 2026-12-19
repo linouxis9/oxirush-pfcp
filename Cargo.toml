@@ -41,7 +41,7 @@ spec = []
 [dependencies]
 pastey = "0.2"
 tokio = { version = "1.38", features = ["macros", "net", "rt", "sync", "time"], optional = true }
-oxirush-utils = { version = "0.5", default-features = false, features = ["alloc", "fields", "tables"] }
+oxirush-utils = { version = "0.6", default-features = false, features = ["alloc", "fields", "tables"] }
 
 [dev-dependencies]
 hex = "0.4.3"
@@ -87,3 +87,8 @@ rustdoc-args = ["--cfg", "docsrs"]
 # docs.rs sets `docsrs`.
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(docsrs)'] }
+
+# oxirush-utils 0.6.0 is not released yet: every crate of the build takes oxirush-utils
+# from this revision until its release.
+[patch.crates-io]
+oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "6ebc67eab417561c5b2b20b063854812d9753fb6" }

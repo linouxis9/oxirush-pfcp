@@ -229,7 +229,7 @@ fn each_message_of_a_datagram_on_its_own() {
     ));
 }
 
-fn heartbeat_request() -> Message {
+fn heartbeat_request() -> Message<'static> {
     Message::node(1, HeartbeatRequest::new(RecoveryTimeStamp::new(1)))
 }
 

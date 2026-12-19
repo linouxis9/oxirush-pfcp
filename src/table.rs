@@ -173,14 +173,14 @@ pub(crate) const fn capacity(roles: &[Role]) -> usize {
 
 /// What the table macro writes for a message or a grouped IE, which the code of every
 /// scope takes, of PFCP.
-pub(crate) trait Scope: oxirush_utils::tables::Scope<P = crate::Pfcp> {}
+pub(crate) trait Scope<'s>: oxirush_utils::tables::Scope<'s, P = crate::Pfcp> {}
 
-impl<S: oxirush_utils::tables::Scope<P = crate::Pfcp>> Scope for S {}
+impl<'s, S: oxirush_utils::tables::Scope<'s, P = crate::Pfcp>> Scope<'s> for S {}
 
 /// The path of the value `nth` of the row of `ie_type` of `scope`, at `path`: with its
 /// position where the row is a list, or where the scope keeps IEs of the row as octets,
 /// which the tree lists with the values.
-pub(crate) fn value_path<'a, S: Scope>(
+pub(crate) fn value_path<'a, 's, S: Scope<'s>>(
     scope: &S,
     path: &'a crate::check::Path<'a>,
     ie_type: u16,
@@ -201,7 +201,7 @@ pub(crate) fn value_path<'a, S: Scope>(
 
 /// Write the `nth` value of a field as its IE: `false` when it has no such value.
 #[inline]
-pub(crate) fn emit_field<T: IeType + Codec, F: FieldValues<T>>(
+pub(crate) fn emit_field<'v, T: IeType + Codec<'v>, F: FieldValues<T>>(
     ie_type: u16,
     field: &F,
     nth: usize,
@@ -350,7 +350,7 @@ mod tests {
         let wire = [&header[..], &source, &stamp].concat();
         let mut kept = HeartbeatRequest::new(RecoveryTimeStamp::new(7));
         kept.raw.push(RawIe::new(192, alloc::vec![2, 10, 0, 0, 1]));
-        let read = Message::decode(&wire).unwrap();
+        let read = Message::decode(&wire).unwrap().into_owned();
         let written = crate::ends(move || {
             [Message::node(5, kept), read].map(|message| message.encode().unwrap())
         });
@@ -358,7 +358,8 @@ mod tests {
         // A value added to a message of its own order goes after the IEs of that order
         let unknown = [11, 184, 0, 1, 7];
         let header = [0x20, 1, 0, 17, 0, 0, 5, 0];
-        let mut added = Message::decode(&[&header[..], &unknown, &stamp].concat()).unwrap();
+        let encoded = [&header[..], &unknown, &stamp].concat();
+        let mut added = Message::decode(&encoded).unwrap().into_owned();
         let crate::Body::HeartbeatRequest(request) = &mut added.body else {
             panic!()
         };

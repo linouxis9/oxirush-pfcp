@@ -251,7 +251,7 @@ fn the_aoci_of_a_rejected_establishment() {
         };
         Message::session(0x1001, 7, response)
     };
-    let found = |message: Message| {
+    let found = |message: Message<'static>| {
         message
             .check(Interfaces::N4)
             .into_iter()

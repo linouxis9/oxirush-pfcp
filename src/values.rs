@@ -225,28 +225,28 @@ impl FTeid {
 
 /// Node ID (§8.2.38): an IPv4 address, an IPv6 address or an FQDN.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum NodeId {
+pub enum NodeId<'a> {
     /// Node ID Type 0.
     Ipv4(Ipv4Addr),
     /// Node ID Type 1.
     Ipv6(Ipv6Addr),
     /// Node ID Type 2: the labels of the FQDN, as RFC 1035 writes them without the last
     /// zero octet.
-    Fqdn(Octets),
+    Fqdn(Octets<'a>),
     /// Any other octets, kept as they are: a Node ID Type that Table 8.2.38-2 has as
     /// spare, spare bits that are set, a value shorter than its type, octets after the
     /// value, an empty FQDN. [`effective`](Self::effective) reads it as a receiver does.
-    Other(u8, Octets),
+    Other(u8, Octets<'a>),
 }
 
-impl Codec for NodeId {
-    fn decode(octets: &[u8]) -> Option<Self> {
+impl<'a> Codec<'a> for NodeId<'a> {
+    fn decode(octets: &'a [u8]) -> Option<Self> {
         let (&first, rest) = octets.split_first()?;
         Some(match (first, rest.len()) {
             (0, 4) => Self::Ipv4(Ipv4Addr::from(<[u8; 4]>::try_from(rest).ok()?)),
             (1, 16) => Self::Ipv6(Ipv6Addr::from(<[u8; 16]>::try_from(rest).ok()?)),
-            (2, 1..) => Self::Fqdn(Octets::copied(rest)),
-            _ => Self::Other(first, Octets::copied(rest)),
+            (2, 1..) => Self::Fqdn(Octets::borrowed(rest)),
+            _ => Self::Other(first, Octets::borrowed(rest)),
         })
     }
     fn encode(&self, out: &mut Vec<u8>) -> Result<(), Error> {
@@ -287,7 +287,7 @@ impl Codec for NodeId {
     }
 }
 
-impl Rules for NodeId {
+impl Rules for NodeId<'_> {
     fn check(&self, path: &crate::check::Path, found: &mut Vec<Deviation>) {
         if !self.reads_back() {
             let field = "Node ID value";
@@ -322,7 +322,7 @@ impl Rules for NodeId {
     }
 }
 
-impl NodeId {
+impl<'a> NodeId<'a> {
     /// The names of its fields.
     pub(crate) const FIELDS: &'static [&'static str] = &["Node ID Type", "Node ID value"];
     /// The members that its tree may have: the FQDN, or the Node ID Type and the octets of
@@ -387,7 +387,7 @@ impl NodeId {
             (1, rest) if rest.len() >= 16 => Some(Self::Ipv6(Ipv6Addr::from(
                 <[u8; 16]>::try_from(&rest[..16]).ok()?,
             ))),
-            (2, rest) if !rest.is_empty() => Some(Self::Fqdn(Octets::copied(rest))),
+            (2, rest) if !rest.is_empty() => Some(Self::Fqdn(Octets::owned(rest.to_vec()))),
             _ => None,
         }
     }
@@ -415,7 +415,7 @@ impl NodeId {
 /// value": ...}` for another Node ID, its first octet and the octets after it: not
 /// `{"octets": ...}`, which an IE kept as octets is in the tree of its scope.
 #[cfg(feature = "tree")]
-impl oxirush_utils::tree::Tree for NodeId {
+impl oxirush_utils::tree::Tree for NodeId<'_> {
     const NAME: &'static str = "Node ID";
     fn to_tree(&self) -> oxirush_utils::tree::Value {
         use oxirush_utils::tree;
@@ -474,7 +474,10 @@ impl oxirush_utils::tree::Tree for NodeId {
             reading.octets(value)
         })?;
         let octets = [&[kind as u8][..], &rest].concat();
-        Ok(Self::decode(&octets).unwrap_or(Self::Other(kind as u8, rest.into())))
+        Ok(match NodeId::decode(&octets) {
+            Some(node_id) => node_id.into_owned(),
+            None => Self::Other(kind as u8, rest.into()),
+        })
     }
 }
 
@@ -514,9 +517,9 @@ pfcp_field! {
 /// A value that is octets that its clause does not split: a Network Instance, as a
 /// domain name or an APN (§8.2.4).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct NetworkInstance(pub Octets);
+pub struct NetworkInstance<'a>(pub Octets<'a>);
 
-impl NetworkInstance {
+impl<'a> NetworkInstance<'a> {
     /// The name of its field.
     pub(crate) const FIELDS: &'static [&'static str] = &["Network Instance"];
     /// Its field, which its tree is of octets that are no name: its tree is its name
@@ -537,11 +540,11 @@ impl NetworkInstance {
             cells: &[],
             condition: "true",
         }],
-        read: |octets| Self::decode(octets).map(|_| alloc::vec!["Network Instance"]),
+        read: |octets| NetworkInstance::decode(octets).map(|_| alloc::vec!["Network Instance"]),
     });
 }
 
-impl NetworkInstance {
+impl<'a> NetworkInstance<'a> {
     /// A Network Instance of a domain name or an APN from its text, `internet`: its labels
     /// as RFC 1035 writes them, each after its length (§8.2.4, TS 23.003 clause 9.1).
     /// `None` for a text with an empty label, a label of more than 63 octets, or of more
@@ -551,9 +554,9 @@ impl NetworkInstance {
     }
 }
 
-impl Codec for NetworkInstance {
-    fn decode(octets: &[u8]) -> Option<Self> {
-        Some(Self(Octets::copied(octets)))
+impl<'a> Codec<'a> for NetworkInstance<'a> {
+    fn decode(octets: &'a [u8]) -> Option<Self> {
+        Some(Self(Octets::borrowed(octets)))
     }
     fn encode(&self, out: &mut Vec<u8>) -> Result<(), Error> {
         out.extend_from_slice(&self.0);
@@ -564,12 +567,12 @@ impl Codec for NetworkInstance {
     }
 }
 
-impl Rules for NetworkInstance {}
+impl Rules for NetworkInstance<'_> {}
 
 /// The name of the labels of a domain name or an APN, `"internet"` (§8.2.4, TS 23.003
 /// clause 9.1), or `{"Network Instance": ...}`, its octets in hexadecimal, of other octets.
 #[cfg(feature = "tree")]
-impl oxirush_utils::tree::Tree for NetworkInstance {
+impl oxirush_utils::tree::Tree for NetworkInstance<'_> {
     const NAME: &'static str = "Network Instance";
     fn to_tree(&self) -> oxirush_utils::tree::Value {
         name_tree(&self.0, Self::FIELDS)
@@ -776,7 +779,7 @@ listed_value!(
     FTeid,
     FSeid,
     UeIpAddress,
-    NodeId,
+    NodeId<'a>,
     BarId,
     TransportLevelMarking,
     TimeThreshold,
@@ -789,7 +792,7 @@ listed_value!(
     LinkedUrrId,
     QerCorrelationId,
     AveragingWindow,
-    NetworkInstance,
+    NetworkInstance<'a>,
     Mbr,
     Gbr,
     VolumeThreshold,
@@ -819,11 +822,31 @@ macro_rules! pfcp_octets {
     ($( $(#[$meta:meta])* $ty:ident $name:literal $clause:literal $(lengths $lengths:pat => $rule:literal)? $([$secret:ident])? $(check($this:ident, $path:ident, $found:ident) $rules:block)?; )*) => {$(
         $(#[$meta])*
         #[derive(Clone, Default, PartialEq, Eq)]
-        pub struct $ty(pub Octets);
+        pub struct $ty<'a>(pub Octets<'a>);
 
-        oxirush_utils::reads_itself!($ty);
+        oxirush_utils::reads_itself!($ty<'a>);
 
-        impl $ty {
+        impl oxirush_utils::fields::IntoOwned for $ty<'_> {
+            type Owned = $ty<'static>;
+            fn into_owned(self) -> $ty<'static> {
+                $ty(self.0.into_owned())
+            }
+        }
+
+        impl $ty<'_> {
+            #[doc = concat!("The same value, which borrows nothing and is kept as long as it is needed: a `", stringify!($ty), "<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.")]
+            #[doc(alias("to_owned", "owned", "keep"))]
+            pub fn into_owned(self) -> $ty<'static> {
+                $ty(self.0.into_owned())
+            }
+        }
+
+        oxirush_utils::fields::__pastey::paste! {
+            #[doc = concat!("`", stringify!($ty), "` that borrows nothing; see `into_owned`.")]
+            pub type [<Owned $ty>] = $ty<'static>;
+        }
+
+        impl $ty<'_> {
             /// The name of its field.
             pub(crate) const FIELDS: &'static [&'static str] = &[$name];
             /// None, as its tree is its octets; or, of the labels of a name and of a text,
@@ -840,7 +863,12 @@ macro_rules! pfcp_octets {
                 head: &[],
                 bits: &[],
                 fields: &[Member { name: $name, octets: None, cells: &[], condition: "true" }],
-                read: |octets| <Self as Codec>::decode(octets).map(|_| alloc::vec![$name]),
+                read: {
+                    fn read(octets: &[u8]) -> Option<alloc::vec::Vec<&'static str>> {
+                        <$ty<'_> as Codec<'_>>::decode(octets).map(|_| alloc::vec![$name])
+                    }
+                    read
+                },
             });
             /// Whether its octets are a key or a password.
             const SECRET: bool = pfcp_octets!(@secret $($secret)?);
@@ -851,7 +879,7 @@ macro_rules! pfcp_octets {
             const TEXT: bool = pfcp_octets!(@text $($secret)?);
         }
 
-        impl core::fmt::Debug for $ty {
+        impl core::fmt::Debug for $ty<'_> {
             fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
                 match Self::SECRET {
                     true => write!(f, concat!(stringify!($ty), "({} octets)"), self.0.len()),
@@ -860,9 +888,9 @@ macro_rules! pfcp_octets {
             }
         }
 
-        impl Codec for $ty {
-            fn decode(octets: &[u8]) -> Option<Self> {
-                Some(Self(Octets::copied(octets)))
+        impl<'a> Codec<'a> for $ty<'a> {
+            fn decode(octets: &'a [u8]) -> Option<Self> {
+                Some(Self(Octets::borrowed(octets)))
             }
             fn encode(&self, out: &mut Vec<u8>) -> Result<(), Error> {
                 out.extend_from_slice(&self.0);
@@ -873,7 +901,7 @@ macro_rules! pfcp_octets {
             }
         }
 
-        impl Rules for $ty {
+        impl Rules for $ty<'_> {
             #[allow(unused_variables)]
             fn check(&self, path: &crate::check::Path, found: &mut alloc::vec::Vec<crate::check::Deviation>) {
                 $( crate::fields::flag_rule(!matches!(self.0.len(), $lengths), path, $clause, $rule, found); )?
@@ -888,8 +916,8 @@ macro_rules! pfcp_octets {
         }
 
         #[cfg(feature = "tree")]
-        impl oxirush_utils::tree::Tree for $ty {
-            const NAME: &'static str = <$ty as crate::ie::IeType>::TYPE_NAME;
+        impl oxirush_utils::tree::Tree for $ty<'_> {
+            const NAME: &'static str = <$ty<'_> as crate::ie::IeType>::TYPE_NAME;
             fn to_tree(&self) -> oxirush_utils::tree::Value {
                 match (Self::NAME_LABELS, Self::TEXT) {
                     (true, _) => crate::fields::name_tree(&self.0, Self::FIELDS),
@@ -912,7 +940,7 @@ macro_rules! pfcp_octets {
             }
         }
 
-        crate::ie::listed_value!($ty);
+        crate::ie::listed_value!($ty<'a>);
     )*};
     (@secret secret) => { true };
     (@secret password) => { true };
@@ -941,4 +969,49 @@ macro_rules! pfcp_octets {
 pub(crate) use {pfcp_field, pfcp_octets};
 
 // The values written by hand read as themselves: the accessor of their row gives the value.
-oxirush_utils::reads_itself!(NodeId, NetworkInstance);
+oxirush_utils::reads_itself!(NodeId<'a>, NetworkInstance<'a>);
+
+impl oxirush_utils::fields::IntoOwned for NodeId<'_> {
+    type Owned = NodeId<'static>;
+    fn into_owned(self) -> NodeId<'static> {
+        match self {
+            NodeId::Ipv4(address) => NodeId::Ipv4(address),
+            NodeId::Ipv6(address) => NodeId::Ipv6(address),
+            NodeId::Fqdn(name) => NodeId::Fqdn(name.into_owned()),
+            NodeId::Other(first, octets) => NodeId::Other(first, octets.into_owned()),
+        }
+    }
+}
+
+impl NodeId<'_> {
+    /// The same value, which borrows nothing and is kept as long as it is needed: a
+    /// `NodeId<'static>`, which is the type to write in a struct. What the value borrowed
+    /// from the octets that it was decoded from is copied.
+    #[doc(alias("to_owned", "owned", "keep"))]
+    pub fn into_owned(self) -> NodeId<'static> {
+        oxirush_utils::fields::IntoOwned::into_owned(self)
+    }
+}
+
+/// `NodeId` that borrows nothing; see `into_owned`.
+pub type OwnedNodeId = NodeId<'static>;
+
+impl oxirush_utils::fields::IntoOwned for NetworkInstance<'_> {
+    type Owned = NetworkInstance<'static>;
+    fn into_owned(self) -> NetworkInstance<'static> {
+        NetworkInstance(self.0.into_owned())
+    }
+}
+
+impl NetworkInstance<'_> {
+    /// The same value, which borrows nothing and is kept as long as it is needed: a
+    /// `NetworkInstance<'static>`, which is the type to write in a struct. What the value
+    /// borrowed from the octets that it was decoded from is copied.
+    #[doc(alias("to_owned", "owned", "keep"))]
+    pub fn into_owned(self) -> NetworkInstance<'static> {
+        oxirush_utils::fields::IntoOwned::into_owned(self)
+    }
+}
+
+/// `NetworkInstance` that borrows nothing; see `into_owned`.
+pub type OwnedNetworkInstance = NetworkInstance<'static>;

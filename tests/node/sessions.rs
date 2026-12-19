@@ -766,7 +766,7 @@ fn upf_of_set(
     (upf, up_seid)
 }
 
-fn node_id_of_upf() -> NodeId {
+fn node_id_of_upf() -> NodeId<'static> {
     node_id(UPF)
 }
 
@@ -1453,7 +1453,7 @@ fn a_deletion_after_a_move_ends_the_moved_session() {
 }
 
 /// A UPF's report of a session that it deleted (PSDBU, §5.18).
-fn deleted_report() -> SessionReportRequest {
+fn deleted_report() -> SessionReportRequest<'static> {
     SessionReportRequest::new(ReportType {
         upir: true,
         ..Default::default()
@@ -1627,7 +1627,7 @@ fn a_report_response_does_not_move_a_reused_seid() {
 
 /// A UPF's report of SEID 0 that hands over the session of the Old CP F-SEID 0x1234 of
 /// 10.0.0.9 (§5.22.2, §5.22.3 bullet 6).
-fn handover_report() -> Message {
+fn handover_report() -> Message<'static> {
     Message::session(
         0,
         9,
@@ -2270,7 +2270,7 @@ fn a_request_to_the_new_seid_of_a_move_before_its_response() {
 // ── §5.2.2.3.1: the usage reports that follow a deletion ────────────────────
 
 /// A UPF's report of the usage of a session that the SMF deletes: the last with PSDBU.
-fn usage_report(last: bool) -> SessionReportRequest {
+fn usage_report(last: bool) -> SessionReportRequest<'static> {
     let report = SessionReportRequest::new(ReportType {
         usar: true,
         ..Default::default()

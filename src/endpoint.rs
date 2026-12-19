@@ -56,7 +56,7 @@ use tokio::net::UdpSocket;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
-use crate::message::{Body, Message};
+use crate::message::{OwnedBody, OwnedMessage};
 use crate::node::{Delivery, Event, Failure, Node, NodeConfig, NodeError, Received, RequestId};
 
 /// The largest datagram that the endpoint takes.
@@ -165,7 +165,7 @@ impl std::error::Error for EndpointError {}
 #[derive(Debug)]
 pub struct Incoming {
     /// The request.
-    pub message: Message,
+    pub message: OwnedMessage,
     /// Who sent it, and what the answer takes from it.
     pub request: Received,
     commands: mpsc::WeakSender<Command>,
@@ -191,7 +191,7 @@ impl Incoming {
     ///
     /// A body that is not the response of the request or that does not encode, and an
     /// endpoint that has ended.
-    pub async fn respond(mut self, body: impl Into<Body>) -> Result<(), EndpointError> {
+    pub async fn respond(mut self, body: impl Into<OwnedBody>) -> Result<(), EndpointError> {
         let request = self.request.clone();
         let body = body.into();
         // Answered once the node has the answer: cancelled or failed, the Incoming
@@ -218,7 +218,7 @@ impl Incoming {
     pub async fn respond_as(
         mut self,
         local_seid: u64,
-        body: impl Into<Body>,
+        body: impl Into<OwnedBody>,
     ) -> Result<(), EndpointError> {
         let request = self.request.of_session(local_seid);
         self.request = request.ok_or(EndpointError::Node(NodeError::NotAHandover))?;
@@ -233,7 +233,7 @@ impl Incoming {
     /// A message that does not encode, and an endpoint that has ended.
     pub async fn respond_message(
         &mut self,
-        message: Message,
+        message: OwnedMessage,
         delivery: Delivery,
     ) -> Result<(), EndpointError> {
         let request = self.request.clone();
@@ -266,7 +266,7 @@ impl Incoming {
     }
 }
 
-type Reply = oneshot::Sender<Result<Message, EndpointError>>;
+type Reply = oneshot::Sender<Result<OwnedMessage, EndpointError>>;
 
 /// What the node does for a [`Handle`], on its state, at its time.
 type OnNode = Box<dyn FnOnce(&mut Node, Duration) + Send>;
@@ -274,24 +274,24 @@ type OnNode = Box<dyn FnOnce(&mut Node, Duration) + Send>;
 enum Command {
     Request {
         to: SocketAddr,
-        message: Message,
+        message: OwnedMessage,
         token: u64,
         reply: Reply,
     },
     SessionRequest {
         local_seid: u64,
-        body: Body,
+        body: OwnedBody,
         token: u64,
         reply: Reply,
     },
     Respond {
         request: Received,
-        body: Body,
+        body: OwnedBody,
         reply: oneshot::Sender<Result<(), NodeError>>,
     },
     RespondMessage {
         request: Received,
-        message: Message,
+        message: OwnedMessage,
         delivery: Delivery,
         reply: oneshot::Sender<Result<(), NodeError>>,
     },
@@ -467,8 +467,8 @@ impl Handle {
     pub async fn request(
         &self,
         to: SocketAddr,
-        message: Message,
-    ) -> Result<Message, EndpointError> {
+        message: OwnedMessage,
+    ) -> Result<OwnedMessage, EndpointError> {
         self.send_request(|token, reply| Command::Request {
             to,
             message,
@@ -487,8 +487,8 @@ impl Handle {
     pub async fn session_request(
         &self,
         local_seid: u64,
-        body: impl Into<Body>,
-    ) -> Result<Message, EndpointError> {
+        body: impl Into<OwnedBody>,
+    ) -> Result<OwnedMessage, EndpointError> {
         let body = body.into();
         self.send_request(|token, reply| Command::SessionRequest {
             local_seid,
@@ -502,7 +502,7 @@ impl Handle {
     async fn send_request(
         &self,
         command: impl FnOnce(u64, Reply) -> Command,
-    ) -> Result<Message, EndpointError> {
+    ) -> Result<OwnedMessage, EndpointError> {
         let token = self.tokens.fetch_add(1, Ordering::Relaxed);
         // A future dropped once its command is queued is dropped in the await of its
         // response, whose receiver, the awaited future, drops before the guard: the reply
@@ -856,7 +856,7 @@ mod tests {
             tokens: Arc::new(AtomicU64::new(0)),
             statistics: Arc::new(Counts::default()),
         };
-        let heartbeat = Message {
+        let heartbeat = crate::Message {
             header: crate::Header::node(0),
             body: HeartbeatRequest::new(RecoveryTimeStamp::new(7)).into(),
         };

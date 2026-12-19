@@ -153,7 +153,7 @@ impl Node {
             priority: header.priority,
             seid: header.seid,
             peer_seid,
-            node_id,
+            node_id: node_id.map(NodeId::into_owned),
             mark: None,
             effect: Effect::Nothing,
             stranger: false,
@@ -531,7 +531,7 @@ impl Node {
         self.note_controls(now, from, octets, &message.body, received.seid);
         self.events.push_back(Event::Request {
             request: received,
-            message,
+            message: message.into_owned(),
         });
     }
 
@@ -644,12 +644,12 @@ fn retained(request: &AssociationSetupRequest) -> Option<Vec<IpAddr>> {
 
 /// The response that rejects a request of `message_type` with `cause`, with the node's
 /// Node ID where the response has one, and the Offending IE.
-pub(super) fn rejection_body(
+pub(super) fn rejection_body<'a>(
     message_type: u8,
     cause: CauseValue,
     offending: Option<u16>,
-    node_id: &NodeId,
-) -> Option<Body> {
+    node_id: &NodeId<'a>,
+) -> Option<Body<'a>> {
     let cause = Some(Cause::new(cause));
     let node_id = Some(node_id.clone());
     let offending_ie = offending.map(OffendingIe::new);
@@ -678,7 +678,7 @@ pub(super) fn rejection_body(
 /// The Node ID and the SEID of the CP F-SEID of a request, read from its IEs alone, as
 /// the decode of its table takes them: the first IE of each type, `None` for one of a null
 /// length or that does not decode, and not the IEs of its type after it (§7.6.10).
-pub(super) fn names(octets: &[u8]) -> (Option<NodeId>, Option<u64>) {
+pub(super) fn names(octets: &[u8]) -> (Option<NodeId<'_>>, Option<u64>) {
     use crate::ie::Codec;
     let Ok((_, _, ies)) = crate::framing::message_ies(octets) else {
         return (None, None);
@@ -768,7 +768,7 @@ pub(super) fn read_datagram<'a>(
 }
 
 /// The Node ID that a node related request carries.
-pub(super) fn node_id_of(body: &Body) -> Option<NodeId> {
+pub(super) fn node_id_of(body: &Body<'_>) -> Option<OwnedNodeId> {
     let node_id = match body {
         Body::AssociationSetupRequest(message) => message.node_id.as_ref(),
         Body::AssociationUpdateRequest(message) => message.node_id.as_ref(),
@@ -779,5 +779,5 @@ pub(super) fn node_id_of(body: &Body) -> Option<NodeId> {
         Body::SessionEstablishmentRequest(message) => message.node_id.as_ref(),
         _ => None,
     };
-    node_id.cloned()
+    node_id.map(|node_id| node_id.clone().into_owned())
 }

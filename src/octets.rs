@@ -15,8 +15,8 @@
    limitations under the License.
 */
 
-//! The octets of a value: kept in place for a short one, on the heap for a long one, as
-//! oxirush-utils has them.
+//! The octets of a value: borrowed from the octets that they were decoded from, or owned,
+//! as oxirush-utils has them.
 
 pub use oxirush_utils::fields::Octets;
 pub(crate) use oxirush_utils::fields::together;

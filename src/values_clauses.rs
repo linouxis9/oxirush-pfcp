@@ -36,15 +36,15 @@ pfcp_layout! {
     /// SDF Filter (§8.2.5). When SMMII is set, it ends with a list of (S)RTP Multiplexed
     /// Media Identification Information entries, each a [`MediaIdentification`] behind
     /// its length.
-    pub struct SdfFilter "8.2.5" {
+    pub struct SdfFilter<'a> "8.2.5" {
         flags(u8) { smmii "SMMII": 6, bid "BID": 5, fl "FL": 4, spi "SPI": 3, ttc "TTC": 2, fd "FD": 1 }
         spare_octet "Spare octet": Spare,
-        flow_description "Flow Description": TextLv16 if fd,
+        flow_description "Flow Description": TextLv16<'a> if fd,
         tos_traffic_class "ToS Traffic Class": u16 if ttc,
         security_parameter_index "Security Parameter Index": u32 if spi,
         flow_label "Flow Label": U24 if fl,
         sdf_filter_id "SDF Filter ID": u32 if bid,
-        rtp_multiplexed_media "(S)RTP Multiplexed Media Identification Information": Counted<MediaIdentification> if smmii,
+        rtp_multiplexed_media "(S)RTP Multiplexed Media Identification Information": Counted<MediaIdentification<'a>> if smmii,
     }
     check(this, path, found) {
         // "The bits 8 to 5 of the octet "v" shall be spare and set to zero".
@@ -69,11 +69,11 @@ pfcp_layout! {
     /// one media flow. An entry with an RTCP Packet Type matches (S)RTCP traffic only, an
     /// entry with a Payload Type matches (S)RTP traffic only, and an entry with neither
     /// matches both (NOTE 4).
-    pub struct MediaIdentification "8.2.5" part "(S)RTP Multiplexed Media Identification Information" {
+    pub struct MediaIdentification<'a> "8.2.5" part "(S)RTP Multiplexed Media Identification Information" {
         flags(u8) { rptpi "RPTPI": 5, rhidmpi "RHIDMPI": 4, midpi "MIDPI": 3, ptpi "PTPI": 2, ssrcpi "SSRCPI": 1 }
         ssrc "Synchronization Source (SSRC)": u32 if ssrcpi,
         payload_type "Payload Type (PT)": u8 if ptpi,
-        media_identification_tag "Media Identification Tag": Lv8 if midpi,
+        media_identification_tag "Media Identification Tag": Lv8<'a> if midpi,
         rtp_sdes_header_extension_id "RTP SDES Header Extension ID for MID": u8 if rhidmpi,
         rtcp_packet_type "RTCP Packet Type": u8 if rptpi,
     }
@@ -93,10 +93,10 @@ pfcp_layout! {
     /// 1 IPv6, 2 URL, 3 SIP URI, 4 IPv4 and IPv6, 5 Port, 6 IPv4 and Port, 7 IPv6 and
     /// Port, 8 IPv4 and IPv6 and Port), the addresses, text of UTF-8, and the port. A Port
     /// redirect has no Redirect Server Address, nor its length.
-    pub struct RedirectInformation "8.2.20" {
+    pub struct RedirectInformation<'a> "8.2.20" {
         flags(u8) { redirect_address_type "Redirect Address Type": 1 / 4 as RedirectAddressType }
-        redirect_server_address "Redirect Server Address": TextLv16 if redirect_address_type.value() != 5,
-        other_redirect_server_address "Other Redirect Server Address": TextLv16 if matches!(redirect_address_type.value(), 4 | 8),
+        redirect_server_address "Redirect Server Address": TextLv16<'a> if redirect_address_type.value() != 5,
+        other_redirect_server_address "Other Redirect Server Address": TextLv16<'a> if matches!(redirect_address_type.value(), 4 | 8),
         redirect_port "Redirect Port": u16 if (5..=8).contains(&redirect_address_type.value()),
     }
     check(this, path, found) {
@@ -143,17 +143,17 @@ pfcp_layout! {
     /// PFD contents (§8.2.39). The additional flow descriptions and URLs are lists of
     /// text, and the additional domain names are a list of domain names with their
     /// protocol (Figures 8.2.39-2, 8.2.39-3 and 8.2.39-4).
-    pub struct PfdContents "8.2.39" {
+    pub struct PfdContents<'a> "8.2.39" {
         flags(u8) { adnp "ADNP": 8, aurl "AURL": 7, afd "AFD": 6, dnp "DNP": 5, cp "CP": 4, dn "DN": 3, url "URL": 2, fd "FD": 1 }
         spare_octet "Spare octet": Spare,
-        flow_description "Flow Description": TextLv16 if fd,
-        url_field "URL field": TextLv16 if url,
-        domain_name "Domain Name": TextLv16 if dn,
-        custom_pfd_content "Custom PFD Content": Lv16 if cp,
-        domain_name_protocol "Domain Name Protocol": Lv16 if dnp,
-        additional_flow_description "Additional Flow Description": Entries16<TextLv16> if afd,
-        additional_url "Additional URL": Entries16<TextLv16> if aurl,
-        additional_domain_name_and_protocol "Additional Domain Name and Domain Name Protocol": Entries16<DomainNameAndProtocol> if adnp,
+        flow_description "Flow Description": TextLv16<'a> if fd,
+        url_field "URL field": TextLv16<'a> if url,
+        domain_name "Domain Name": TextLv16<'a> if dn,
+        custom_pfd_content "Custom PFD Content": Lv16<'a> if cp,
+        domain_name_protocol "Domain Name Protocol": Lv16<'a> if dnp,
+        additional_flow_description "Additional Flow Description": Entries16<TextLv16<'a>> if afd,
+        additional_url "Additional URL": Entries16<TextLv16<'a>> if aurl,
+        additional_domain_name_and_protocol "Additional Domain Name and Domain Name Protocol": Entries16<DomainNameAndProtocol<'a>> if adnp,
     }
     check(this, path, found) {
         // With DNP, "the Length of Domain Name and the Domain Name fields shall also be
@@ -164,9 +164,9 @@ pfcp_layout! {
 
 pfcp_layout! {
     /// Flow Information (§8.2.61): the Flow Direction of Table 8.2.61-1 and the flow.
-    pub struct FlowInformation "8.2.61" {
+    pub struct FlowInformation<'a> "8.2.61" {
         flags(u8) { flow_direction "Flow Direction": 1 / 3 as FlowDirection }
-        flow_description "Flow Description": TextLv16,
+        flow_description "Flow Description": TextLv16<'a>,
     }
     check(this, path, found) {
         // "encoded as an OctetString as specified in clause 5.4.2 of TS 29.212".
@@ -196,10 +196,10 @@ pfcp_layout! {
 pfcp_layout! {
     /// Header Enrichment (§8.2.67): the Header Type of Table 8.2.67-1, the name and the
     /// value of the header field.
-    pub struct HeaderEnrichment "8.2.67" {
+    pub struct HeaderEnrichment<'a> "8.2.67" {
         flags(u8) { header_type "Header Type": 1 / 5 as HeaderType }
-        header_field_name "Header Field Name": Lv8,
-        header_field_value "Header Field Value": Lv8,
+        header_field_name "Header Field Name": Lv8<'a>,
+        header_field_value "Header Field Value": Lv8<'a>,
     }
     check(this, path, found) {
         // "For a HTTP Header Type, the contents of the Header Field Name and Header Field
@@ -214,9 +214,9 @@ pfcp_layout! {
 pfcp_layout! {
     /// Failed Rule ID (§8.2.80): the Rule ID Type of Table 8.2.80-1 and the rule ID, of the
     /// length of the ID of its type; the octets after it are a later release's.
-    pub struct FailedRuleId "8.2.80" {
+    pub struct FailedRuleId<'a> "8.2.80" {
         flags(u8) { rule_id_type "Rule ID Type": 1 / 5 as RuleIdType }
-        rule_id_value "Rule ID value": Rest [rule_id_length(rule_id_type)],
+        rule_id_value "Rule ID value": Rest<'a> [rule_id_length(rule_id_type)],
     }
     check(this, path, found) {
         let length = rule_id_length(this.rule_id_type);
@@ -482,22 +482,22 @@ pfcp_layout! {
 
 pfcp_layout! {
     /// Forwarding Policy (§8.2.23).
-    pub struct ForwardingPolicy "8.2.23" {
-        fields { forwarding_policy_identifier "Forwarding Policy Identifier": Lv8 }
+    pub struct ForwardingPolicy<'a> "8.2.23" {
+        fields { forwarding_policy_identifier "Forwarding Policy Identifier": Lv8<'a> }
     }
     /// UE IP address Pool Identity (§8.2.128).
-    pub struct UeIpAddressPoolIdentity "8.2.128" {
-        fields { ue_ip_address_pool_identity "UE IP address Pool Identity": Lv16 }
+    pub struct UeIpAddressPoolIdentity<'a> "8.2.128" {
+        fields { ue_ip_address_pool_identity "UE IP address Pool Identity": Lv16<'a> }
     }
     /// SMF Set ID (§8.2.131): a spare octet, then the FQDN.
-    pub struct SmfSetId "8.2.131" { fields { spare_octet "Spare": Spare, fqdn "FQDN": Fqdn } }
+    pub struct SmfSetId<'a> "8.2.131" { fields { spare_octet "Spare": Spare, fqdn "FQDN": Fqdn<'a> } }
     /// Offending IE Information (§8.2.185).
-    pub struct OffendingIeInformation "8.2.185" {
-        fields { type_of_the_offending_ie "Type of the offending IE": u16, value_of_the_offending_ie "Value of the offending IE": Rest }
+    pub struct OffendingIeInformation<'a> "8.2.185" {
+        fields { type_of_the_offending_ie "Type of the offending IE": u16, value_of_the_offending_ie "Value of the offending IE": Rest<'a> }
     }
     /// DNS Query/Response Filter (§8.2.201).
-    pub struct DnsQueryResponseFilter "8.2.201" {
-        fields { domain_name_pattern "Domain Name Pattern": Lv16 }
+    pub struct DnsQueryResponseFilter<'a> "8.2.201" {
+        fields { domain_name_pattern "Domain Name Pattern": Lv16<'a> }
     }
     /// Multicast Transport Information (§8.2.207): a spare octet, the Common Tunnel
     /// Endpoint Identifier, then the IP multicast distribution address and the source
@@ -528,12 +528,12 @@ pfcp_layout! {
     /// challenge, the response and the ID that its flags announce, each as the Attribute
     /// Value of its AVP (IETF RFC 2661). The response is the password of PAP in clear, or
     /// what CHAP makes of it: `Debug` does not print it.
-    pub struct L2tpUserAuthentication "8.2.187" {
+    pub struct L2tpUserAuthentication<'a> "8.2.187" {
         fields { proxy_authen_type_value "Proxy Authen Type Value": u16 }
         flags(u8) { pai "PAI": 4, par "PAR": 3, pac "PAC": 2, pan "PAN": 1 }
-        proxy_authen_name_value "Proxy Authen Name Value": Lv8 if pan,
-        proxy_authen_challenge_value "Proxy Authen Challenge Value": Lv8 if pac,
-        proxy_authen_response_value "Proxy Authen Response Value": SecretLv8 if par,
+        proxy_authen_name_value "Proxy Authen Name Value": Lv8<'a> if pan,
+        proxy_authen_challenge_value "Proxy Authen Challenge Value": Lv8<'a> if pac,
+        proxy_authen_response_value "Proxy Authen Response Value": SecretLv8<'a> if par,
         proxy_authen_id "Proxy Authen ID": u8 if pai,
     }
     check(this, path, found) {
@@ -639,8 +639,8 @@ pfcp_bits! {
 pfcp_layout! {
     /// Key ID and Shared Secret (OWAMP or TWAMP) (§8.2.276), each a UTF8String, its text in
     /// a tree: the shared secret is a passphrase, which `Debug` does not print.
-    pub struct KeyIdAndSharedSecret "8.2.276" {
-        fields { key_id "Key ID": TextLv8, shared_secret "Shared Secret": SecretTextLv8 }
+    pub struct KeyIdAndSharedSecret<'a> "8.2.276" {
+        fields { key_id "Key ID": TextLv8<'a>, shared_secret "Shared Secret": SecretTextLv8<'a> }
     }
     check(this, path, found) {
         flag_rule(this.key_id.0.len() > 80, path, "8.2.276", "a Key ID of more than 80 octets", found);
@@ -665,14 +665,14 @@ pfcp_octets! {
 pub(crate) const SECRETS: [u16; 4] = [278, 313, 391, 393];
 
 listed_value!(
-    SdfFilter,
-    RedirectInformation,
+    SdfFilter<'a>,
+    RedirectInformation<'a>,
     DownlinkDataServiceInformation,
-    PfdContents,
-    FlowInformation,
+    PfdContents<'a>,
+    FlowInformation<'a>,
     PacketRate,
-    HeaderEnrichment,
-    FailedRuleId,
+    HeaderEnrichment<'a>,
+    FailedRuleId<'a>,
     TimeQuotaMechanism,
     MacAddress,
     CpPfcpEntityIpAddress,
@@ -692,30 +692,30 @@ listed_value!(
     ReportingSuggestionInfo,
     ReportingThresholds,
     OnPathN6ConnectionInformation,
-    ForwardingPolicy,
-    UeIpAddressPoolIdentity,
-    SmfSetId,
-    OffendingIeInformation,
-    DnsQueryResponseFilter,
+    ForwardingPolicy<'a>,
+    UeIpAddressPoolIdentity<'a>,
+    SmfSetId<'a>,
+    OffendingIeInformation<'a>,
+    DnsQueryResponseFilter<'a>,
     MulticastTransportInformation,
     VendorSpecificNodeReportType,
     UeLevelMeasurementsConfiguration,
-    L2tpUserAuthentication,
+    L2tpUserAuthentication<'a>,
     RatType,
     AdditionalUsageReportsInformation,
     CTag,
     STag,
     UpFunctionFeatures,
     CpFunctionFeatures,
-    KeyIdAndSharedSecret,
+    KeyIdAndSharedSecret<'a>,
 );
 
 pfcp_layout! {
     /// Trace Information (§8.2.108): the PLMN of the trace, as TS 29.274 writes MCC and MNC,
     /// the Trace ID, the triggering events, the depth, the interfaces and the IP address of
     /// the Trace Collection Entity.
-    pub struct TraceInformation "8.2.108" {
-        fields { mcc_mnc "MCC and MNC": PlmnId, trace_id "Trace ID": U24, triggering_events "Triggering Events": Lv8, session_trace_depth "Session Trace Depth": u8, list_of_interfaces "List of Interfaces": Lv8, ip_address_of_trace_collection_entity "IP Address of Trace Collection Entity": Lv8, }
+    pub struct TraceInformation<'a> "8.2.108" {
+        fields { mcc_mnc "MCC and MNC": PlmnId, trace_id "Trace ID": U24, triggering_events "Triggering Events": Lv8<'a>, session_trace_depth "Session Trace Depth": u8, list_of_interfaces "List of Interfaces": Lv8<'a>, ip_address_of_trace_collection_entity "IP Address of Trace Collection Entity": Lv8<'a>, }
     }
     check(this, path, found) {
         let address = this.ip_address_of_trace_collection_entity.0.len();
@@ -730,11 +730,11 @@ pfcp_layout! {
 /// Node-ID Type (0 an IPv4 address, 1 an IPv6 address, 2 MCC, MNC and a number), the
 /// identifiers, and the Node Type (Table 8.2.43-2) that a later release added.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct FqCsid {
+pub struct FqCsid<'a> {
     /// The Node-ID Type, bits 8 to 5 of octet 5.
     pub node_id_type: u8,
     /// The Node-Address: four octets, or sixteen for an IPv6 address.
-    pub node_address: Octets,
+    pub node_address: Octets<'a>,
     /// The PDN Connection Set Identifiers, at most fifteen.
     pub csids: Vec<u16>,
     /// The octet of the Node Type, bits 4 to 1, and four spare bits: absent from a sender
@@ -742,10 +742,10 @@ pub struct FqCsid {
     pub node_type: Option<Narrow<NodeType>>,
     /// The octets after them, which a later release adds: the unknown octets of §8.1.2,
     /// `"unknown octets"` in a tree.
-    pub extra: Octets,
+    pub extra: Octets<'a>,
 }
 
-impl FqCsid {
+impl<'a> FqCsid<'a> {
     crate::fields::names!(
         "FQ-CSID Node-ID Type",
         "Node-Address",
@@ -804,8 +804,8 @@ impl FqCsid {
     }
 }
 
-impl Codec for FqCsid {
-    fn decode(octets: &[u8]) -> Option<Self> {
+impl<'a> Codec<'a> for FqCsid<'a> {
+    fn decode(octets: &'a [u8]) -> Option<Self> {
         let (&first, rest) = octets.split_first()?;
         let node_id_type = first >> 4;
         let (address, mut rest) = rest.split_at_checked(Self::address_length(node_id_type)?)?;
@@ -816,10 +816,10 @@ impl Codec for FqCsid {
         let node_type = Narrow::read(&mut rest);
         Some(Self {
             node_id_type,
-            node_address: Octets::copied(address),
+            node_address: Octets::borrowed(address),
             csids,
             node_type,
-            extra: Octets::copied(rest),
+            extra: Octets::borrowed(rest),
         })
     }
     // A reserved Node-ID Type has a Node-Address of no length that the clause says: the
@@ -870,7 +870,7 @@ impl Codec for FqCsid {
     }
 }
 
-impl Rules for FqCsid {
+impl Rules for FqCsid<'_> {
     fn check(&self, path: &crate::check::Path, found: &mut Vec<Deviation>) {
         // "Other values of Node-Address Type are reserved": an incorrect value (§7.6.8).
         if Self::address_length(self.node_id_type).is_none() {
@@ -932,7 +932,7 @@ impl Rules for FqCsid {
 /// an IPv4 or IPv6 address as text, the other Node-Address as its octets, of any length
 /// for a Node-ID Type that the clause reserves, which `encode()` writes too.
 #[cfg(feature = "tree")]
-impl oxirush_utils::tree::Tree for FqCsid {
+impl oxirush_utils::tree::Tree for FqCsid<'_> {
     const NAME: &'static str = "FQ-CSID";
     fn to_tree(&self) -> oxirush_utils::tree::Value {
         use oxirush_utils::tree;
@@ -1037,12 +1037,14 @@ macro_rules! mac_addresses {
             pub mac_addresses: Vec<Mac>,
             /// The C-TAG field, after its length: of no octets where it is absent and an
             /// S-TAG follows, its length 0.
-            pub c_tag: Option<Lv8>,
+            pub c_tag: Option<Lv8<'static>>,
             /// The S-TAG field, after its length.
-            pub s_tag: Option<Lv8>,
+            pub s_tag: Option<Lv8<'static>>,
             /// The octets after them, which a later release adds.
-            pub extra: Octets,
+            pub extra: Octets<'static>,
         }
+
+        oxirush_utils::owned_as_itself!($ty);
 
         impl $ty {
             crate::fields::names!("MAC address values", "C-TAG", "S-TAG");
@@ -1070,16 +1072,16 @@ macro_rules! mac_addresses {
             }
         }
 
-        impl Codec for $ty {
-            fn decode(octets: &[u8]) -> Option<Self> {
+        impl<'a> Codec<'a> for $ty {
+            fn decode(octets: &'a [u8]) -> Option<Self> {
                 let (&count, mut rest) = octets.split_first()?;
                 let mut mac_addresses = Vec::with_capacity(usize::from(count));
                 for _ in 0..count {
                     mac_addresses.push(Mac::read(&mut rest)?);
                 }
-                let c_tag = if rest.is_empty() { None } else { Some(Lv8::read(&mut rest)?) };
-                let s_tag = if rest.is_empty() { None } else { Some(Lv8::read(&mut rest)?) };
-                Some(Self { mac_addresses, c_tag, s_tag, extra: Octets::copied(rest) })
+                let c_tag = if rest.is_empty() { None } else { Some(Lv8::read(&mut rest)?.into_owned()) };
+                let s_tag = if rest.is_empty() { None } else { Some(Lv8::read(&mut rest)?.into_owned()) };
+                Some(Self { mac_addresses, c_tag, s_tag, extra: Octets::owned(rest.to_vec()) })
             }
             fn encode(&self, out: &mut Vec<u8>) -> Result<(), Error> {
                 if self.mac_addresses.len() > 255 {
@@ -1169,8 +1171,8 @@ pub(crate) fn check_tags(
     clause: &'static str,
     found: &mut Vec<Deviation>,
 ) {
-    fn as_ie<T: Codec + Rules>(
-        tag: Option<&[u8]>,
+    fn as_ie<'t, T: Codec<'t> + Rules>(
+        tag: Option<&'t [u8]>,
         short: &'static str,
         path: &crate::check::Path,
         clause: &'static str,
@@ -1213,11 +1215,37 @@ mac_addresses! {
 }
 
 listed_value!(
-    TraceInformation,
-    FqCsid,
+    TraceInformation<'a>,
+    FqCsid<'a>,
     MacAddressesDetected,
     MacAddressesRemoved
 );
 
 // The values written by hand read as themselves: the accessor of their row gives the value.
-oxirush_utils::reads_itself!(FqCsid);
+oxirush_utils::reads_itself!(FqCsid<'a>);
+
+impl oxirush_utils::fields::IntoOwned for FqCsid<'_> {
+    type Owned = FqCsid<'static>;
+    fn into_owned(self) -> FqCsid<'static> {
+        FqCsid {
+            node_id_type: self.node_id_type,
+            node_address: self.node_address.into_owned(),
+            csids: self.csids,
+            node_type: self.node_type,
+            extra: self.extra.into_owned(),
+        }
+    }
+}
+
+impl FqCsid<'_> {
+    /// The same value, which borrows nothing and is kept as long as it is needed: a
+    /// `FqCsid<'static>`, which is the type to write in a struct. What the value borrowed
+    /// from the octets that it was decoded from is copied.
+    #[doc(alias("to_owned", "owned", "keep"))]
+    pub fn into_owned(self) -> FqCsid<'static> {
+        oxirush_utils::fields::IntoOwned::into_owned(self)
+    }
+}
+
+/// `FqCsid` that borrows nothing; see `into_owned`.
+pub type OwnedFqCsid = FqCsid<'static>;

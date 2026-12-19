@@ -35,7 +35,7 @@ const CAPTURES: &str = include_str!("../../tests/captures/messages.tsv");
 
 /// The captured messages, and the values of their trees.
 pub struct Pool {
-    pub messages: Vec<Message>,
+    pub messages: Vec<oxirush_pfcp::OwnedMessage>,
     /// For the last segment of each path of the trees, the values that it has, each once.
     pub values: BTreeMap<String, Vec<Value>>,
     /// Each text of the trees: the names of coded values above all.
@@ -47,7 +47,7 @@ pub static POOL: LazyLock<Pool> = LazyLock::new(|| {
         .lines()
         .filter(|line| !line.starts_with('#'))
         .filter_map(|line| line.rsplit('\t').next())
-        .filter_map(|text| Message::decode(&unhex(text)).ok())
+        .filter_map(|text| Message::decode(&unhex(text)).ok().map(Message::into_owned))
         .collect();
     let mut values = BTreeMap::<String, Vec<Value>>::new();
     let mut names = Vec::new();
@@ -74,7 +74,7 @@ pub static POOL: LazyLock<Pool> = LazyLock::new(|| {
 
 impl Pool {
     /// The message that `number` picks.
-    pub fn message(&self, number: u16) -> &Message {
+    pub fn message(&self, number: u16) -> &Message<'static> {
         &self.messages[usize::from(number) % self.messages.len()]
     }
 }
@@ -90,7 +90,7 @@ pub enum Base {
 
 impl Base {
     /// The message, if the octets made decode.
-    pub fn message(&self) -> Option<Message> {
+    pub fn message(&self) -> Option<Message<'_>> {
         let (message, rows, octets) = match self {
             Base::Captured(number) => return Some(POOL.message(*number).clone()),
             Base::Made { message, rows, octets } => (message, rows, octets),
@@ -117,7 +117,7 @@ impl Base {
         let length = u16::try_from(header.len() + content.len()).ok()?;
         let first = if session { 0x21 } else { 0x20 };
         let octets = [&[first, info.message_type][..], &length.to_be_bytes(), header, &content].concat();
-        Message::decode(&octets).ok()
+        Message::decode(&octets).ok().map(Message::into_owned)
     }
 }
 

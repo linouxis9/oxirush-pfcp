@@ -415,7 +415,8 @@ pub(super) fn control_scope(scope: &Scope) -> ControlScope {
         Scope::Address(peer) => ControlScope::Address(*peer),
         Scope::Node(key) => ControlScope::Node(
             <NodeId as crate::ie::Codec>::decode(key)
-                .unwrap_or_else(|| NodeId::Fqdn(crate::octets::Octets::copied(key))),
+                .unwrap_or_else(|| NodeId::Fqdn(crate::octets::Octets::borrowed(key)))
+                .into_owned(),
         ),
     }
 }

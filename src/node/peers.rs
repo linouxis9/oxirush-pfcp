@@ -263,6 +263,7 @@ impl Node {
         set: SetOf,
         own: Features,
     ) {
+        let node_id = node_id.into_owned();
         let key = key_of(&node_id);
         // A peer, as the node tells peers apart, has one association: that of another
         // Node ID ends.

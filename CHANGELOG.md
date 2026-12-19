@@ -37,7 +37,29 @@ All notable changes to `oxirush-pfcp` are recorded here.
 - Breaking: `new()` takes a mandatory row that is a list as its values, in any
   collection or iterator: `SessionEstablishmentRequest::new_n4(node, f_seid, pdr, far)`
   becomes `new_n4(node, f_seid, [pdr], [far])`.
-- The crate takes oxirush-utils 0.5.
+- Breaking: a decoded message borrows the octets of its IEs from the buffer that it is
+  decoded from, and copies none of them. `Message`, `Body`, `RawIe`, and each message,
+  grouped IE and value that holds octets, have a lifetime: `Message<'a>`.
+  `into_owned()` gives the same value of `'static`, which each such type names by an
+  alias, `OwnedMessage`, `OwnedCreatePdr`, `OwnedNodeId`: it is `Send + 'static`.
+- Breaking: `Octets` is the octets of oxirush-utils 0.6, borrowed or owned, as in
+  oxirush-aper; `Octets::copied` is gone.
+- Breaking: `Codec` and `Listed` have the lifetime of the octets that `decode` reads:
+  `T: Codec<'a>`.
+- Breaking: an `Event` of a `Node`, and what an `Endpoint` receives and is sent, hold an
+  `OwnedMessage`, and `Message::from_tree()` gives one. A node's `request()`,
+  `respond()`, `respond_as()` and `session_request()` take a message or a body of any
+  lifetime: the node keeps their octets alone.
+- The crate takes oxirush-utils 0.6.
+
+### Migration from 0.1
+
+| 0.1 | 0.2 |
+|-----|-----|
+| `let message = Message::decode(&octets)?;`, kept after `octets` | `Message::decode(&octets)?.into_owned()` |
+| a field or a return of type `Message`, `CreatePdr` | `OwnedMessage`, `OwnedCreatePdr`, or `Message<'a>` of octets `&'a [u8]` |
+| `Octets::copied(slice)` | `Octets::from(slice)` to borrow, `Octets::from(slice.to_vec())` to own |
+| `fn f<T: Codec>(octets: &[u8])` | `fn f<'a, T: Codec<'a>>(octets: &'a [u8])` |
 
 ### Removed
 

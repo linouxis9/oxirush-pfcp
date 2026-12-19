@@ -73,3 +73,8 @@ path = "fuzz_targets/check.rs"
 test = false
 doc = false
 bench = false
+
+# oxirush-utils 0.6.0 is not released yet: every crate of the build takes oxirush-utils
+# from this revision until its release.
+[patch.crates-io]
+oxirush-utils = { git = "https://github.com/linouxis9/oxirush-utils", rev = "6ebc67eab417561c5b2b20b063854812d9753fb6" }

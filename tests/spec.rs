@@ -1074,7 +1074,7 @@ fn place(table: &'static Table, id: &str, name: &str, chain: &mut Vec<&'static R
 
 /// The message of the type `info` that has the IEs `beside` at the place of the last row
 /// of `chain`, each of the rows above it once.
-fn message_at(info: &MessageTypeInfo, chain: &[&Row], beside: &[Vec<u8>]) -> Message {
+fn message_at(info: &MessageTypeInfo, chain: &[&Row], beside: &[Vec<u8>]) -> Message<'static> {
     let mut content = beside.concat();
     for above in chain.iter().rev().skip(1) {
         content = ie(above.ie_type, &content);
@@ -1085,7 +1085,9 @@ fn message_at(info: &MessageTypeInfo, chain: &[&Row], beside: &[Vec<u8>]) -> Mes
     };
     let length = ((header.len() + content.len()) as u16).to_be_bytes();
     let octets = [&[kind, info.message_type][..], &length, header, &content].concat();
-    Message::decode(&octets).expect("a message of its IEs")
+    Message::decode(&octets)
+        .expect("a message of its IEs")
+        .into_owned()
 }
 
 /// The first interface that has the message of the type `info` and each row of `chain`.
@@ -1221,7 +1223,11 @@ fn row_features() {
         ));
     }
     // The features of a function that announced `named` alone, from the bits of its IE
-    fn features<T: Codec>(layout: Option<&Layout>, octets: usize, named: Option<&str>) -> T {
+    fn features<T: Codec<'static>>(
+        layout: Option<&Layout>,
+        octets: usize,
+        named: Option<&str>,
+    ) -> T {
         let mut written = vec![0u8; octets];
         if let Some(named) = named {
             let bits = layout.expect("a layout").bits.iter();
@@ -1229,7 +1235,7 @@ fn row_features() {
             let bit = bit.unwrap_or_else(|| panic!("no feature {named}"));
             written[bit.octet] |= 1 << (bit.bit - 1);
         }
-        T::decode(&written).expect("features")
+        T::decode(written.leak()).expect("features")
     }
     for (table, name, cp, named, several) in rows {
         let mut chain = Vec::new();
@@ -1334,7 +1340,9 @@ fn message_checked(_: u16, octets: &[u8]) -> Option<Vec<(&'static str, Deviation
 /// which encodes back to them: `None` for a type of no row of `flag-rules.tsv` and of
 /// `range-rules.tsv`, or octets that do not.
 fn flag_checked(ie_type: u16, octets: &[u8]) -> Option<Vec<(&'static str, DeviationKind)>> {
-    fn of<T: Codec + Check>(octets: &[u8]) -> Option<Vec<(&'static str, DeviationKind)>> {
+    fn of<'a, T: Codec<'a> + Check>(
+        octets: &'a [u8],
+    ) -> Option<Vec<(&'static str, DeviationKind)>> {
         let value = T::decode(octets)?;
         let mut again = Vec::new();
         value.encode(&mut again).ok()?;

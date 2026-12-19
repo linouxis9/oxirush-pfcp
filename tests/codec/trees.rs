@@ -129,7 +129,7 @@ fn the_fqdn_of_an_smf_set_id_as_its_name() {
     let fqdn = Fqdn::new("smf.set").unwrap();
     assert_eq!(fqdn, Fqdn(b"\x03smf\x03set".to_vec().into()));
     assert_eq!(fqdn.name().as_deref(), Some("smf.set"));
-    let request = |fqdn: Fqdn| {
+    let request = |fqdn: Fqdn<'static>| {
         Message::node(
             1,
             AssociationSetupRequest::new(
@@ -167,7 +167,7 @@ fn the_fqdn_of_an_smf_set_id_as_its_name() {
 /// form (the FQDN forms found by a fuzz target that compares octets).
 #[test]
 fn node_id_forms() {
-    let read = |content: &[u8]| NodeId::decode(content).unwrap();
+    let read = |content: &[u8]| NodeId::decode(content).unwrap().into_owned();
     let address = NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 1));
     assert_eq!(
         read(&[0x10, 10, 0, 0, 1]).effective(),
@@ -243,12 +243,13 @@ fn node_id_forms() {
 /// Periodicity.
 #[test]
 fn a_spare_octet_is_in_the_tree_where_it_is_set() {
-    fn spare<T: tree::Tree + Codec + PartialEq + core::fmt::Debug>(
+    fn spare<T: tree::Tree + Codec<'static> + PartialEq + core::fmt::Debug>(
         octets: &str,
         tree: tree::Value,
     ) {
-        let octets = hex::decode(octets).unwrap();
-        let value = T::decode(&octets).unwrap();
+        // Leaked, so that a value of any lifetime borrows them
+        let octets: &'static [u8] = hex::decode(octets).unwrap().leak();
+        let value = T::decode(octets).unwrap();
         assert_eq!(tree::Tree::to_tree(&value), tree, "{value:?}");
         assert_eq!(tree::from_value::<T>(&tree).unwrap(), value);
     }
@@ -331,10 +332,7 @@ fn a_flow_description_is_its_text() {
     assert_eq!(&octets[4..], rule.as_bytes());
     let other = tree!({"FD": true, "Flow Description": {"octets": "ff"}});
     let read = tree::from_value::<SdfFilter>(&other).unwrap();
-    assert_eq!(
-        read.flow_description,
-        Some(TextLv16(Octets::copied(&[0xff])))
-    );
+    assert_eq!(read.flow_description, Some(TextLv16(Octets::from(&[0xff]))));
     assert_eq!(tree::Tree::to_tree(&read), other);
     let contents = tree!({"URL": true, "DN": true, "URL field": "http://a.example/", "Domain Name": "a.example"});
     let read = tree::from_value::<PfdContents>(&contents).unwrap();
@@ -371,7 +369,7 @@ fn a_redirect_server_address_is_its_text() {
     let read = tree::from_value::<RedirectInformation>(&other).unwrap();
     assert_eq!(
         read.redirect_server_address,
-        Some(TextLv16(Octets::copied(&[0xff])))
+        Some(TextLv16(Octets::from(&[0xff])))
     );
     assert_eq!(tree::Tree::to_tree(&read), other);
 }
@@ -552,7 +550,7 @@ fn an_fq_csid_of_a_reserved_node_id_type_reads_back_from_its_tree() {
 fn the_unknown_octets_of_an_ie() {
     let mut precedence = Precedence::new(1);
     assert_eq!(tree::Tree::to_tree(&precedence), tree!(1));
-    precedence.extra = Octets::copied(&[0xaa]);
+    precedence.extra = Octets::from(&[0xaa]);
     let tree = tree::Tree::to_tree(&precedence);
     assert_eq!(
         tree.to_string(),
@@ -560,13 +558,13 @@ fn the_unknown_octets_of_an_ie() {
     );
     assert_eq!(tree::from_value::<Precedence>(&tree).unwrap(), precedence);
     let mut policy = ForwardingPolicy {
-        forwarding_policy_identifier: Lv8(Octets::copied(b"p1")),
+        forwarding_policy_identifier: Lv8(Octets::from(b"p1")),
         ..Default::default()
     };
     let tree = tree::Tree::to_tree(&policy);
     assert_eq!(tree, tree!("7031"));
     assert_eq!(tree::from_value::<ForwardingPolicy>(&tree).unwrap(), policy);
-    policy.extra = Octets::copied(&[0xaa]);
+    policy.extra = Octets::from(&[0xaa]);
     let tree = tree::Tree::to_tree(&policy);
     assert_eq!(
         tree.to_string(),
@@ -894,7 +892,8 @@ fn a_node_id_of_other_octets_is_no_ie_kept_as_octets() {
         NodeId::Other(4, vec![127, 0, 0, 8].into()),
     ] {
         let setup = AssociationSetupRequest::new(other.clone(), RecoveryTimeStamp::new(7));
-        let message = Message::decode(&Message::node(1, setup).encode().unwrap()).unwrap();
+        let encoded = Message::node(1, setup).encode().unwrap();
+        let message = Message::decode(&encoded).unwrap();
         let tree = message.to_tree();
         let Body::AssociationSetupRequest(read) = &Message::from_tree(&tree).unwrap().body else {
             panic!()
@@ -1099,7 +1098,7 @@ fn an_error_of_a_tree_prints_no_key() {
 /// order, whose tree it is.
 #[test]
 fn ies_of_no_row_of_a_type_are_together_in_the_tree() {
-    let with = |raw: Vec<RawIe>| {
+    let with = |raw: Vec<RawIe<'static>>| {
         let mut message = establishment();
         let Body::SessionEstablishmentRequest(request) = &mut message.body else {
             panic!()

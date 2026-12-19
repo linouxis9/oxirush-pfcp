@@ -67,7 +67,8 @@ fn the_conditions_read_each_row_that_the_interface_has() {
         .concat(),
     );
     let far = ie(3, &[ie(108, &[0, 0, 0, 1]), ie(44, &[1, 0])].concat());
-    let message = Message::decode(&session_message(50, 0, &[node, seid, pdr, far])).unwrap();
+    let encoded = session_message(50, 0, &[node, seid, pdr, far]);
+    let message = Message::decode(&encoded).unwrap();
     let on = |interface| -> Vec<(String, DeviationKind)> {
         let found = message.check(interface).into_iter();
         found.map(|found| (found.path, found.kind)).collect()
@@ -162,7 +163,8 @@ fn an_ie_of_a_row_not_on_the_interface_is_told_once() {
         );
         let f_seid = [2, 0, 0, 0, 0, 0, 0, 0x10, 0x01, 10, 0, 0, 1];
         let ies = [ie(60, &[0, 10, 0, 0, 1]), ie(57, &f_seid), pdr, far];
-        let message = Message::decode(&session_message(50, 0, &ies)).unwrap();
+        let encoded = session_message(50, 0, &ies);
+        let message = Message::decode(&encoded).unwrap();
         message
             .check(interface)
             .into_iter()
@@ -188,7 +190,8 @@ fn an_ie_of_a_row_not_on_the_interface_is_told_once() {
     let [_, far] = rules();
     let f_seid = [2, 0, 0, 0, 0, 0, 0, 0x10, 0x01, 10, 0, 0, 1];
     let ies = [ie(60, &[0, 10, 0, 0, 1]), ie(57, &f_seid), pdr, far];
-    let message = Message::decode(&session_message(50, 0, &ies)).unwrap();
+    let encoded = session_message(50, 0, &ies);
+    let message = Message::decode(&encoded).unwrap();
     assert_eq!(
         kinds(&message, Interfaces::SXA),
         [DeviationKind::NotOnInterface { ie_type: 29 }]
@@ -405,7 +408,7 @@ fn on_and_off(cases: Vec<(Message, Interfaces, Option<Interfaces>)>) {
     }
 }
 
-fn fq_csid(node_address: [u8; 4], csid: u16) -> FqCsid {
+fn fq_csid(node_address: [u8; 4], csid: u16) -> FqCsid<'static> {
     FqCsid {
         node_id_type: 0,
         node_address: node_address.into(),

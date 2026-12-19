@@ -26,7 +26,7 @@ use super::*;
 #[test]
 fn the_conditions_that_a_message_shows() {
     let node = NodeId::Ipv4(SMF);
-    let missing = |message: Message, ie_type: u16, cause: Option<CauseValue>| {
+    let missing = |message: Message<'static>, ie_type: u16, cause: Option<CauseValue>| {
         let found = message.check(Interfaces::N4);
         assert_eq!(found.len(), 1, "{message}: {found:?}");
         assert_eq!(
@@ -449,7 +449,7 @@ fn the_conditions_that_the_ies_of_a_rule_show() {
     // Table 7.5.2.3-1: a FAR that forwards and duplicates for redundant transmission, on
     // N4, which alone has its parameters, and one that forwards without its parameters,
     // which N4mb lacks: on its own, on every interface of its table, a FAR needs neither
-    let on_n4 = |far: &CreateFar| {
+    let on_n4 = |far: &CreateFar<'static>| {
         let mut message = establishment();
         request_with(&mut message, |request| request.create_far[0] = far.clone());
         let found = message.check(Interfaces::N4).into_iter();
@@ -659,21 +659,21 @@ fn a_condition_reads_the_rows_of_the_interface_alone() {
     let far = far(1);
     let tunnel =
         |source| Pdi::new(SourceInterface::new(source)).with_local_f_teid(FTeid::choose_ipv4());
-    let sxa = |pdr: CreatePdr, far: CreateFar| {
+    let sxa = |pdr: CreatePdr<'static>, far: CreateFar<'static>| {
         Message::session(
             0,
             1,
             SessionEstablishmentRequest::new_sxa(node.clone(), seid.clone(), [pdr], [far]),
         )
     };
-    let sxb = |pdr: CreatePdr| {
+    let sxb = |pdr: CreatePdr<'static>| {
         Message::session(
             0,
             1,
             SessionEstablishmentRequest::new_sxb(node.clone(), seid.clone(), [pdr], [far.clone()]),
         )
     };
-    let n4 = |pdr: CreatePdr, far: CreateFar| {
+    let n4 = |pdr: CreatePdr<'static>, far: CreateFar<'static>| {
         Message::session(
             0,
             1,
@@ -743,7 +743,7 @@ fn a_condition_reads_the_rows_of_the_interface_alone() {
         .with_ethernet_packet_filter(
             EthernetPacketFilter::default().with_ethernet_filter_id(EthernetFilterId::new(1)),
         );
-    let pdr = |pdi: Pdi| {
+    let pdr = |pdi: Pdi<'static>| {
         CreatePdr::new_n4(PdrId::new(1), Precedence::new(1), pdi).with_far_id(FarId::new(1))
     };
     assert_eq!(

@@ -1551,7 +1551,7 @@ fn a_probe_answer_that_the_peer_cannot_read_changes_nothing() {
     // A Version Not Supported Response ends the peer's request unread, as one of another
     // version of the request's sequence number; one of another version and sequence
     // number, or a request, the peer discards
-    let answer_by = |change: &dyn Fn(&mut Message), body: Option<Body>| {
+    let answer_by = |change: &dyn Fn(&mut Message), body: Option<Body<'static>>| {
         let mut smf = node(SMF, Function::Cp);
         let mut upf = node(UPF, Function::Up);
         let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000));

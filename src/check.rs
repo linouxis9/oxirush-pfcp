@@ -498,7 +498,10 @@ impl oxirush_utils::fields::Deviate for Deviation {
 
 /// Check a value of a row of the table `table` of a scope: itself, in its place, and its
 /// length against Table 8.1.2-1.
-pub(crate) fn check_field<T: crate::ie::Listed + crate::ie::IeType + crate::table::Content>(
+pub(crate) fn check_field<
+    'v,
+    T: crate::ie::Listed<'v> + crate::ie::IeType + crate::table::Content,
+>(
     value: &T,
     table: &'static str,
     path: &Path<'_>,
@@ -575,9 +578,11 @@ fn value_deviations(
 /// position in the tree, which the IEs of the row that the scope keeps as octets share.
 #[inline(always)]
 pub(crate) fn check_field_values<
-    T: crate::ie::Listed + crate::ie::IeType + crate::table::Content,
+    'v,
+    's,
+    T: crate::ie::Listed<'v> + crate::ie::IeType + crate::table::Content,
     F: crate::table::FieldValues<T>,
-    S: Scope,
+    S: Scope<'s>,
 >(
     scope: &S,
     at: usize,
@@ -601,7 +606,7 @@ pub(crate) fn check_field_values<
 /// Check a scope against its table: its mandatory IEs on the interface, the IEs that it
 /// keeps as octets (repeated, incorrect, of no row of the table, of no release), then
 /// each row that has values, and each value.
-pub(crate) fn check_scope<S: Scope + Checked>(
+pub(crate) fn check_scope<'s, S: Scope<'s> + Checked>(
     scope: &S,
     path: &Path<'_>,
     context: Context,

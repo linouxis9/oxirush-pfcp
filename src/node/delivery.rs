@@ -320,11 +320,11 @@ impl Node {
     /// # Errors
     ///
     /// As [`request`](Self::request), and a session that the node does not have.
-    pub fn session_request(
+    pub fn session_request<'b>(
         &mut self,
         now: Duration,
         local_seid: u64,
-        body: impl Into<Body>,
+        body: impl Into<Body<'b>>,
     ) -> Result<RequestId, NodeError> {
         let session = self.sessions.get(&local_seid).ok_or(NodeError::NoSession)?;
         let (peer, peer_seid) = (session.peer, session.peer_seid.unwrap_or(0));
@@ -397,7 +397,7 @@ impl Node {
         if !request.heartbeat {
             self.events.push_back(Event::Response {
                 request: request.id,
-                message,
+                message: message.into_owned(),
             });
         }
     }
@@ -572,11 +572,11 @@ impl Node {
     /// A body of another type than the response of the request, a request answered
     /// already or no longer waiting, an establishment's answer of a local SEID of 0 or of
     /// another session, and a body that does not encode.
-    pub fn respond(
+    pub fn respond<'b>(
         &mut self,
         now: Duration,
         request: &Received,
-        body: impl Into<Body>,
+        body: impl Into<Body<'b>>,
     ) -> Result<(), NodeError> {
         let body = body.into();
         if body.message_type() != request.message_type + 1 {
@@ -615,12 +615,12 @@ impl Node {
     /// # Errors
     ///
     /// A request that hands no session over, and those of [`respond`](Self::respond).
-    pub fn respond_as(
+    pub fn respond_as<'b>(
         &mut self,
         now: Duration,
         request: &Received,
         local_seid: u64,
-        body: impl Into<Body>,
+        body: impl Into<Body<'b>>,
     ) -> Result<(), NodeError> {
         let request = request.of_session(local_seid);
         self.respond(now, &request.ok_or(NodeError::NotAHandover)?, body)
@@ -772,7 +772,7 @@ impl Node {
                 continue;
             }
             reads.push(match Message::decode(this) {
-                Ok(message) => Read::Takes(sequence, message),
+                Ok(message) => Read::Takes(sequence, message.into_owned()),
                 Err(_) => Read::Ends(sequence),
             });
         }
@@ -792,7 +792,7 @@ impl Node {
 /// What the peer of the node does with a message of an answer to one of its requests.
 enum Read {
     /// It takes the response of its request of this sequence number.
-    Takes(u32, Message),
+    Takes(u32, OwnedMessage),
     /// It ends the request of this sequence number unread: a response of another version
     /// (§7.6.2), or whose Message Length or IEs do not decode (§7.6.1, §7.6.3).
     Ends(u32),

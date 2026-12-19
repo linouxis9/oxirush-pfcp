@@ -34,7 +34,7 @@ mod values;
 
 const SMF: Ipv4Addr = Ipv4Addr::new(10, 0, 0, 1);
 
-fn pdr(id: u16) -> CreatePdr {
+fn pdr(id: u16) -> CreatePdr<'static> {
     CreatePdr::new_n4(
         PdrId::new(id),
         Precedence::new(255),
@@ -43,7 +43,7 @@ fn pdr(id: u16) -> CreatePdr {
     .with_far_id(FarId::new(1))
 }
 
-fn far(id: u32) -> CreateFar {
+fn far(id: u32) -> CreateFar<'static> {
     let forwarding =
         ForwardingParameters::new(DestinationInterface::new(DestinationInterfaceValue::Core));
     CreateFar::new(
@@ -56,7 +56,7 @@ fn far(id: u32) -> CreateFar {
     .with_forwarding_parameters(forwarding)
 }
 
-fn establishment() -> Message {
+fn establishment() -> Message<'static> {
     let seid = FSeid::ipv4(0x1001, SMF);
     let request = SessionEstablishmentRequest::new_n4(NodeId::Ipv4(SMF), seid, [pdr(1)], [far(1)]);
     Message::session(0, 7, request)
@@ -76,7 +76,10 @@ fn a_built_establishment_has_no_deviation() {
     assert!(found.is_empty(), "{found:?}");
 }
 
-fn request_with(message: &mut Message, change: impl FnOnce(&mut SessionEstablishmentRequest)) {
+fn request_with<'a>(
+    message: &mut Message<'a>,
+    change: impl FnOnce(&mut SessionEstablishmentRequest<'a>),
+) {
     let Body::SessionEstablishmentRequest(request) = &mut message.body else {
         panic!()
     };
