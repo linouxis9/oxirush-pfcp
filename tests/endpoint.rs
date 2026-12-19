@@ -57,8 +57,10 @@ async fn an_smf_and_a_upf_set_up_an_association_and_a_session() {
                 let incoming = upf.incoming().await.unwrap();
                 match &incoming.message.body {
                     Body::AssociationSetupRequest(_) => {
+                        // A Node ID that borrows a local buffer: the endpoint takes a copy
+                        let labels = b"\x03upf\x04test".to_vec();
                         let response = AssociationSetupResponse::new(
-                            NodeId::Ipv4(Ipv4Addr::LOCALHOST),
+                            NodeId::Fqdn(Octets::from(&labels[..])),
                             accepted(),
                             RecoveryTimeStamp::new(7),
                         );

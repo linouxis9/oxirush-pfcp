@@ -56,7 +56,7 @@ use tokio::net::UdpSocket;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
-use crate::message::{OwnedBody, OwnedMessage};
+use crate::message::{Body, Message, OwnedBody, OwnedMessage};
 use crate::node::{Delivery, Event, Failure, Node, NodeConfig, NodeError, Received, RequestId};
 
 /// The largest datagram that the endpoint takes.
@@ -191,9 +191,9 @@ impl Incoming {
     ///
     /// A body that is not the response of the request or that does not encode, and an
     /// endpoint that has ended.
-    pub async fn respond(mut self, body: impl Into<OwnedBody>) -> Result<(), EndpointError> {
+    pub async fn respond<'b>(mut self, body: impl Into<Body<'b>>) -> Result<(), EndpointError> {
         let request = self.request.clone();
-        let body = body.into();
+        let body = body.into().into_owned();
         // Answered once the node has the answer: cancelled or failed, the Incoming
         // dropped forgets its request, which the task also does of a failed answer.
         let answered = self
@@ -215,10 +215,10 @@ impl Incoming {
     ///
     /// A request that hands no session over, which is then forgotten, and those of
     /// [`respond`](Self::respond).
-    pub async fn respond_as(
+    pub async fn respond_as<'b>(
         mut self,
         local_seid: u64,
-        body: impl Into<OwnedBody>,
+        body: impl Into<Body<'b>>,
     ) -> Result<(), EndpointError> {
         let request = self.request.of_session(local_seid);
         self.request = request.ok_or(EndpointError::Node(NodeError::NotAHandover))?;
@@ -233,10 +233,11 @@ impl Incoming {
     /// A message that does not encode, and an endpoint that has ended.
     pub async fn respond_message(
         &mut self,
-        message: OwnedMessage,
+        message: Message<'_>,
         delivery: Delivery,
     ) -> Result<(), EndpointError> {
         let request = self.request.clone();
+        let message = message.into_owned();
         let answered = self
             .command(move |reply| Command::RespondMessage {
                 request,
@@ -467,8 +468,9 @@ impl Handle {
     pub async fn request(
         &self,
         to: SocketAddr,
-        message: OwnedMessage,
+        message: Message<'_>,
     ) -> Result<OwnedMessage, EndpointError> {
+        let message = message.into_owned();
         self.send_request(|token, reply| Command::Request {
             to,
             message,
@@ -487,9 +489,9 @@ impl Handle {
     pub async fn session_request(
         &self,
         local_seid: u64,
-        body: impl Into<OwnedBody>,
+        body: impl Into<Body<'_>>,
     ) -> Result<OwnedMessage, EndpointError> {
-        let body = body.into();
+        let body = body.into().into_owned();
         self.send_request(|token, reply| Command::SessionRequest {
             local_seid,
             body,

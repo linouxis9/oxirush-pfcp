@@ -46,10 +46,11 @@ All notable changes to `oxirush-pfcp` are recorded here.
   oxirush-aper; `Octets::copied` is gone.
 - Breaking: `Codec` and `Listed` have the lifetime of the octets that `decode` reads:
   `T: Codec<'a>`.
-- Breaking: an `Event` of a `Node`, and what an `Endpoint` receives and is sent, hold an
-  `OwnedMessage`, and `Message::from_tree()` gives one. A node's `request()`,
-  `respond()`, `respond_as()` and `session_request()` take a message or a body of any
-  lifetime: the node keeps their octets alone.
+- Breaking: an `Event` of a `Node`, an `Incoming` of an `Endpoint` and the response that
+  its `request()` gives hold an `OwnedMessage`, and `Message::from_tree()` gives one. A
+  node's `request()`, `respond()`, `respond_as()` and `session_request()` take a message
+  or a body of any lifetime, as the node keeps their octets alone, and so do those of an
+  `Endpoint` and its `respond_message()`, which copy what they borrow for its task.
 - Breaking: a row that is a list of values that borrow nothing (`urr_id`, `qer_id`,
   `qfi`, `ue_ip_address`, `f_teid` and the others) is a `List` of oxirush-utils, which
   holds its first value in place and reads as a slice; a list of grouped IEs, or of values
