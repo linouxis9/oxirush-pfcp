@@ -214,7 +214,10 @@ decoding a message and encoding it again returns the same bytes.
 
 `Message::decode` borrows the octets of its IEs from the buffer that it reads,
 and copies none of them. `into_owned()` copies them for a message that you
-keep after the buffer is reused: an `OwnedMessage` is `Send + 'static`.
+keep after the buffer is reused: an `OwnedMessage` is `Send + 'static`, and
+octets of up to 22 are kept in place. A part of a message is kept with
+`part.clone().into_owned()`, which costs what `into_owned()` of the message
+does for it: the clone copies no octets.
 
 ```rust
 use std::net::{Ipv4Addr, UdpSocket};

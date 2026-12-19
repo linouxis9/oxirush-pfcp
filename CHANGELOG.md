@@ -42,10 +42,10 @@ All notable changes to `oxirush-pfcp` are recorded here.
   grouped IE and value that holds octets, have a lifetime: `Message<'a>`.
   `into_owned()` gives the same value of `'static`, which each such type names by an
   alias, `OwnedMessage`, `OwnedCreatePdr`, `OwnedNodeId`: it is `Send + 'static`.
-- Breaking: `Octets` is the octets of oxirush-utils 0.6, borrowed or owned, as in
-  oxirush-aper; `Octets::copied` is gone.
-- Breaking: `Codec` and `Listed` have the lifetime of the octets that `decode` reads:
-  `T: Codec<'a>`.
+- Breaking: `Octets` is the octets of oxirush-utils 0.6: borrowed, or owned, in place up
+  to 22 octets as in 0.1. `Octets::from(&slice)` borrows the slice, where 0.1 copied it,
+  and `Octets::copied` is gone.
+- Breaking: `Codec` has the lifetime of the octets that `decode` reads: `T: Codec<'a>`.
 - Breaking: an `Event` of a `Node`, an `Incoming` of an `Endpoint` and the response that
   its `request()` gives hold an `OwnedMessage`, and `Message::from_tree()` gives one. A
   node's `request()`, `respond()`, `respond_as()` and `session_request()` take a message
@@ -77,6 +77,13 @@ All notable changes to `oxirush-pfcp` are recorded here.
 | `fn f<T: Codec>(octets: &[u8])` | `fn f<'a, T: Codec<'a>>(octets: &'a [u8])` |
 | `pdi.ue_ip_address = vec![address];`, of a list of values that borrow nothing | `pdi.ue_ip_address = [address].into();` |
 | `extra: Octets::default()` of a value built field by field | `extra: Extra::default()`, or `..Default::default()` |
+| `SessionEstablishmentRequest::new_n4(node, f_seid, pdr, far)` | `new_n4(node, f_seid, [pdr], [far])`, a list row as its values |
+| `NodeId::Fqdn(Octets::from(&labels[..]))`, kept after `labels` | `NodeId::Fqdn(Octets::from(labels.clone()))`, or `.into_owned()` of the Node ID |
+| `NodeConfig::node_id`, `Received::node_id`, `Event::Associated { node_id }`, `ViolationKind::Node` of type `NodeId` | `OwnedNodeId` |
+| a part of a received message, kept: `request.create_pdr()?[0].clone()` | `request.create_pdr()?[0].clone().into_owned()`: the clone copies the lists and boxes of a borrowed value and no octets, and `into_owned()` keeps those lists |
+
+Every crate of a program that takes oxirush-utils moves to its 0.6 at once: with 0.5 and
+0.6 in one build, two `tree::Value` types and two `identity` types do not mix.
 
 ### Removed
 
