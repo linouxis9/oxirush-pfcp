@@ -23,6 +23,11 @@ fn run(workload: &str, octets: &[u8]) -> u64 {
             0
         }
         "read" => read(&Message::decode(black_box(octets)).unwrap()),
+        // The octets of the message, for go-pfcp
+        "hex" => {
+            println!("{}", hex::encode(octets));
+            0
+        }
         "encode" | "check" | "to_tree" | "from_tree" => unreachable!(),
         "sizes" => {
             use oxirush_pfcp::*;
