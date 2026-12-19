@@ -651,6 +651,31 @@ mod tests {
         }
     }
 
+    /// A digest tells apart two requests of one length that differ in any two bits, but
+    /// for the FO flag: every pair of bits of a request of 48 octets.
+    #[test]
+    fn a_digest_tells_apart_requests_that_differ_in_two_bits() {
+        let octets: Vec<u8> = (0..48).map(|at| (at * 37 + 11) as u8).collect();
+        let digest = Digest::of(&octets);
+        let bits = octets.len() * 8;
+        let mut same = Vec::new();
+        for a in (0..bits).filter(|a| *a != 2) {
+            for b in (a + 1..bits).filter(|b| *b != 2) {
+                let mut changed = octets.clone();
+                changed[a / 8] ^= 1 << (a % 8);
+                changed[b / 8] ^= 1 << (b % 8);
+                if Digest::of(&changed) == digest {
+                    same.push((a / 8, a % 8, b / 8, b % 8));
+                }
+            }
+        }
+        assert!(
+            same.is_empty(),
+            "{} pairs of (octet, bit) with one digest: {same:?}",
+            same.len()
+        );
+    }
+
     fn session(mark: u64, adopted: bool) -> Session {
         Session {
             peer: SocketAddr::from(([10, 0, 0, 2], 8805)),

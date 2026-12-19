@@ -1751,3 +1751,53 @@ fn a_retransmission_of_a_held_request_is_an_event() {
     }
     assert!(events(&mut upf).is_empty());
 }
+
+/// Two requests of one sequence number and one length that differ in the high bit of two
+/// octets at offsets 7 mod 8 are two requests: the node gives the second to its caller,
+/// and does not answer it with the response to the first.
+#[test]
+fn a_request_that_differs_in_two_high_bits_is_no_retransmission() {
+    let (_, mut upf) = associated(at(0));
+    let mut message = establishment(0x8080_8080_8080_8080);
+    message.header.sequence = 77;
+    let octets = message.encode().unwrap();
+    let original = Message::decode(&octets).unwrap().into_owned();
+    // A pair of octets at offsets 7 mod 8, after the header, whose high bits flipped
+    // decode to another request of the same sequence number and the same Node ID
+    let changed = (16..octets.len())
+        .filter(|p| p % 8 == 7)
+        .flat_map(|p| {
+            (p + 1..octets.len())
+                .filter(|q| q % 8 == 7)
+                .map(move |q| (p, q))
+        })
+        .map(|(p, q)| {
+            let mut changed = octets.clone();
+            changed[p] ^= 0x80;
+            changed[q] ^= 0x80;
+            changed
+        })
+        .find(|changed| {
+            Message::decode(changed).is_ok_and(|decoded| {
+                decoded != original
+                    && decoded.header.sequence == 77
+                    && decoded.node_id() == original.node_id()
+            })
+        })
+        .expect("a pair of octets");
+    upf.handle_datagram(at(1), SMF, &octets);
+    let (received, _) = request(&mut upf);
+    upf.respond(
+        at(1),
+        &received,
+        SessionEstablishmentResponse::new(node_id(UPF), accepted()),
+    )
+    .unwrap();
+    let _ = sent(&mut upf);
+    let _ = events(&mut upf);
+    // A restarted SMF sends another request of the same sequence number and length
+    upf.handle_datagram(at(2), SMF, &changed);
+    let (_, message) = request(&mut upf);
+    assert_ne!(message, original);
+    assert!(sent(&mut upf).is_empty());
+}
