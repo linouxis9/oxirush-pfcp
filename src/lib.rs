@@ -150,8 +150,11 @@ impl oxirush_utils::tables::Protocol for Pfcp {
     }
 
     #[inline]
-    fn raw(ie_type: u16, content: &[u8]) -> RawIe<'_> {
-        ie::raw(ie_type, content)
+    fn raw<'i, 'o, M: oxirush_utils::fields::MakeOctets<'i, 'o>>(
+        ie_type: u16,
+        content: &'i [u8],
+    ) -> RawIe<'o> {
+        ie::raw::<M>(ie_type, content)
     }
 }
 

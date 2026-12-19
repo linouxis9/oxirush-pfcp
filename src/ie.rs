@@ -22,6 +22,7 @@ use alloc::vec::Vec;
 
 use crate::Error;
 use crate::octets::Octets;
+use oxirush_utils::fields::{Borrowing, MakeOctets};
 
 /// The first IE type of a vendor (§8.1.1): from here an IE has an Enterprise ID.
 pub const VENDOR: u16 = 0x8000;
@@ -39,9 +40,15 @@ pub trait IeType {
 
 /// How a value is read from the octets of its IE, after the Length, and written back.
 pub trait Codec<'a>: Sized {
-    /// The value of the octets, which it borrows, or `None` for octets that are not one:
-    /// the scope keeps them as they are.
-    fn decode(octets: &'a [u8]) -> Option<Self>;
+    /// The value of the octets, whose octets `M` makes: borrowed, or copied. `None` for
+    /// octets that are not one: the scope keeps them as they are.
+    fn decode_with<'i, M: MakeOctets<'i, 'a>>(octets: &'i [u8]) -> Option<Self>;
+
+    /// The value of the octets, which it borrows, or `None` for octets that are not one.
+    #[inline]
+    fn decode(octets: &'a [u8]) -> Option<Self> {
+        Self::decode_with::<Borrowing>(octets)
+    }
 
     /// Write the value.
     ///
@@ -60,13 +67,16 @@ pub(crate) trait Listed<'a>: Codec<'a> + crate::check::Rules {
     /// Decode into the field of a row that is there once: `false`, and the field left
     /// empty, for octets that are no value. A grouped IE decodes in its place.
     #[inline]
-    fn decode_into(slot: &mut Option<Self>, octets: &'a [u8]) -> bool {
-        *slot = Self::decode(octets);
+    fn decode_into<'i, M: MakeOctets<'i, 'a>>(slot: &mut Option<Self>, octets: &'i [u8]) -> bool {
+        *slot = Self::decode_with::<M>(octets);
         slot.is_some()
     }
 
     /// Decode at the end of the field of a row that is a list.
-    fn decode_push(list: &mut impl oxirush_utils::tables::Entries<Self>, octets: &'a [u8]) -> bool;
+    fn decode_push<'i, M: MakeOctets<'i, 'a>>(
+        list: &mut impl oxirush_utils::tables::Entries<Self>,
+        octets: &'i [u8],
+    ) -> bool;
 
     /// The octets that a value takes beyond its own size: those of the boxes, the lists
     /// and the kept IEs of a grouped IE, which a few octets of the wire make, and not the
@@ -100,8 +110,11 @@ macro_rules! listed_value {
     ($($ty:ident $(<$lt:lifetime>)?),* $(,)?) => {$(
         impl<'a> crate::ie::Listed<'a> for $ty $(<$lt>)? {
             #[inline]
-            fn decode_push(list: &mut impl oxirush_utils::tables::Entries<Self>, octets: &'a [u8]) -> bool {
-                match <Self as crate::ie::Codec<'a>>::decode(octets) {
+            fn decode_push<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+                list: &mut impl oxirush_utils::tables::Entries<Self>,
+                octets: &'i [u8],
+            ) -> bool {
+                match <Self as crate::ie::Codec<'a>>::decode_with::<M>(octets) {
                     Some(value) => {
                         list.push(value);
                         true
@@ -297,19 +310,19 @@ impl core::fmt::Display for IeFault {
 }
 
 /// The raw IE of `ie_type` and its content.
-pub(crate) fn raw(ie_type: u16, body: &[u8]) -> RawIe<'_> {
+pub(crate) fn raw<'i, 'o, M: MakeOctets<'i, 'o>>(ie_type: u16, body: &'i [u8]) -> RawIe<'o> {
     match (ie_type >= VENDOR, body) {
         (true, [high, low, rest @ ..]) => RawIe {
             ie_type,
             enterprise_id: Some(u16::from_be_bytes([*high, *low])),
             length: None,
-            octets: Octets::borrowed(rest),
+            octets: M::octets(rest),
         },
         _ => RawIe {
             ie_type,
             enterprise_id: None,
             length: None,
-            octets: Octets::borrowed(body),
+            octets: M::octets(body),
         },
     }
 }

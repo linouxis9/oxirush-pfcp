@@ -805,21 +805,23 @@ impl<'a> FqCsid<'a> {
 }
 
 impl<'a> Codec<'a> for FqCsid<'a> {
-    fn decode(octets: &'a [u8]) -> Option<Self> {
+    fn decode_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+        octets: &'i [u8],
+    ) -> Option<Self> {
         let (&first, rest) = octets.split_first()?;
         let node_id_type = first >> 4;
         let (address, mut rest) = rest.split_at_checked(Self::address_length(node_id_type)?)?;
         let mut csids = Vec::with_capacity(usize::from(first & 0x0f));
         for _ in 0..first & 0x0f {
-            csids.push(u16::read(&mut rest)?);
+            csids.push(u16::read_with::<M>(&mut rest)?);
         }
-        let node_type = Narrow::read(&mut rest);
+        let node_type = Narrow::read_with::<M>(&mut rest);
         Some(Self {
             node_id_type,
-            node_address: Octets::borrowed(address),
+            node_address: M::octets(address),
             csids,
             node_type,
-            extra: Octets::borrowed(rest),
+            extra: M::octets(rest),
         })
     }
     // A reserved Node-ID Type has a Node-Address of no length that the clause says: the
@@ -1073,14 +1075,14 @@ macro_rules! mac_addresses {
         }
 
         impl<'a> Codec<'a> for $ty {
-            fn decode(octets: &'a [u8]) -> Option<Self> {
+            fn decode_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(octets: &'i [u8]) -> Option<Self> {
                 let (&count, mut rest) = octets.split_first()?;
                 let mut mac_addresses = Vec::with_capacity(usize::from(count));
                 for _ in 0..count {
-                    mac_addresses.push(Mac::read(&mut rest)?);
+                    mac_addresses.push(Mac::read_with::<M>(&mut rest)?);
                 }
-                let c_tag = if rest.is_empty() { None } else { Some(Lv8::read(&mut rest)?.into_owned()) };
-                let s_tag = if rest.is_empty() { None } else { Some(Lv8::read(&mut rest)?.into_owned()) };
+                let c_tag = if rest.is_empty() { None } else { Some(Lv8::read_with::<oxirush_utils::fields::Copying>(&mut rest)?) };
+                let s_tag = if rest.is_empty() { None } else { Some(Lv8::read_with::<oxirush_utils::fields::Copying>(&mut rest)?) };
                 Some(Self { mac_addresses, c_tag, s_tag, extra: crate::fields::Extra::from(rest) })
             }
             fn encode(&self, out: &mut Vec<u8>) -> Result<(), Error> {

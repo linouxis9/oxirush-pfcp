@@ -385,7 +385,7 @@ impl Node {
         now: Duration,
         from: SocketAddr,
         octets: &[u8],
-        message: Message,
+        message: OwnedMessage,
     ) {
         let sequence = message.header.sequence;
         let request = self.take(sequence).expect("outstanding");
@@ -397,7 +397,7 @@ impl Node {
         if !request.heartbeat {
             self.events.push_back(Event::Response {
                 request: request.id,
-                message: message.into_owned(),
+                message,
             });
         }
     }

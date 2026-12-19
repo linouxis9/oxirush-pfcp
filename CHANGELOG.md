@@ -42,10 +42,14 @@ All notable changes to `oxirush-pfcp` are recorded here.
   grouped IE and value that holds octets, have a lifetime: `Message<'a>`.
   `into_owned()` gives the same value of `'static`, which each such type names by an
   alias, `OwnedMessage`, `OwnedCreatePdr`, `OwnedNodeId`: it is `Send + 'static`.
+  `Message::decode_owned()` decodes a message to keep in one pass, each octet value
+  copied as it is read, and a `Node` decodes so.
 - Breaking: `Octets` is the octets of oxirush-utils 0.6: borrowed, or owned, in place up
   to 22 octets as in 0.1. `Octets::from(&slice)` borrows the slice, where 0.1 copied it,
   and `Octets::copied` is gone.
 - Breaking: `Codec` has the lifetime of the octets that `decode` reads: `T: Codec<'a>`.
+  A value implements `decode_with<'i, M: MakeOctets<'i, 'a>>`, whose `M` borrows the
+  octets or copies them, and `decode` is its borrowing form.
 - Breaking: an `Event` of a `Node`, an `Incoming` of an `Endpoint` and the response that
   its `request()` gives hold an `OwnedMessage`, and `Message::from_tree()` gives one. A
   node's `request()`, `respond()`, `respond_as()` and `session_request()` take a message
@@ -59,9 +63,9 @@ All notable changes to `oxirush-pfcp` are recorded here.
   to 22 are held in place, as in 0.1.
 - The allocations of a Session Establishment Request with 16 PDRs (4 PDRs; the message of
   go-pfcp's tests), against 0.1: `decode` 13 (7; 38) in place of 70 (22; 60), with 45,200
-  octets in place of 62,894 for 16 PDRs; `decode` then `into_owned()` 23 (11; 52);
-  `clone()` of an owned message 22 (10; 42) in place of 70 (22; 60);
-  `Node::handle_datagram` of a UPF 31 (19) in place of 80 (32).
+  octets in place of 62,894 for 16 PDRs; `decode_owned` 22 (10; 42), and `decode` then
+  `into_owned()` 23 (11; 52); `clone()` of an owned message 22 (10; 42) in place of 70
+  (22; 60); `Node::handle_datagram` of a UPF 30 (18) in place of 80 (32).
 - `OwnedOctets`, the `Owned` forms of the octet kinds that the crate re-exports
   (`OwnedLv8`, `OwnedTextLv16` and the others), `List` and `IntoOwned` are re-exported
   from oxirush-utils, so a program that keeps parts of a message names them without it.
@@ -71,7 +75,7 @@ All notable changes to `oxirush-pfcp` are recorded here.
 
 | 0.1 | 0.2 |
 |-----|-----|
-| `let message = Message::decode(&octets)?;`, kept after `octets` | `Message::decode(&octets)?.into_owned()` |
+| `let message = Message::decode(&octets)?;`, kept after `octets` | `Message::decode_owned(&octets)?`, an `OwnedMessage` |
 | a field or a return of type `Message`, `CreatePdr` | `OwnedMessage`, `OwnedCreatePdr`, or `Message<'a>` of octets `&'a [u8]` |
 | `Octets::copied(slice)` | `Octets::from(slice)` to borrow, `Octets::from(slice.to_vec())` to own |
 | `fn f<T: Codec>(octets: &[u8])` | `fn f<'a, T: Codec<'a>>(octets: &'a [u8])` |

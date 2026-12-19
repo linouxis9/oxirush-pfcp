@@ -75,10 +75,10 @@ pub struct DomainNameAndProtocol<'a> {
 }
 
 impl<'a> Field<'a> for DomainNameAndProtocol<'a> {
-    fn read(octets: &mut &'a [u8]) -> Option<Self> {
+    fn read_with<'i, M: MakeOctets<'i, 'a>>(octets: &mut &'i [u8]) -> Option<Self> {
         Some(Self {
-            domain_name: TextLv16::read(octets)?,
-            domain_name_protocol: Lv16::read(octets)?,
+            domain_name: TextLv16::read_with::<M>(octets)?,
+            domain_name_protocol: Lv16::read_with::<M>(octets)?,
         })
     }
     fn write(&self, out: &mut Vec<u8>) {
@@ -172,7 +172,7 @@ impl<'a> Field<'a> for TypedAddress {
             width: 6,
         },
     ];
-    fn read(octets: &mut &'a [u8]) -> Option<Self> {
+    fn read_with<'i, M: MakeOctets<'i, 'a>>(octets: &mut &'i [u8]) -> Option<Self> {
         let (&first, rest) = octets.split_first()?;
         let (address, rest) = rest.split_at_checked(usize::from(first & 0x3f))?;
         *octets = rest;
@@ -327,10 +327,10 @@ pub struct SsmAddress {
 }
 
 impl<'a> Field<'a> for SsmAddress {
-    fn read(octets: &mut &'a [u8]) -> Option<Self> {
+    fn read_with<'i, M: MakeOctets<'i, 'a>>(octets: &mut &'i [u8]) -> Option<Self> {
         Some(Self {
-            distribution: TypedAddress::read(octets)?,
-            source: TypedAddress::read(octets)?,
+            distribution: TypedAddress::read_with::<M>(octets)?,
+            source: TypedAddress::read_with::<M>(octets)?,
         })
     }
     fn write(&self, out: &mut Vec<u8>) {

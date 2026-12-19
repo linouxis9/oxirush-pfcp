@@ -72,7 +72,7 @@ impl Node {
                     let Some(stranger) = self.screen(now, from, this, header, message_type) else {
                         continue;
                     };
-                    match Message::decode(this) {
+                    match Message::decode_owned(this) {
                         Ok(message) => match is_request(message_type) {
                             true => self.handle_request(now, from, this, message, stranger),
                             false => self.handle_response(now, from, this, message),
@@ -467,7 +467,7 @@ impl Node {
         now: Duration,
         from: SocketAddr,
         octets: &[u8],
-        message: Message,
+        message: OwnedMessage,
         stranger: bool,
     ) {
         let sequence = message.header.sequence;
@@ -531,7 +531,7 @@ impl Node {
         self.note_controls(now, from, octets, &message.body, received.seid);
         self.events.push_back(Event::Request {
             request: received,
-            message: message.into_owned(),
+            message,
         });
     }
 

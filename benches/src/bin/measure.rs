@@ -1,5 +1,5 @@
-//! `measure WORKLOAD MESSAGE ROUNDS`: a workload on a message (frame, decode, read, keep,
-//! clone, encode, check, with the feature `tree` to_tree and from_tree, and with the
+//! `measure WORKLOAD MESSAGE ROUNDS`: a workload on a message (frame, decode, read, owned,
+//! keep, clone, encode, check, with the feature `tree` to_tree and from_tree, and with the
 //! feature `node` node), ROUNDS times, and the time of a round, which is a note and no
 //! measurement; with the feature `heap`, the allocations of one round, by dhat.
 
@@ -23,6 +23,12 @@ fn run(workload: &str, octets: &[u8]) -> u64 {
             0
         }
         "read" => read(&Message::decode(black_box(octets)).unwrap()),
+        // A message decoded to keep, which borrows nothing
+        "owned" => {
+            let message = Message::decode_owned(black_box(octets)).unwrap();
+            black_box(&message);
+            0
+        }
         // A message that is kept after its octets: decoded, then made owned
         "keep" => {
             let message = Message::decode(black_box(octets)).unwrap().into_owned();

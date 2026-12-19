@@ -240,13 +240,15 @@ pub enum NodeId<'a> {
 }
 
 impl<'a> Codec<'a> for NodeId<'a> {
-    fn decode(octets: &'a [u8]) -> Option<Self> {
+    fn decode_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+        octets: &'i [u8],
+    ) -> Option<Self> {
         let (&first, rest) = octets.split_first()?;
         Some(match (first, rest.len()) {
             (0, 4) => Self::Ipv4(Ipv4Addr::from(<[u8; 4]>::try_from(rest).ok()?)),
             (1, 16) => Self::Ipv6(Ipv6Addr::from(<[u8; 16]>::try_from(rest).ok()?)),
-            (2, 1..) => Self::Fqdn(Octets::borrowed(rest)),
-            _ => Self::Other(first, Octets::borrowed(rest)),
+            (2, 1..) => Self::Fqdn(M::octets(rest)),
+            _ => Self::Other(first, M::octets(rest)),
         })
     }
     fn encode(&self, out: &mut Vec<u8>) -> Result<(), Error> {
@@ -555,8 +557,10 @@ impl<'a> NetworkInstance<'a> {
 }
 
 impl<'a> Codec<'a> for NetworkInstance<'a> {
-    fn decode(octets: &'a [u8]) -> Option<Self> {
-        Some(Self(Octets::borrowed(octets)))
+    fn decode_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
+        octets: &'i [u8],
+    ) -> Option<Self> {
+        Some(Self(M::octets(octets)))
     }
     fn encode(&self, out: &mut Vec<u8>) -> Result<(), Error> {
         out.extend_from_slice(&self.0);
@@ -889,8 +893,8 @@ macro_rules! pfcp_octets {
         }
 
         impl<'a> Codec<'a> for $ty<'a> {
-            fn decode(octets: &'a [u8]) -> Option<Self> {
-                Some(Self(Octets::borrowed(octets)))
+            fn decode_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(octets: &'i [u8]) -> Option<Self> {
+                Some(Self(M::octets(octets)))
             }
             fn encode(&self, out: &mut Vec<u8>) -> Result<(), Error> {
                 out.extend_from_slice(&self.0);

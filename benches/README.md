@@ -30,7 +30,8 @@ target/release/measure decode ser-16 1
 | `frame` | The IEs walked as slices (`framing`), without decoding |
 | `decode` | `Message::decode` |
 | `read` | `decode`, then each value that a program takes from the message read |
-| `keep` | `decode`, then `into_owned()`: a message kept after its octets |
+| `owned` | `Message::decode_owned`: a message decoded to keep, which borrows nothing |
+| `keep` | `decode`, then `into_owned()` |
 | `clone` | `clone()` of a decoded message made owned |
 | `node` | `Node::handle_datagram` of a UPF that takes the message as a request of a new sequence number, then its event, with the feature `node`: `ser-4` and `ser-16` |
 | `encode` | `Message::encode` of a decoded message |

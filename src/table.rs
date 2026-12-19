@@ -28,8 +28,8 @@ pub use oxirush_utils::tables::Repeat;
 #[cfg(test)]
 use oxirush_utils::tables::{Entry, each_entry};
 pub(crate) use oxirush_utils::tables::{
-    FieldValues, MAX_ROWS, decode_boxed, decode_scope, decode_scope_into, decode_scope_sized,
-    encode_scope, place, value_positions,
+    FieldValues, MAX_ROWS, decode_boxed, decode_scope, decode_scope_sized, encode_scope, place,
+    value_positions,
 };
 #[cfg(test)]
 use {crate::ie::Placed, oxirush_utils::tables::on_roles};
