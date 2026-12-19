@@ -70,14 +70,15 @@ All notable changes to `oxirush-pfcp` are recorded here.
   at a time, where 0.1 hashed one octet at a time. The hash still covers every octet but
   the FO flag, so a new request of the same sequence number and length is not taken for
   a retransmission.
-- Against 0.1, medians of ten rounds on one core (`benches/README.md`):
-  `Node::handle_datagram` of a UPF takes 16.1 µs for a request of 16 PDRs and 5.5 µs for
-  4, in place of 22.9 µs and 7.5 µs; `decode_owned` of 16 PDRs takes 13.3 µs, and 0.1's
-  `decode`, which also gave a message to keep, 16.2 µs. `decode` of a Heartbeat Request
-  is slower: 99 ns in place of 92 ns (ranges 98–104 ns and 90–94 ns); its `decode_owned`
-  takes 88 ns. An inference, not measured: a heartbeat holds no octets, so its borrowed
-  and its owned decode do the same work, and the gap between them and the 7 ns against
-  0.1 are likely the layout and inlining of the code, not work that the decode adds.
+- Against e4ddce2, the last commit before the borrowed decode, medians of ten rounds on
+  one core (`benches/README.md`): `Node::handle_datagram` of a UPF takes 16.1 µs for a
+  request of 16 PDRs and 5.5 µs for 4, in place of 22.9 µs and 7.5 µs; `decode_owned` of
+  16 PDRs takes 13.3 µs, and the `decode` of e4ddce2, which also gave a message to keep,
+  16.2 µs. `decode` of a Heartbeat Request is slower: 99 ns in place of 92 ns (ranges
+  98–104 ns and 90–94 ns); its `decode_owned` takes 88 ns. An inference, not measured: a
+  heartbeat holds no octets, so its borrowed and its owned decode do the same work, and
+  the gap between them and the 7 ns against e4ddce2 are likely the layout and inlining of
+  the code, not work that the decode adds.
 - `OwnedOctets`, the `Owned` forms of the octet kinds that the crate re-exports
   (`OwnedLv8`, `OwnedTextLv16` and the others), `List` and `IntoOwned` are re-exported
   from oxirush-utils, so a program that keeps parts of a message names them without it.

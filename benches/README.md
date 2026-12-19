@@ -50,29 +50,55 @@ cd compare/go-pfcp && go build -o go-pfcp . && cd ../..
 taskset -c 1 compare/go-pfcp/go-pfcp read 100000 HEX
 ```
 
-## At cdf4a13
+## At 4a06bbe
 
-The time of a round and the allocations of a round, taken on 2026-11-15 at cdf4a13
+The time of a round and the allocations of a round, taken on 2026-12-19 at 4a06bbe
 with Rust 1.100.0 and Go 1.27.4, on core 2 of an Intel Xeon E5-2680 v4 (Broadwell,
-2.4 GHz; a KVM guest bound to NUMA node 0; Linux 7.0): `measure` of the feature `tree`
-for the times, of `heap,tree` for the allocations, and go-pfcp of the same octets. Every
-cell ran once a round, for about half a second, in turns with the others, ten rounds:
-a time is the median of the ten. The ten runs of 33 of the 43 cells were within 15 % of
-each other, and those of the others within 49 % (`encode` of go-pfcp-ser); for every
-cell that go-pfcp has, its ten times and this crate's do not overlap. The allocations
-are exact. A cell is the time of a round, then its allocations.
+2.4 GHz; a KVM guest bound to NUMA node 0; Linux 7.0): `measure` of the features
+`tree,node` for the times, of `heap,tree` for the allocations, and go-pfcp of the same
+octets. Every cell ran once a round, for about half a second, in turns with the others,
+ten rounds: a time is the median of the ten. The ten runs of 47 of the 65 cells were
+within 15 % of each other, and those of the others within 44 % (`encode` of
+go-pfcp-ser); for every cell that go-pfcp has, its ten times and this crate's do not
+overlap. The allocations are exact. A cell is the time of a round, then its
+allocations.
 
-| Message | | `frame` | `decode` | `read` | `encode` | `check` | `to_tree` | `from_tree` |
-|---|---|---|---|---|---|---|---|---|
-| heartbeat | this crate | 0.07 µs, 0 | 0.09 µs, 1 | 0.09 µs, 1 | 0.08 µs, 1 | 0.17 µs, 0 | 0.59 µs, 7 | 1.0 µs, 15 |
-| | go-pfcp |  | 0.41 µs, 5 | 0.41 µs, 5 | 0.48 µs, 2 |  |  |  |
-| ser-4 | this crate | 2.1 µs, 0 | 4.4 µs, 22 | 4.5 µs, 22 | 2.4 µs, 1 | 11.1 µs, 12 | 13.1 µs, 113 | 63.5 µs, 307 |
-| | go-pfcp |  | 19.0 µs, 128 | 39.4 µs, 292 | 24.2 µs, 2 |  |  |  |
-| ser-16 | this crate | 7.5 µs, 0 | 15.7 µs, 70 | 16.7 µs, 70 | 7.4 µs, 1 | 32.2 µs, 12 | 51.9 µs, 364 | 198.2 µs, 1,057 |
-| | go-pfcp |  | 68.7 µs, 441 | 146.6 µs, 1,043 | 91.0 µs, 2 |  |  |  |
-| go-pfcp-ser | this crate | 4.5 µs, 0 | 10.5 µs, 60 | 10.7 µs, 60 | 7.4 µs, 1 | 117.2 µs, 358 | 51.6 µs, 352 | 181.7 µs, 699 |
-| | go-pfcp |  | 44.0 µs, 261 | 78.6 µs, 526 | 59.4 µs, 2 |  |  |  |
-| the 213 captures | this crate | 47.2 µs, 0 | 129.4 µs, 519 | 137.1 µs, 519 |  |  |  |  |
+| Message | | `frame` | `decode` | `read` | `owned` | `keep` | `encode` | `check` | `to_tree` | `from_tree` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| heartbeat | this crate | 0.07 µs, 0 | 0.10 µs, 1 | 0.10 µs, 1 | 0.09 µs, 1 | 0.12 µs, 2 | 0.07 µs, 1 | 0.16 µs, 0 | 0.60 µs, 7 | 1.1 µs, 15 |
+| | go-pfcp |  | 0.40 µs, 5 | 0.40 µs, 5 |  |  | 0.47 µs, 2 |  |  |  |
+| ser-4 | this crate | 2.1 µs, 0 | 4.1 µs, 7 | 4.2 µs, 7 | 4.2 µs, 10 | 6.9 µs, 11 | 2.2 µs, 1 | 9.8 µs, 12 | 14.1 µs, 113 | 62.4 µs, 292 |
+| | go-pfcp |  | 18.2 µs, 128 | 41.7 µs, 292 |  |  | 25.1 µs, 2 |  |  |  |
+| ser-16 | this crate | 7.5 µs, 0 | 13.5 µs, 13 | 14.1 µs, 13 | 13.3 µs, 22 | 23.5 µs, 23 | 6.9 µs, 1 | 30.3 µs, 12 | 49.4 µs, 364 | 191 µs, 1,005 |
+| | go-pfcp |  | 68.1 µs, 441 | 152 µs, 1,043 |  |  | 91.0 µs, 2 |  |  |  |
+| go-pfcp-ser | this crate | 4.5 µs, 0 | 8.0 µs, 38 | 7.8 µs, 38 | 8.0 µs, 42 | 12.8 µs, 52 | 5.4 µs, 1 | 110 µs, 339 | 52.3 µs, 352 | 177 µs, 681 |
+| | go-pfcp |  | 44.1 µs, 261 | 79.5 µs, 526 |  |  | 58.8 µs, 2 |  |  |  |
+| captures | this crate | 47.9 µs, 0 | 117 µs, 405 | 119 µs, 405 | 122 µs, 415 | 216 µs, 648 |  |  |  |  |
+
+`clone()` of an owned message takes 0.06 µs for the heartbeat, 3.4 µs for ser-4,
+12.0 µs for ser-16 and 3.8 µs for go-pfcp-ser, with the allocations of `owned`.
+`encode_into` takes 0.05 µs, 2.1 µs, 6.8 µs and 4.9 µs, and allocates nothing.
+
+`Node::handle_datagram` of a UPF that takes the message as a request of a new sequence
+number, then its event:
+
+| Message | e4ddce2 | d88d8ce | 4a06bbe |
+|---|---|---|---|
+| ser-4 | 7.49 µs, 32 | 6.56 µs, 18 | 5.46 µs, 18 |
+| ser-16 | 22.9 µs, 80 | 19.4 µs, 30 | 16.1 µs, 30 |
+
+e4ddce2 is the last commit before the borrowed decode. d88d8ce and 4a06bbe ran in the
+same rounds, e4ddce2 in other rounds on the same core. At d88d8ce the node hashed a kept
+request one octet at a time, as e4ddce2 did. For ser-4 the ten times of d88d8ce and of 4a06bbe do not overlap; for ser-16
+the times of 4a06bbe ranged from 15.3 µs to 21.6 µs and those of d88d8ce from 18.4 µs to
+20.6 µs, and in nine of the ten rounds 4a06bbe was the faster.
+
+Against e4ddce2, in other rounds on the same core: `decode` of the heartbeat takes
+99 ns (98–104 ns) in place of 92 ns (90–94 ns), and `decode_owned` 88 ns. An inference,
+not measured: a heartbeat holds no octets, so its borrowed and its owned decode do the
+same work, and the gap between them and the 7 ns against e4ddce2 are likely the layout
+and inlining of the code, not work that the decode adds. Every other `decode` is as fast
+as at e4ddce2 or faster: 13.5 µs in place of 16.2 µs for ser-16.
 
 Decoding allocates the box of the message, each row that is a list of grouped IEs or of
 values that borrow octets, a list of other values from its second value, and each
