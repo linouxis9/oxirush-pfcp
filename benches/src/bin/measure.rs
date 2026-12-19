@@ -1,7 +1,8 @@
 //! `measure WORKLOAD MESSAGE ROUNDS`: a workload on a message (frame, decode, read, owned,
 //! keep, clone, encode, check, with the feature `tree` to_tree and from_tree, and with the
 //! feature `node` node), ROUNDS times, and the time of a round, which is a note and no
-//! measurement; with the feature `heap`, the allocations of one round, by dhat.
+//! measurement; with the feature `heap`, the allocations of one round, by dhat: for
+//! `node`, of the second round, the UPF having taken one request before it.
 
 use std::hint::black_box;
 #[cfg(not(feature = "heap"))]
@@ -68,7 +69,11 @@ fn main() {
     let messages = messages();
     // `captures`: each message of PFCP_CAPTURES in a round.
     if name == "captures" {
-        let captures: Vec<&Vec<u8>> = messages.iter().filter(|(known, _)| known.starts_with("capture:")).map(|(_, octets)| octets).collect();
+        let captures: Vec<&Vec<u8>> = messages
+            .iter()
+            .filter(|(known, _)| known.starts_with("capture:"))
+            .map(|(_, octets)| octets)
+            .collect();
         assert!(!captures.is_empty(), "PFCP_CAPTURES names no capture");
         #[cfg(feature = "heap")]
         {
@@ -96,11 +101,18 @@ fn main() {
                 }
             }
             black_box(sum);
-            eprintln!("{workload} {} captures: {:.0} ns a round (a note)", captures.len(), start.elapsed().as_nanos() as f64 / rounds.max(1) as f64);
+            eprintln!(
+                "{workload} {} captures: {:.0} ns a round (a note)",
+                captures.len(),
+                start.elapsed().as_nanos() as f64 / rounds.max(1) as f64
+            );
             return;
         }
     }
-    let (_, octets) = messages.iter().find(|(known, _)| known == name).expect("no such message");
+    let (_, octets) = messages
+        .iter()
+        .find(|(known, _)| known == name)
+        .expect("no such message");
     #[cfg(feature = "heap")]
     let _profiler = dhat::Profiler::builder().testing().build();
     #[cfg(feature = "heap")]
@@ -117,6 +129,27 @@ fn main() {
         );
         return;
     }
+    // The allocations of one round of a UPF that took one request before it
+    #[cfg(feature = "heap")]
+    if workload == "node" {
+        #[cfg(not(feature = "node"))]
+        panic!("the workload node needs the feature node");
+        #[cfg(feature = "node")]
+        {
+            let mut upf = Upf::new(octets);
+            upf.round(0);
+            let before = dhat::HeapStats::get();
+            black_box(upf.round(1));
+            let after = dhat::HeapStats::get();
+            println!(
+                "node {name} {} octets: {} allocations, {} octets allocated",
+                octets.len(),
+                after.total_blocks - before.total_blocks,
+                after.total_bytes - before.total_bytes
+            );
+            return;
+        }
+    }
     #[cfg(feature = "heap")]
     {
         let message = Message::decode(octets).unwrap();
@@ -132,7 +165,10 @@ fn main() {
                 let before = dhat::HeapStats::get();
                 drop(black_box(Message::from_tree(&tree).unwrap()));
                 let after = dhat::HeapStats::get();
-                println!("from_tree {name}: {} allocations", after.total_blocks - before.total_blocks);
+                println!(
+                    "from_tree {name}: {} allocations",
+                    after.total_blocks - before.total_blocks
+                );
                 return;
             }
             _ => drop(black_box(run(workload, octets))),
@@ -144,7 +180,6 @@ fn main() {
             after.total_blocks - before.total_blocks,
             after.total_bytes - before.total_bytes
         );
-        return;
     }
     #[cfg(not(feature = "heap"))]
     {
@@ -169,14 +204,20 @@ fn main() {
                 sum += u64::from(black_box(black_box(&owned).clone()).header.sequence);
             }
         } else if workload == "node" {
+            #[cfg(not(feature = "node"))]
+            panic!("the workload node needs the feature node");
             #[cfg(feature = "node")]
             {
-                sum += node(octets, rounds);
+                let mut upf = Upf::new(octets);
+                for round in 0..rounds {
+                    sum += upf.round(round);
+                }
             }
         } else if workload == "check" {
             let message = Message::decode(octets).unwrap();
             for _ in 0..rounds {
-                sum += black_box(black_box(&message).check(oxirush_pfcp::Interfaces::N4)).len() as u64;
+                sum +=
+                    black_box(black_box(&message).check(oxirush_pfcp::Interfaces::N4)).len() as u64;
             }
         } else if workload == "to_tree" || workload == "from_tree" {
             #[cfg(feature = "tree")]
@@ -186,7 +227,11 @@ fn main() {
                 for _ in 0..rounds {
                     sum += match workload.as_str() {
                         "to_tree" => black_box(black_box(&message).to_tree()).is_object() as u64,
-                        _ => black_box(Message::from_tree(black_box(&tree)).unwrap()).header.sequence as u64,
+                        _ => {
+                            black_box(Message::from_tree(black_box(&tree)).unwrap())
+                                .header
+                                .sequence as u64
+                        }
                     };
                 }
             }
@@ -197,47 +242,84 @@ fn main() {
         }
         let elapsed = start.elapsed();
         black_box(sum);
-        eprintln!("{workload} {name}: {:.0} ns a round (a note)", elapsed.as_nanos() as f64 / rounds.max(1) as f64);
+        eprintln!(
+            "{workload} {name}: {:.0} ns a round (a note)",
+            elapsed.as_nanos() as f64 / rounds.max(1) as f64
+        );
     }
 }
 
 /// `node`: a UPF whose association with the SMF is set up takes the message, a Session
 /// Establishment Request of `establishment` (`ser-4`, `ser-16`), as a request of a new
 /// sequence number each round, gives it as its event, and forgets it.
-#[cfg(all(feature = "node", not(feature = "heap")))]
-fn node(octets: &[u8], rounds: u64) -> u64 {
-    use oxirush_pfcp::node::{Event, Function, Node, NodeConfig};
-    use oxirush_pfcp::*;
-    use std::net::{Ipv4Addr, SocketAddr};
-    use std::time::Duration;
+#[cfg(feature = "node")]
+struct Upf {
+    node: oxirush_pfcp::node::Node,
+    smf: std::net::SocketAddr,
+    octets: Vec<u8>,
+    /// Where the sequence number is in `octets`
+    at: usize,
+}
 
-    let smf: SocketAddr = "10.0.0.1:8805".parse().unwrap();
-    let upf_id = NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 2));
-    let mut upf = Node::new(NodeConfig::new(upf_id.clone(), Function::Up, 1));
-    let now = Duration::ZERO;
-    // The SMF's Node ID, which the Session Establishment Requests of `establishment` carry
-    let mut labels = Vec::new();
-    for label in "smf.5gc.mnc093.mcc208.3gppnetwork.org".split('.') {
-        labels.push(label.len() as u8);
-        labels.extend_from_slice(label.as_bytes());
+#[cfg(feature = "node")]
+impl Upf {
+    /// A UPF associated with the SMF, which will take `octets`.
+    fn new(octets: &[u8]) -> Self {
+        use oxirush_pfcp::node::{Event, Function, Node, NodeConfig};
+        use oxirush_pfcp::*;
+        use std::net::Ipv4Addr;
+        use std::time::Duration;
+
+        let smf = "10.0.0.1:8805".parse().unwrap();
+        let upf_id = NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 2));
+        let mut node = Node::new(NodeConfig::new(upf_id.clone(), Function::Up, 1));
+        // The SMF's Node ID, which the Session Establishment Requests of `establishment` carry
+        let mut labels = Vec::new();
+        for label in "smf.5gc.mnc093.mcc208.3gppnetwork.org".split('.') {
+            labels.push(label.len() as u8);
+            labels.extend_from_slice(label.as_bytes());
+        }
+        let setup =
+            AssociationSetupRequest::new(NodeId::Fqdn(labels.into()), RecoveryTimeStamp::new(7));
+        node.handle_datagram(
+            Duration::ZERO,
+            smf,
+            &Message::node(1, setup).encode().unwrap(),
+        );
+        let Some(Event::Request { request, .. }) = node.poll_event() else {
+            panic!("no setup")
+        };
+        let accepted = AssociationSetupResponse::new(
+            upf_id,
+            Cause::new(CauseValue::RequestAccepted),
+            RecoveryTimeStamp::new(1),
+        );
+        node.respond(Duration::ZERO, &request, accepted).unwrap();
+        while node.poll_transmit().is_some() {}
+        while node.poll_event().is_some() {}
+        let at = if octets[0] & 0x01 != 0 { 12 } else { 4 };
+        Upf {
+            node,
+            smf,
+            octets: octets.to_vec(),
+            at,
+        }
     }
-    let setup = AssociationSetupRequest::new(NodeId::Fqdn(labels.into()), RecoveryTimeStamp::new(7));
-    upf.handle_datagram(now, smf, &Message::node(1, setup).encode().unwrap());
-    let Some(Event::Request { request, .. }) = upf.poll_event() else { panic!("no setup") };
-    let accepted = AssociationSetupResponse::new(upf_id, Cause::new(CauseValue::RequestAccepted), RecoveryTimeStamp::new(1));
-    upf.respond(now, &request, accepted).unwrap();
-    while upf.poll_transmit().is_some() {}
-    while upf.poll_event().is_some() {}
-    let mut octets = octets.to_vec();
-    let at = if octets[0] & 0x01 != 0 { 12 } else { 4 };
-    let mut sum = 0;
-    for round in 0..rounds {
+
+    /// Round `round`: the message as a request of a new sequence number, its event, and
+    /// the request forgotten.
+    fn round(&mut self, round: u64) -> u64 {
+        use oxirush_pfcp::node::Event;
         let sequence = (round % 0xff_ffff + 2) as u32;
-        octets[at..at + 3].copy_from_slice(&sequence.to_be_bytes()[1..]);
-        upf.handle_datagram(now, smf, black_box(&octets));
-        let Some(Event::Request { request, message }) = upf.poll_event() else { panic!("no request") };
-        sum += u64::from(black_box(&message).header.sequence);
-        upf.forget(&request);
+        self.octets[self.at..self.at + 3].copy_from_slice(&sequence.to_be_bytes()[1..]);
+        self.node
+            .handle_datagram(std::time::Duration::ZERO, self.smf, black_box(&self.octets));
+        let Some(Event::Request { request, message }) = self.node.poll_event() else {
+            panic!("no request")
+        };
+        let sum = u64::from(black_box(&message).header.sequence);
+        drop(message);
+        self.node.forget(&request);
+        sum
     }
-    sum
 }

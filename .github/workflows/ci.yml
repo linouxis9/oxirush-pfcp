@@ -69,6 +69,7 @@ jobs:
         with:
           components: rustfmt
       - run: cargo fmt --check
+      - run: cargo fmt --check --manifest-path benches/Cargo.toml
 
   lint:
     name: Clippy and documentation
@@ -94,11 +95,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: benches
       - run: cargo build --release --manifest-path benches/Cargo.toml --features tree
       - run: cargo build --release --manifest-path benches/Cargo.toml --all-features
+      - run: cargo clippy --manifest-path benches/Cargo.toml --all-targets --features tree,node -- -D warnings
+      - run: cargo clippy --manifest-path benches/Cargo.toml --all-targets --all-features -- -D warnings
 
   # The fixtures of the test `spec`, as tests/spec/extract.py writes them from the
   # document in the 3GPP archive, whose SHA-256 it checks.
