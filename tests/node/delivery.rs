@@ -1801,3 +1801,48 @@ fn a_request_that_differs_in_two_high_bits_is_no_retransmission() {
     assert_ne!(message, original);
     assert!(sent(&mut upf).is_empty());
 }
+
+/// Two requests of one sequence number, length and Node ID that differ in the high bit
+/// of three octets at offsets 7, 11 and 15 mod 8, here the SEID and the address of the CP
+/// F-SEID, are two requests: the node gives the second to its caller, and does not answer
+/// it with the response to the first.
+#[test]
+fn a_request_that_differs_in_three_high_bits_is_no_retransmission() {
+    let (_, mut upf) = associated(at(0));
+    let mut message = establishment(0x8080_8080_8080_8080);
+    message.header.sequence = 77;
+    let octets = message.encode().unwrap();
+    let original = Message::decode(&octets).unwrap().into_owned();
+    let changed = (16..octets.len().saturating_sub(8))
+        .filter(|p| p % 8 == 7)
+        .map(|p| {
+            let mut changed = octets.clone();
+            for at in [p, p + 4, p + 8] {
+                changed[at] ^= 0x80;
+            }
+            changed
+        })
+        .find(|changed| {
+            Message::decode(changed).is_ok_and(|decoded| {
+                decoded != original
+                    && decoded.header.sequence == 77
+                    && decoded.node_id() == original.node_id()
+            })
+        })
+        .expect("three octets");
+    upf.handle_datagram(at(1), SMF, &octets);
+    let (received, _) = request(&mut upf);
+    upf.respond(
+        at(1),
+        &received,
+        SessionEstablishmentResponse::new(node_id(UPF), accepted()),
+    )
+    .unwrap();
+    let _ = sent(&mut upf);
+    let _ = events(&mut upf);
+    // A restarted SMF sends another request of the same sequence number and length
+    upf.handle_datagram(at(2), SMF, &changed);
+    let (_, message) = request(&mut upf);
+    assert_ne!(message, original);
+    assert!(sent(&mut upf).is_empty());
+}
