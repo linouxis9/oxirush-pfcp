@@ -16,8 +16,9 @@
 */
 
 //! A message decoded to keep (`decode_owned`) is the message decoded (`decode`) then made
-//! owned (`into_owned`): on each message of the captures and on each truncation of three
-//! messages of each type, which the two decoders refuse with one error.
+//! owned (`into_owned`): on each message of the captures, and on each truncation of three
+//! messages of each type, as cut and with the Length of the cut, on which the two
+//! decoders give one message or one error.
 
 use super::*;
 
@@ -59,7 +60,7 @@ fn a_message_decoded_to_keep_is_the_message_decoded_then_made_owned() {
 }
 
 #[test]
-fn the_two_decoders_refuse_a_truncated_message_alike() {
+fn the_two_decoders_agree_on_a_truncated_message() {
     let mut seen: Vec<(u8, usize)> = Vec::new();
     for octets in captured() {
         // Three messages of each message type, of three lengths
@@ -71,6 +72,12 @@ fn the_two_decoders_refuse_a_truncated_message_alike() {
         seen.push((octets[1], octets.len()));
         for end in 0..octets.len() {
             agree(&octets[..end]);
+            // The cut with its Length, which reaches the decoders of the IEs
+            if end >= 4 {
+                let mut cut = octets[..end].to_vec();
+                cut[2..4].copy_from_slice(&((end - 4) as u16).to_be_bytes());
+                agree(&cut);
+            }
         }
     }
 }
