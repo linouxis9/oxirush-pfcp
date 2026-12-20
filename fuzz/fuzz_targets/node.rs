@@ -37,7 +37,7 @@ use std::time::Duration;
 
 use libfuzzer_sys::fuzz_target;
 use oxirush_pfcp::node::{
-    ControlScope, Delivery, Event, Function, Received, Node, NodeConfig, RequestId,
+    ControlScope, Delivery, Event, Function, Node, NodeConfig, Received, RequestId,
 };
 use oxirush_pfcp::*;
 
@@ -111,7 +111,11 @@ fn establishment(from: SocketAddr, cp_seid: u64) -> Message<'static> {
             ..Default::default()
         },
     );
-    Message::session(0, 0, SessionEstablishmentRequest::new_n4(node_id(from), f_seid, [pdr], [far]))
+    Message::session(
+        0,
+        0,
+        SessionEstablishmentRequest::new_n4(node_id(from), f_seid, [pdr], [far]),
+    )
 }
 
 /// What a node keeps of the load and overload of its peers, checked: each is of a session
@@ -363,7 +367,8 @@ fuzz_target!(|octets: &[u8]| {
                         request = request.with_node_id(node_id(from));
                     }
                     if extra & 2 != 0 {
-                        request = request.with_cp_f_seid(FSeid::ipv4(u64::from(extra >> 2), ipv4(from)));
+                        request =
+                            request.with_cp_f_seid(FSeid::ipv4(u64::from(extra >> 2), ipv4(from)));
                     }
                     let octets = encode(Header::session(session, u32::from(extra) + 1), request);
                     upf.handle_datagram(now, from, &octets);
@@ -457,7 +462,10 @@ fuzz_target!(|octets: &[u8]| {
                                 );
                             }
                             _ => {
-                                let late = Message::node(old.sequence, HeartbeatResponse::new(RecoveryTimeStamp::new(1)));
+                                let late = Message::node(
+                                    old.sequence,
+                                    HeartbeatResponse::new(RecoveryTimeStamp::new(1)),
+                                );
                                 let _ = node.respond_message(now, &old, late, Delivery::Send);
                             }
                         }

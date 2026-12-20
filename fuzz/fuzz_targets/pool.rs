@@ -85,7 +85,11 @@ impl Pool {
 #[derive(Arbitrary, Debug)]
 pub enum Base {
     Captured(u16),
-    Made { message: u8, rows: Vec<u16>, octets: Vec<u8> },
+    Made {
+        message: u8,
+        rows: Vec<u16>,
+        octets: Vec<u8>,
+    },
 }
 
 impl Base {
@@ -93,7 +97,11 @@ impl Base {
     pub fn message(&self) -> Option<Message<'_>> {
         let (message, rows, octets) = match self {
             Base::Captured(number) => return Some(POOL.message(*number).clone()),
-            Base::Made { message, rows, octets } => (message, rows, octets),
+            Base::Made {
+                message,
+                rows,
+                octets,
+            } => (message, rows, octets),
         };
         let info = &MESSAGE_TYPES[usize::from(*message) % MESSAGE_TYPES.len()];
         let (mut table, mut types) = (info.table, Vec::new());
@@ -113,10 +121,20 @@ impl Base {
             content = [&ie_type.to_be_bytes()[..], &length.to_be_bytes(), &content].concat();
         }
         let session = !is_node_related(info.message_type);
-        let header: &[u8] = if session { &[0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 7, 0] } else { &[0, 0, 7, 0] };
+        let header: &[u8] = if session {
+            &[0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 7, 0]
+        } else {
+            &[0, 0, 7, 0]
+        };
         let length = u16::try_from(header.len() + content.len()).ok()?;
         let first = if session { 0x21 } else { 0x20 };
-        let octets = [&[first, info.message_type][..], &length.to_be_bytes(), header, &content].concat();
+        let octets = [
+            &[first, info.message_type][..],
+            &length.to_be_bytes(),
+            header,
+            &content,
+        ]
+        .concat();
         Message::decode(&octets).ok().map(Message::into_owned)
     }
 }
@@ -263,7 +281,10 @@ pub fn written(message: &Message) {
     };
     let tree = message.to_tree();
     match Message::from_tree(&tree) {
-        Ok(again) => assert_eq!(&again, message, "the tree of a message loads to another: {tree}"),
+        Ok(again) => assert_eq!(
+            &again, message,
+            "the tree of a message loads to another: {tree}"
+        ),
         Err(error) => panic!("the tree of a message is refused: {error}: {tree}"),
     }
     let read = match Message::decode(&octets) {
@@ -273,12 +294,20 @@ pub fn written(message: &Message) {
                 matches!(deviation.kind, DeviationKind::InvalidLength { .. })
                     || deviation.path == "/header/Message Length"
             });
-            assert!(told, "check() does not tell why the octets do not decode: {error}: {}", hex(&octets));
+            assert!(
+                told,
+                "check() does not tell why the octets do not decode: {error}: {}",
+                hex(&octets)
+            );
             let mut tree = tree;
             cleared(&mut tree);
             let cleared = Message::from_tree(&tree).and_then(|message| Ok(message.encode()));
-            let decodes = cleared.is_ok_and(|octets| octets.is_ok_and(|octets| Message::decode(&octets).is_ok()));
-            assert!(decodes, "a message of no false Length does not decode: {error}: {tree}");
+            let decodes = cleared
+                .is_ok_and(|octets| octets.is_ok_and(|octets| Message::decode(&octets).is_ok()));
+            assert!(
+                decodes,
+                "a message of no false Length does not decode: {error}: {tree}"
+            );
             return;
         }
     };
@@ -290,16 +319,28 @@ pub fn written(message: &Message) {
     cleared(&mut values);
     let undecoded = undecoded(message, &read);
     for path in &undecoded {
-        let kept = paths::select(&read_tree, path).ok().and_then(|found| found.first().copied().cloned());
+        let kept = paths::select(&read_tree, path)
+            .ok()
+            .and_then(|found| found.first().copied().cloned());
         let kept = kept.filter(|kept| kept.get("octets").is_some());
-        let kept = kept.unwrap_or_else(|| panic!("an IE that check() tells incorrect is not kept as octets at {path}: {read_tree}"));
+        let kept = kept.unwrap_or_else(|| {
+            panic!(
+                "an IE that check() tells incorrect is not kept as octets at {path}: {read_tree}"
+            )
+        });
         paths::set(&mut values, path, kept).unwrap();
     }
     let elsewhere = |found: Vec<Deviation>| -> Vec<Deviation> {
         let within = |deviation: &Deviation, path: &String| {
-            deviation.path.strip_prefix(path.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            deviation
+                .path
+                .strip_prefix(path.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
         };
-        found.into_iter().filter(|deviation| !undecoded.iter().any(|path| within(deviation, path))).collect()
+        found
+            .into_iter()
+            .filter(|deviation| !undecoded.iter().any(|path| within(deviation, path)))
+            .collect()
     };
     assert!(
         false_length(&tree) || held(&values, &read_tree, table),
@@ -310,7 +351,8 @@ pub fn written(message: &Message) {
     // each type together, whose tree it is, of as many octets.
     let loaded = Message::from_tree(&read_tree);
     let regrouped = loaded.as_ref().is_ok_and(|loaded| {
-        loaded.to_tree() == read_tree && loaded.encode().map(|again| again.len()) == Ok(octets.len())
+        loaded.to_tree() == read_tree
+            && loaded.encode().map(|again| again.len()) == Ok(octets.len())
     });
     assert!(
         loaded.as_ref() == Ok(&read) || regrouped,
@@ -335,12 +377,16 @@ pub fn written(message: &Message) {
 fn undecoded(message: &Message, read: &Message) -> Vec<String> {
     let found = message.check(Interfaces::ALL);
     let reserved = |path: &str| {
-        found.iter().any(|deviation| deviation.path == path && matches!(deviation.kind, DeviationKind::ReservedValue { .. }))
+        found.iter().any(|deviation| {
+            deviation.path == path && matches!(deviation.kind, DeviationKind::ReservedValue { .. })
+        })
     };
     let incorrect = |kind: &DeviationKind| {
         matches!(
             kind,
-            DeviationKind::Incorrect { .. } | DeviationKind::MandatoryIncorrect { .. } | DeviationKind::ConditionalIncorrect { .. }
+            DeviationKind::Incorrect { .. }
+                | DeviationKind::MandatoryIncorrect { .. }
+                | DeviationKind::ConditionalIncorrect { .. }
         )
     };
     let read = read.check(Interfaces::ALL).into_iter();
@@ -364,7 +410,9 @@ fn held(written: &Value, read: &Value, table: Option<&'static Table>) -> bool {
     };
     written.len() == read.len()
         && written.iter().all(|(name, value)| {
-            let Some(other) = read.get(name) else { return false };
+            let Some(other) = read.get(name) else {
+                return false;
+            };
             let row = table.and_then(|table| table.rows.iter().find(|row| row.name == name));
             match (name, row) {
                 ("ies", _) => held(value, other, table),
@@ -372,22 +420,29 @@ fn held(written: &Value, read: &Value, table: Option<&'static Table>) -> bool {
                 (_, None) => {
                     let (written, read) = (entries(value), entries(other));
                     written.len() == read.len()
-                        && written.iter().zip(&read).all(|(value, other)| value == other || kept(value))
+                        && written
+                            .iter()
+                            .zip(&read)
+                            .all(|(value, other)| value == other || kept(value))
                 }
                 (_, Some(row)) => {
                     let (written, read) = (entries(value), entries(other));
                     written.len() == read.len()
-                        && written.iter().zip(&read).enumerate().all(|(at, (value, other))| {
-                            // The receiver handles the first IEs of the row, whether they
-                            // decode or not, and keeps the others as octets (§7.6.10).
-                            kept(value)
-                                || other.get("octets").and_then(Value::as_str) == Some("")
-                                || kept(other) && at >= capacity(row)
-                                || match row.content {
-                                    Some(content) => held(value, other, Some(content)),
-                                    None => value == other,
-                                }
-                        })
+                        && written
+                            .iter()
+                            .zip(&read)
+                            .enumerate()
+                            .all(|(at, (value, other))| {
+                                // The receiver handles the first IEs of the row, whether they
+                                // decode or not, and keeps the others as octets (§7.6.10).
+                                kept(value)
+                                    || other.get("octets").and_then(Value::as_str) == Some("")
+                                    || kept(other) && at >= capacity(row)
+                                    || match row.content {
+                                        Some(content) => held(value, other, Some(content)),
+                                        None => value == other,
+                                    }
+                            })
                 }
             }
         })
@@ -400,5 +455,8 @@ fn capacity(row: &Row) -> usize {
         Repeat::AtMost(most) => usize::from(most),
         Repeat::Any => usize::MAX,
     };
-    row.roles.iter().map(|role| each(role.repeat)).fold(0, usize::saturating_add)
+    row.roles
+        .iter()
+        .map(|role| each(role.repeat))
+        .fold(0, usize::saturating_add)
 }
