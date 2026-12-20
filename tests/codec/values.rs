@@ -1162,3 +1162,22 @@ fn a_kept_part_is_named_by_the_crate() {
     assert_eq!(kept.flow.0, b"permit out ip from any to assigned"[..]);
     assert_eq!((kept.octets.len(), kept.instance.0.len()), (9, 9));
 }
+
+/// A list of values that borrow nothing holds its first value in place, so it is as large
+/// as its value and a tag, where a `Vec` takes 24 octets. The largest are the MAC
+/// addresses of Ethernet Context Information and Ethernet Traffic Information, whose
+/// parents box them: a message without them holds one pointer. The UE IP address of a
+/// PDI, of one entry almost always, takes 24 octets more than a `Vec` and no allocation.
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn a_list_in_place_is_at_most_80_octets_and_the_largest_are_boxed() {
+    use core::mem::{size_of, size_of_val};
+    assert_eq!(size_of::<List<MacAddressesDetected>>(), 80);
+    assert_eq!(size_of::<List<MacAddressesRemoved>>(), 80);
+    assert_eq!(size_of::<List<UeIpAddress>>(), 48);
+    assert_eq!(size_of::<List<FTeid>>(), 48);
+    let request = SessionModificationRequest::default();
+    assert_eq!(size_of_val(&request.ethernet_context_information), 8);
+    let report = UsageReport::default();
+    assert_eq!(size_of_val(&report.ethernet_traffic_information), 8);
+}
