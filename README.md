@@ -402,7 +402,7 @@ has an example.
 | `decode` | 13.5 µs | 5.0× slower |
 | `decode`, then read each value | 14.1 µs | 10.8× slower |
 | `decode_owned`, a message to keep | 13.3 µs | |
-| `Node::handle_datagram` of a UPF | 16.1 µs | |
+| `Node::handle_datagram` of a UPF | 15.8 µs | |
 | `encode` | 6.9 µs | 13× slower |
 | `check` | 30.3 µs | |
 | `to_tree` | 49.4 µs | |
@@ -410,12 +410,12 @@ has an example.
 
 Medians of ten rounds, the two in turns, on one core of an Intel Xeon
 E5-2680 v4 (a KVM guest, Linux 7.0, Rust 1.100.0, Go 1.27.4), at 4a06bbe on
-2026-12-19. The go-pfcp cell says how much slower go-pfcp is than this
+2026-12-19, and `Node::handle_datagram` at 638da90 on 2026-12-20. The go-pfcp cell says how much slower go-pfcp is than this
 crate: the medians differ by more than 10 % and the ten times of the two do
-not overlap. `decode` of a Heartbeat Request is the one workload that is
-slower than before the borrowed decode: 99 ns in place of 92 ns.
-[`benches/README.md`](benches/README.md) has the other messages, the
-allocations, and the commands that reproduce each figure.
+not overlap. A Heartbeat Request is slower than before the borrowed decode:
+`decode` takes 99 ns and `decode` then read 102 ns, in place of 92 ns for
+each. [`benches/README.md`](benches/README.md) has their ranges, the other
+messages, the allocations, and the commands that reproduce each figure.
 
 ## Tests and fuzzing
 

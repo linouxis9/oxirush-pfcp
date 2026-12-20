@@ -7,7 +7,7 @@ workload on one message, ROUNDS times, and prints the time of a round; with the 
 ```sh
 cargo build --release --features tree,node   # measure, with the workloads of the trees and of a node
 taskset -c 1 target/release/measure decode ser-16 100000
-cargo build --release --features heap,tree   # measure, counting the allocations of a round
+cargo build --release --features heap,tree,node   # measure, counting the allocations of a round
 target/release/measure decode ser-16 1
 ```
 
@@ -33,7 +33,7 @@ target/release/measure decode ser-16 1
 | `owned` | `Message::decode_owned`: a message decoded to keep, which borrows nothing |
 | `keep` | `decode`, then `into_owned()` |
 | `clone` | `clone()` of a decoded message made owned |
-| `node` | `Node::handle_datagram` of a UPF that takes the message as a request of a new sequence number, then its event, with the feature `node`: `ser-4` and `ser-16` |
+| `node` | `Node::handle_datagram` of a UPF that takes the message as a request of a new sequence number, then its event, with the feature `node`: `ser-4` and `ser-16`; with `heap`, the allocations of the second request that the UPF takes |
 | `encode` | `Message::encode` of a decoded message |
 | `encode_into` | `Message::encode_into` of a decoded message, into a buffer that is cleared and used again |
 | `check` | `Message::check` of a decoded message |
@@ -82,23 +82,38 @@ allocations.
 `Node::handle_datagram` of a UPF that takes the message as a request of a new sequence
 number, then its event:
 
-| Message | e4ddce2 | d88d8ce | 4a06bbe |
+| Message | e4ddce2 | d88d8ce | 4a06bbe | 638da90 |
+|---|---|---|---|---|
+| ser-4 | 7.55 µs, 32 | 6.47 µs, 18 | 5.58 µs, 18 | 5.83 µs, 18 |
+| ser-16 | 22.8 µs, 80 | 19.4 µs, 30 | 15.6 µs, 30 | 15.8 µs, 30 |
+
+Medians of ten rounds of the four, in turns, on 2026-12-20, and the allocations of
+`measure` with `heap` and `node` (e4ddce2 with the same workload). e4ddce2 is the last
+commit before the borrowed decode. At d88d8ce the node hashed a kept request one octet at
+a time, as e4ddce2 did. 4a06bbe hashed it eight octets at a time, and two changes of
+the high bit of two words had one digest; 638da90 folds the high half of the hash into
+its low half at each word, which fixes that. The times of 638da90 ranged from 5.49 µs to
+6.73 µs for ser-4 and from 15.2 µs to 17.0 µs for ser-16, those of d88d8ce from
+6.28 µs to 6.98 µs and from 18.8 µs to 19.6 µs: in each of the ten rounds 638da90 was
+the faster. Against 4a06bbe the fold costs 0.25 µs for ser-4 and 0.2 µs for ser-16.
+
+e4ddce2 ran in two sets of rounds on the same core, other than those of 4a06bbe. The
+heartbeat is slower at 4a06bbe:
+
+| Workload, heartbeat | 4a06bbe | e4ddce2, first rounds | e4ddce2, second rounds |
 |---|---|---|---|
-| ser-4 | 7.49 µs, 32 | 6.56 µs, 18 | 5.46 µs, 18 |
-| ser-16 | 22.9 µs, 80 | 19.4 µs, 30 | 16.1 µs, 30 |
+| `decode` | 99 ns (98–104 ns) | 92 ns (90–102 ns) | 92 ns (90–94 ns) |
+| `decode`, then read | 102 ns (98–110 ns) | 92 ns (90–97 ns) | 92 ns (89–106 ns) |
 
-e4ddce2 is the last commit before the borrowed decode. d88d8ce and 4a06bbe ran in the
-same rounds, e4ddce2 in other rounds on the same core. At d88d8ce the node hashed a kept
-request one octet at a time, as e4ddce2 did. For ser-4 the ten times of d88d8ce and of 4a06bbe do not overlap; for ser-16
-the times of 4a06bbe ranged from 15.3 µs to 21.6 µs and those of d88d8ce from 18.4 µs to
-20.6 µs, and in nine of the ten rounds 4a06bbe was the faster.
-
-Against e4ddce2, in other rounds on the same core: `decode` of the heartbeat takes
-99 ns (98–104 ns) in place of 92 ns (90–94 ns), and `decode_owned` 88 ns. An inference,
-not measured: a heartbeat holds no octets, so its borrowed and its owned decode do the
-same work, and the gap between them and the 7 ns against e4ddce2 are likely the layout
-and inlining of the code, not work that the decode adds. Every other `decode` is as fast
-as at e4ddce2 or faster: 13.5 µs in place of 16.2 µs for ser-16.
+Each figure of 4a06bbe is apart from the range of one set and overlaps the other.
+`decode_owned` of the heartbeat takes 88 ns (86–92 ns). An inference, not measured: a
+heartbeat holds no octets, so its borrowed and its owned decode do the same work, and the
+gap between them and against e4ddce2 is likely the layout and inlining of the code, not
+work that the decode adds. In three runs of `perf stat` each on the same core, the
+heartbeat at 4a06bbe takes fewer instructions than at e4ddce2: 709 against 749 for
+`decode`, and 723 against 763 for `decode` then read.
+Every other `decode` and `decode`, then read, is faster than at e4ddce2: 13.5 µs in
+place of 16.2 µs for ser-16.
 
 Decoding allocates the box of the message, each row that is a list of grouped IEs or of
 values that borrow octets, a list of other values from its second value, and each
