@@ -298,8 +298,11 @@ pub enum ViolationKind {
     WrongPeer,
     /// A response of another type than the request's: discarded (§7.6.5).
     WrongResponseType,
-    /// A request with the sequence number of one that is not answered yet, and other
-    /// octets (§6.4): discarded.
+    /// A request with the sequence number of one that is not answered yet, and another
+    /// length or another digest of its octets (§6.4): discarded. The digest is an
+    /// unkeyed 64-bit hash: two requests that differ by accident have one digest with odds
+    /// of 2^-64, but a sender that knows the first request can make another with its
+    /// digest, which the node takes for a retransmission.
     ChangedRetransmission,
     /// A message of a type that Table 7.3-1 does not have: discarded (§7.6.4).
     UnknownMessage,
@@ -435,7 +438,11 @@ pub enum Event {
     /// A peer's retransmission of a request that the node holds (§6.4): one that waits
     /// for the caller's answer, which the node does not give the caller again, or one that
     /// has its answer, the caller's or a rejection of the node's own, which the node sent
-    /// again. A Heartbeat Request is answered from the state, and held by nothing.
+    /// again. A Heartbeat Request is answered from the state, and held by nothing. A
+    /// retransmission is a request of the sequence number, length and digest of one that
+    /// the node holds: the digest is an unkeyed 64-bit hash, so a sender that knows the
+    /// first request can make another that the node takes for it, and answers with the
+    /// first answer.
     Retransmission {
         /// The peer.
         from: SocketAddr,

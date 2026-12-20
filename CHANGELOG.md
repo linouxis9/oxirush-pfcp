@@ -67,10 +67,12 @@ All notable changes to `oxirush-pfcp` are recorded here.
   `into_owned()` 23 (11; 52); `clone()` of an owned message 22 (10; 42) in place of 70
   (22; 60); `Node::handle_datagram` of a UPF 30 (18) in place of 80 (32).
 - A `Node` hashes a request that it keeps for its retransmissions (§6.4) eight octets
-  at a time, where 0.1 hashed one octet at a time, and folds the high half of the hash
-  into its low half at each step. The hash still covers every octet but the FO flag, and
-  no two requests of 48 octets that differ in one or two bits have one digest, so a new
-  request of the same sequence number and length is not taken for a retransmission.
+  at a time, each word mixed in by the finalizer of MurmurHash3, where 0.1 hashed one
+  octet at a time. The hash covers every octet but the FO flag. No two requests of 48
+  octets that differ in two or three bits have one hash, and two that differ by accident
+  have one with odds of 2^-64. The hash has no key: a sender that knows a request can
+  make another with its hash, which the node takes for a retransmission. The README's
+  Limits say so.
 - Against e4ddce2, the last commit before the borrowed decode, medians of ten rounds on
   one core (`benches/README.md`): `Node::handle_datagram` of a UPF takes 15.8 µs for a
   request of 16 PDRs and 5.8 µs for 4, in place of 22.8 µs and 7.6 µs; `decode_owned` of

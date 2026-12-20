@@ -354,15 +354,21 @@ pub(crate) struct Digest {
 }
 
 impl Digest {
-    /// The digest of a request: its octets eight at a time, each word added to the hash,
-    /// which is multiplied by an odd number, then its high half is folded into its low
-    /// half. Each step is a bijection of the hash, so two requests of one length that
-    /// differ in one word never have one digest, and the fold brings each change of a
-    /// high bit down, so that the changes of two words do not cancel.
+    /// The digest of a request: its octets eight at a time, each word XORed into the
+    /// hash, which the finalizer of MurmurHash3 (fmix64) then mixes. Each step is a
+    /// bijection of the hash, so two requests of one length that differ in one word never
+    /// have one digest, and a change of any bit of the hash changes about half of its
+    /// bits after the step, so that the changes of several words do not cancel but by
+    /// chance. The hash has no key: a sender that knows a request can make another of
+    /// the same length with its digest.
     pub(crate) fn of(octets: &[u8]) -> Self {
         let step = |hash: u64, word: u64| {
-            let hash = (hash ^ word).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-            hash ^ (hash >> 32)
+            let mut hash = hash ^ word;
+            hash ^= hash >> 33;
+            hash = hash.wrapping_mul(0xff51_afd7_ed55_8ccd);
+            hash ^= hash >> 33;
+            hash = hash.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+            hash ^ (hash >> 33)
         };
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
         let (words, rest) = octets.as_chunks::<8>();

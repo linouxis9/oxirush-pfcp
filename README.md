@@ -394,6 +394,11 @@ has an example.
 - A `Node` is one PFCP entity. A request for a session that another SMF of
   its set (§5.22) owns is not answered by the node: the application gets it
   as `Received::stranger` and decides.
+- A `Node` knows a retransmission by its sequence number, its length and a
+  64-bit hash of its octets, which has no key. Two requests that differ by
+  accident have one hash with odds of 2^-64. A sender that knows a request
+  can make another with its hash: the node takes it for a retransmission
+  and sends the first answer again.
 
 ## Performance
 
