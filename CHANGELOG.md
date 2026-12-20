@@ -74,8 +74,8 @@ All notable changes to `oxirush-pfcp` are recorded here.
   make another with its hash, which the node takes for a retransmission. The README's
   Limits say so.
 - Against e4ddce2, the last commit before the borrowed decode, medians of ten rounds on
-  one core (`benches/README.md`): `Node::handle_datagram` of a UPF takes 15.8 µs for a
-  request of 16 PDRs and 5.8 µs for 4, in place of 22.8 µs and 7.6 µs; `decode_owned` of
+  one core (`benches/README.md`): `Node::handle_datagram` of a UPF takes 17.2 µs for a
+  request of 16 PDRs and 6.1 µs for 4, in place of 23.5 µs and 7.6 µs; `decode_owned` of
   16 PDRs takes 13.3 µs, and the `decode` of e4ddce2, which also gave a message to keep,
   16.2 µs. A Heartbeat Request is slower: `decode` takes 99 ns in place of 92 ns, and
   `decode` then read 102 ns in place of 92 ns; its `decode_owned` takes 88 ns. e4ddce2

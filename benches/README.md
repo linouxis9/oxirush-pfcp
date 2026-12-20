@@ -82,20 +82,25 @@ allocations.
 `Node::handle_datagram` of a UPF that takes the message as a request of a new sequence
 number, then its event:
 
-| Message | e4ddce2 | d88d8ce | 4a06bbe | 638da90 |
+| Message | e4ddce2 | d88d8ce | 638da90 | 583d295 |
 |---|---|---|---|---|
-| ser-4 | 7.55 µs, 32 | 6.47 µs, 18 | 5.58 µs, 18 | 5.83 µs, 18 |
-| ser-16 | 22.8 µs, 80 | 19.4 µs, 30 | 15.6 µs, 30 | 15.8 µs, 30 |
+| ser-4 | 7.57 µs, 32 | 6.43 µs, 18 | 5.70 µs, 18 | 6.12 µs, 18 |
+| ser-16 | 23.5 µs, 80 | 19.2 µs, 30 | 15.8 µs, 30 | 17.2 µs, 30 |
 
 Medians of ten rounds of the four, in turns, on 2026-12-20, and the allocations of
 `measure` with `heap` and `node` (e4ddce2 with the same workload). e4ddce2 is the last
 commit before the borrowed decode. At d88d8ce the node hashed a kept request one octet at
-a time, as e4ddce2 did. 4a06bbe hashed it eight octets at a time, and two changes of
-the high bit of two words had one digest; 638da90 folds the high half of the hash into
-its low half at each word, which fixes that. The times of 638da90 ranged from 5.49 µs to
-6.73 µs for ser-4 and from 15.2 µs to 17.0 µs for ser-16, those of d88d8ce from
-6.28 µs to 6.98 µs and from 18.8 µs to 19.6 µs: in each of the ten rounds 638da90 was
-the faster. Against 4a06bbe the fold costs 0.25 µs for ser-4 and 0.2 µs for ser-16.
+a time, as e4ddce2 did. From 4a06bbe it hashes eight octets at a time. 638da90 mixed
+each word by a multiply and a fold of the high half, and requests that differ in three
+high bits had one digest. 583d295 mixes each word with the finalizer of MurmurHash3, and
+no two requests of 48 octets that differ in two or three bits have one digest.
+
+The times of 583d295 ranged from 5.86 µs to 6.50 µs for ser-4 and from 17.0 µs to
+17.8 µs for ser-16. Against e4ddce2 (6.85 µs to 8.27 µs, 22.1 µs to 24.8 µs) and, for
+ser-16, against d88d8ce (18.5 µs to 20.3 µs), the ranges do not overlap. For ser-4,
+d88d8ce ranged from 6.32 µs to 7.06 µs, and 638da90 from 5.39 µs to 6.14 µs for ser-4
+and from 15.4 µs to 17.4 µs for ser-16: each overlaps 583d295, which these rounds do not
+tell apart from either.
 
 e4ddce2 ran in two sets of rounds on the same core, other than those of 4a06bbe. The
 heartbeat is slower at 4a06bbe:
