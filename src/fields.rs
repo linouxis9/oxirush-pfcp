@@ -32,10 +32,11 @@ pub(crate) use oxirush_utils::fields::*;
 #[doc(hidden)]
 pub use oxirush_utils::fields::{Bits, Layout, Member, NarrowCell};
 pub use oxirush_utils::fields::{
-    Counted, DigitsLv8, Each, Entries16, Extra, Fqdn, IntoOwned, Ipv4Address, List, Lv8, Lv16, Mac,
-    Narrow, Number, OctetArray16, OwnedDigitsLv8, OwnedFqdn, OwnedLv8, OwnedLv16, OwnedRest,
-    OwnedSecretLv8, OwnedSecretTextLv8, OwnedTextLv8, OwnedTextLv16, Percent, PlmnId, Rest,
-    SecretLv8, SecretTextLv8, SixBits, Spare, TextLv8, TextLv16, U24, U40, VlanTag,
+    Borrowing, Copying, Counted, DigitsLv8, Each, Entries16, Extra, Fqdn, IntoOwned, Ipv4Address,
+    List, Lv8, Lv16, Mac, MakeOctets, Narrow, Number, OctetArray16, OwnedDigitsLv8, OwnedFqdn,
+    OwnedLv8, OwnedLv16, OwnedRest, OwnedSecretLv8, OwnedSecretTextLv8, OwnedTextLv8,
+    OwnedTextLv16, Percent, PlmnId, Rest, SecretLv8, SecretTextLv8, SixBits, Spare, TextLv8,
+    TextLv16, U24, U40, VlanTag,
 };
 
 /// Write `field`, named `name`, of a value of the IE `ie`: refused where its length, its

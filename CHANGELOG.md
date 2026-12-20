@@ -85,8 +85,9 @@ All notable changes to `oxirush-pfcp` are recorded here.
   between them and against e4ddce2 is likely the layout and inlining of the code, not
   work that the decode adds.
 - `OwnedOctets`, the `Owned` forms of the octet kinds that the crate re-exports
-  (`OwnedLv8`, `OwnedTextLv16` and the others), `List` and `IntoOwned` are re-exported
-  from oxirush-utils, so a program that keeps parts of a message names them without it.
+  (`OwnedLv8`, `OwnedTextLv16` and the others), `List`, `IntoOwned`, and `MakeOctets`,
+  `Borrowing` and `Copying` of `Codec::decode_with` are re-exported from oxirush-utils,
+  so a program that decodes and keeps parts of a message names them without it.
 - The crate takes oxirush-utils 0.6.
 
 ### Migration from 0.1
