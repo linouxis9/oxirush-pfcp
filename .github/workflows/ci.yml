@@ -154,7 +154,7 @@ jobs:
       # them delivered to the SMF and the UPF; with the dictionary of the tables.
       - run: cargo run --quiet --example fuzz_dictionary > fuzz/pfcp.dict
       - run: |
-          for target in decode tree node; do
+          for target in decode tree node owned; do
             seeds=messages
             [ "$target" = node ] && seeds=node
             mkdir -p "fuzz/corpus/$target"

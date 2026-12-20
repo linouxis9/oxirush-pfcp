@@ -74,6 +74,13 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "owned"
+path = "fuzz_targets/owned.rs"
+test = false
+doc = false
+bench = false
+
 # oxirush-utils 0.6.0 is not released yet: every crate of the build takes oxirush-utils
 # from this revision until its release.
 [patch.crates-io]

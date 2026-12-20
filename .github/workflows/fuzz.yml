@@ -58,6 +58,7 @@ jobs:
       targets: >-
         [{"target": "decode", "seeds": "fuzz/seeds/messages", "flags": "-dict=fuzz/pfcp.dict"},
          {"target": "tree", "seeds": "fuzz/seeds/messages", "flags": "-dict=fuzz/pfcp.dict"},
+         {"target": "owned", "seeds": "fuzz/seeds/messages", "flags": "-dict=fuzz/pfcp.dict"},
          {"target": "node", "seeds": "fuzz/seeds/node", "flags": "-dict=fuzz/pfcp.dict"},
          {"target": "paths"},
          {"target": "edit", "seeds": "fuzz/seeds/edit"},
