@@ -22,10 +22,10 @@ use alloc::vec::Vec;
 use core::net::{Ipv4Addr, Ipv6Addr};
 
 use crate::Error;
-use crate::check::{Deviation, Rules};
+use crate::check::Deviation;
 use crate::enums::*;
 use crate::fields::*;
-use crate::ie::{Codec, listed_value};
+use crate::ie::Codec;
 use crate::macros::{pfcp_bits, pfcp_layout};
 use crate::octets::Octets;
 use crate::values::*;
@@ -58,7 +58,7 @@ pfcp_layout! {
         flag_rule(this.rtp_multiplexed_media.is_some() && media.is_empty(), path, "8.2.5", "SMMII is set with no (S)RTP Multiplexed Media Identification Information", found);
         for (nth, media) in media.iter().enumerate() {
             let here = crate::check::Path::Row { parent: path, row: "(S)RTP Multiplexed Media Identification Information", nth: Some(nth) };
-            Rules::check(media, &here, found);
+            Codec::check(media, &here, found);
         }
     }
 }
@@ -664,52 +664,6 @@ pfcp_octets! {
 /// ID and Shared Secret.
 pub(crate) const SECRETS: [u16; 4] = [278, 313, 391, 393];
 
-listed_value!(
-    SdfFilter<'a>,
-    RedirectInformation<'a>,
-    DownlinkDataServiceInformation,
-    PfdContents<'a>,
-    FlowInformation<'a>,
-    PacketRate,
-    HeaderEnrichment<'a>,
-    FailedRuleId<'a>,
-    TimeQuotaMechanism,
-    MacAddress,
-    CpPfcpEntityIpAddress,
-    SourceIpAddress,
-    PacketRateStatus,
-    PmfControlInformation,
-    MptcpAddressInformation,
-    LinkSpecificMultipathIpAddress,
-    PmfAddressInformation,
-    IpAddressAndPortNumberReplacement,
-    MbsSessionIdentifier,
-    LocalIngressTunnel,
-    DscpToPpiMappingInformation,
-    TrafficParameterThreshold,
-    N6JitterMeasurement,
-    MpquicAddressInformation,
-    ReportingSuggestionInfo,
-    ReportingThresholds,
-    OnPathN6ConnectionInformation,
-    ForwardingPolicy<'a>,
-    UeIpAddressPoolIdentity<'a>,
-    SmfSetId<'a>,
-    OffendingIeInformation<'a>,
-    DnsQueryResponseFilter<'a>,
-    MulticastTransportInformation,
-    VendorSpecificNodeReportType,
-    UeLevelMeasurementsConfiguration,
-    L2tpUserAuthentication<'a>,
-    RatType,
-    AdditionalUsageReportsInformation,
-    CTag,
-    STag,
-    UpFunctionFeatures,
-    CpFunctionFeatures,
-    KeyIdAndSharedSecret<'a>,
-);
-
 pfcp_layout! {
     /// Trace Information (§8.2.108): the PLMN of the trace, as TS 29.274 writes MCC and MNC,
     /// the Trace ID, the triggering events, the depth, the interfaces and the IP address of
@@ -805,6 +759,8 @@ impl<'a> FqCsid<'a> {
 }
 
 impl<'a> Codec<'a> for FqCsid<'a> {
+    type P = crate::Pfcp;
+
     fn decode_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
         octets: &'i [u8],
     ) -> Option<Self> {
@@ -870,9 +826,7 @@ impl<'a> Codec<'a> for FqCsid<'a> {
             + usize::from(self.node_type.is_some())
             + self.extra.len()
     }
-}
 
-impl Rules for FqCsid<'_> {
     fn check(&self, path: &crate::check::Path, found: &mut Vec<Deviation>) {
         // "Other values of Node-Address Type are reserved": an incorrect value (§7.6.8).
         if Self::address_length(self.node_id_type).is_none() {
@@ -1075,6 +1029,8 @@ macro_rules! mac_addresses {
         }
 
         impl<'a> Codec<'a> for $ty {
+            type P = crate::Pfcp;
+
             fn decode_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(octets: &'i [u8]) -> Option<Self> {
                 let (&count, mut rest) = octets.split_first()?;
                 let mut mac_addresses = Vec::with_capacity(usize::from(count));
@@ -1111,9 +1067,7 @@ macro_rules! mac_addresses {
                     + self.s_tag.as_ref().map_or(0, Field::size)
                     + self.extra.len()
             }
-        }
 
-        impl Rules for $ty {
             fn check(&self, path: &crate::check::Path, found: &mut Vec<Deviation>) {
                 for tag in [&self.c_tag, &self.s_tag].into_iter().flatten() {
                     Field::check(tag, path, $clause, found);
@@ -1173,7 +1127,7 @@ pub(crate) fn check_tags(
     clause: &'static str,
     found: &mut Vec<Deviation>,
 ) {
-    fn as_ie<'t, T: Codec<'t> + Rules>(
+    fn as_ie<'t, T: Codec<'t, P = crate::Pfcp>>(
         tag: Option<&'t [u8]>,
         short: &'static str,
         path: &crate::check::Path,
@@ -1215,13 +1169,6 @@ mac_addresses! {
     /// MAC Addresses Removed (§8.2.104).
     MacAddressesRemoved "MAC Addresses Removed" "8.2.104";
 }
-
-listed_value!(
-    TraceInformation<'a>,
-    FqCsid<'a>,
-    MacAddressesDetected,
-    MacAddressesRemoved
-);
 
 // The values written by hand read as themselves: the accessor of their row gives the value.
 oxirush_utils::reads_itself!(FqCsid<'a>);

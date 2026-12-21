@@ -87,10 +87,9 @@ mod values;
 mod values_clauses;
 mod values_figures;
 
-use alloc::string::{String, ToString};
 use core::fmt;
 
-pub use check::{Check, Deviation, DeviationKind};
+pub use check::{Deviation, DeviationKind};
 pub use enums::*;
 pub use fields::*;
 pub use header::Header;
@@ -135,13 +134,19 @@ impl oxirush_utils::tables::Protocol for Pfcp {
     type Key = u16;
     type Raw<'a> = RawIe<'a>;
     type Error = Error;
-    type Fault = IeFault;
-    type Presence = Presence;
     type Interfaces = Interfaces;
 
+    const HEADER: usize = 4;
+    const ROOT: &'static str = "/pfcp";
+
     #[inline]
-    fn ies(octets: &[u8]) -> impl Iterator<Item = Result<(u16, &[u8]), IeFault>> {
-        framing::ies(octets).map(|ie| ie.map(|ie| (ie.ie_type, ie.content())))
+    fn next_ie<'a>(octets: &mut &'a [u8]) -> Result<(u16, &'a [u8]), IeFault> {
+        framing::next_ie(octets)
+    }
+
+    #[inline]
+    fn write_header(ie_type: u16, ie: &mut [u8]) -> Result<(), Error> {
+        ie::write_header(ie_type, ie)
     }
 
     #[inline]
@@ -149,12 +154,8 @@ impl oxirush_utils::tables::Protocol for Pfcp {
         !content.is_empty() && ie_type < VENDOR
     }
 
-    #[inline]
-    fn raw<'i, 'o, M: oxirush_utils::fields::MakeOctets<'i, 'o>>(
-        ie_type: u16,
-        content: &'i [u8],
-    ) -> RawIe<'o> {
-        ie::raw::<M>(ie_type, content)
+    fn holds_secret(ie_type: u16) -> bool {
+        ie::holds_secret(ie_type)
     }
 }
 
@@ -308,35 +309,9 @@ impl fmt::Display for Error {
 
 impl core::error::Error for Error {}
 
-/// The name of an IE in the tree of a scope of `table`: the name of its row, of its type,
-/// or its number.
-pub(crate) fn tree_name(ie_type: u16, table: Option<&Table>) -> String {
-    if let Some(row) = table.and_then(|table| table.row_of(ie_type)) {
-        return row.name.to_string();
-    }
-    // A type whose name is that of a row of the table, for another type, goes by its
-    // number: Packet Rate Status Report is the name of types 252 and of the row of 264.
-    let letters = |name: &str| {
-        name.chars()
-            .filter(char::is_ascii_alphanumeric)
-            .map(|c| c.to_ascii_lowercase())
-            .collect::<String>()
-    };
-    match ie_type {
-        VENDOR.. => ie_type.to_string(),
-        known => match ie_type_info(known).map(|info| info.name) {
-            Some(name)
-                if !table.is_some_and(|table| {
-                    table
-                        .rows
-                        .iter()
-                        .any(|row| letters(row.name) == letters(name))
-                }) =>
-            {
-                name.to_string()
-            }
-            _ => known.to_string(),
-        },
+impl From<fields::FieldError> for Error {
+    fn from(error: fields::FieldError) -> Self {
+        fields::field_error(error)
     }
 }
 

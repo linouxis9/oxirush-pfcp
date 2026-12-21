@@ -19,20 +19,18 @@
 //! with its presence, how many times it may be there and the interfaces that have it;
 //! and what a typed scope does with them, written once for every table.
 
+#[cfg(test)]
 use alloc::vec::Vec;
 
-use crate::Error;
-use crate::ie::{Codec, IeType};
-
-pub use oxirush_utils::tables::Repeat;
 #[cfg(test)]
 use oxirush_utils::tables::{Entry, each_entry};
-pub(crate) use oxirush_utils::tables::{
-    FieldValues, MAX_ROWS, decode_boxed, decode_scope, decode_scope_sized, encode_scope, place,
-    value_positions,
-};
+pub use oxirush_utils::tables::{On, Presence, Repeat};
+pub(crate) use oxirush_utils::tables::{place, value_positions};
 #[cfg(test)]
-use {crate::ie::Placed, oxirush_utils::tables::on_roles};
+use {
+    crate::ie::Placed,
+    oxirush_utils::tables::{capacity, on_roles},
+};
 
 /// One row of a table of clause 7: an IE that the scope can have, a field of the scope. A
 /// field that several rows of one IE type share, which the wire does not tell apart, is
@@ -43,132 +41,32 @@ pub type Row = oxirush_utils::tables::Row<crate::Pfcp>;
 pub type Role = oxirush_utils::tables::Role<crate::Pfcp>;
 /// A table of clause 7: of a message, or of the content of a grouped IE in one place.
 pub type Table = oxirush_utils::tables::Table<crate::Pfcp>;
-/// What a row is on an interface, or on a set of them, as [`Row::on`] gives it: what
-/// `check()` holds a message to.
-pub type On = oxirush_utils::tables::On<crate::Pfcp>;
-
-/// The presence of an IE in its table (§7.2.3.2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Presence {
-    /// M: the sender includes it.
-    Mandatory,
-    /// C: the sender includes it when the condition of its row holds.
-    Conditional,
-    /// O: the sender may include it.
-    Optional,
-}
-
-impl oxirush_utils::tables::Presence for Presence {
-    const OPTIONAL: Self = Self::Optional;
-
-    #[inline]
-    fn is_mandatory(self) -> bool {
-        self == Self::Mandatory
-    }
-
-    #[inline]
-    fn rank(self) -> u8 {
-        match self {
-            Self::Mandatory => 0,
-            Self::Conditional => 1,
-            Self::Optional => 2,
-        }
+oxirush_utils::interfaces! {
+    /// The interfaces of a row: its Appl. columns. One of them, or a set of them that
+    /// [`BitOr`](core::ops::BitOr) makes.
+    ///
+    /// ```compile_fail
+    /// // Not of bits of the caller's own: from_bits() refuses those of no interface.
+    /// let _ = oxirush_pfcp::Interfaces(0);
+    /// ```
+    pub struct Interfaces(u8) {
+        /// Sxa, between SGW-C and SGW-U.
+        SXA,
+        /// Sxb, between PGW-C and PGW-U.
+        SXB,
+        /// Sxc, between TDF-C and TDF-U.
+        SXC,
+        /// N4, between the SMF and the UPF.
+        N4,
+        /// N4mb, between the MB-SMF and the MB-UPF.
+        N4MB,
     }
 }
-
-/// The interfaces of a row: its Appl. columns. One of them, or a set of them that
-/// [`BitOr`](core::ops::BitOr) makes.
-///
-/// ```compile_fail
-/// // Not of bits of the caller's own: from_bits() refuses those of no interface.
-/// let _ = oxirush_pfcp::Interfaces(0);
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Interfaces(pub(crate) u8);
 
 impl Interfaces {
-    /// Sxa, between SGW-C and SGW-U.
-    pub const SXA: Self = Self(1);
-    /// Sxb, between PGW-C and PGW-U.
-    pub const SXB: Self = Self(2);
-    /// Sxc, between TDF-C and TDF-U.
-    pub const SXC: Self = Self(4);
-    /// N4, between the SMF and the UPF.
-    pub const N4: Self = Self(8);
-    /// N4mb, between the MB-SMF and the MB-UPF.
-    pub const N4MB: Self = Self(16);
     /// The combined Sxa/Sxb of a combined SGW/PGW (§5.2.6): a message may have the IEs
     /// of either, and needs those that both need.
-    pub const SXA_SXB: Self = Self(Self::SXA.0 | Self::SXB.0);
-    /// Every interface: a message may have the IEs of any, and needs those that all need.
-    pub const ALL: Self = Self(Self::SXA.0 | Self::SXB.0 | Self::SXC.0 | Self::N4.0 | Self::N4MB.0);
-
-    /// The set of `bits`, those of the constants: `None` for none, and for a bit of no
-    /// interface.
-    pub const fn from_bits(bits: u8) -> Option<Self> {
-        match bits != 0 && bits & !Self::ALL.0 == 0 {
-            true => Some(Self(bits)),
-            false => None,
-        }
-    }
-
-    /// Its bits, those of the constants: 0 for none.
-    pub const fn bits(self) -> u8 {
-        self.0
-    }
-
-    /// Whether the row has `interface`, or one of a set of them.
-    pub const fn has(self, interface: Self) -> bool {
-        self.0 & interface.0 != 0
-    }
-}
-
-impl core::ops::BitOr for Interfaces {
-    type Output = Self;
-
-    /// A set of interfaces, which a message of either may be on.
-    fn bitor(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-}
-impl oxirush_utils::tables::Interfaces for Interfaces {
-    const NONE: Self = Self(0);
-
-    #[inline]
-    fn has(self, other: Self) -> bool {
-        Interfaces::has(self, other)
-    }
-
-    #[inline]
-    fn covers(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
-    }
-
-    #[inline]
-    fn union(self, other: Self) -> Self {
-        self | other
-    }
-
-    #[inline]
-    fn each(self) -> impl Iterator<Item = Self> {
-        (0..5)
-            .map(|bit| Self(1 << bit))
-            .filter(move |one| self.has(*one))
-    }
-}
-
-/// The table of the content of a value: of a grouped IE, the table of its type of the
-/// crate, which is one place's; none for another value. The registry writes it for each
-/// type.
-pub(crate) trait Content {
-    const TABLE: Option<&'static Table> = None;
-}
-
-/// How many IEs `roles` allow together, `usize::MAX` for any number: what the field of a
-/// row holds, which the table macro asserts.
-#[allow(dead_code)]
-pub(crate) const fn capacity(roles: &[Role]) -> usize {
-    oxirush_utils::tables::capacity(roles)
+    pub const SXA_SXB: Self = Self::SXA.with(Self::SXB);
 }
 
 /// What the table macro writes for a message or a grouped IE, which the code of every
@@ -186,7 +84,7 @@ pub(crate) fn value_path<'a, 's, S: Scope<'s>>(
     ie_type: u16,
     nth: usize,
 ) -> crate::check::Path<'a> {
-    let row = S::table().row_of(ie_type).expect("a row of the table");
+    let row = S::TABLE.row_of(ie_type).expect("a row of the table");
     let kept = scope.raw().iter().any(|ie| ie.ie_type == ie_type);
     let nth = match kept {
         true => Some(value_positions(scope, row)[nth]),
@@ -196,20 +94,6 @@ pub(crate) fn value_path<'a, 's, S: Scope<'s>>(
         parent: path,
         row: row.name,
         nth,
-    }
-}
-
-/// Write the `nth` value of a field as its IE: `false` when it has no such value.
-#[inline]
-pub(crate) fn emit_field<'v, T: IeType + Codec<'v>, F: FieldValues<T>>(
-    ie_type: u16,
-    field: &F,
-    nth: usize,
-    out: &mut Vec<u8>,
-) -> Result<bool, Error> {
-    match field.values().get(nth) {
-        Some(value) => crate::ie::encode_value(ie_type, value, out).map(|()| true),
-        None => Ok(false),
     }
 }
 
@@ -227,7 +111,7 @@ mod tests {
             repeat,
             interfaces: Interfaces::N4,
         };
-        assert_eq!(capacity(&[]), 0);
+        assert_eq!(capacity::<crate::Pfcp>(&[]), 0);
         assert_eq!(capacity(&[role(Repeat::Once)]), 1);
         assert_eq!(capacity(&[role(Repeat::AtMost(3))]), 3);
         assert_eq!(capacity(&[role(Repeat::Any)]), usize::MAX);

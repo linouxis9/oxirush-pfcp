@@ -119,7 +119,7 @@ fn the_conditions_that_a_message_shows() {
 /// The paths of the deviations of a kind that a value has on its own, without the
 /// leading slash: its conditional IEs `missing` where it shows their condition, and its
 /// IEs there where it has them `excluded`.
-fn paths(value: &impl Check, of: fn(&DeviationKind) -> bool) -> Vec<String> {
+fn paths<'a>(value: &impl Codec<'a, P = Pfcp>, of: fn(&DeviationKind) -> bool) -> Vec<String> {
     value
         .deviations()
         .into_iter()
@@ -319,7 +319,7 @@ fn qaurr_and_a_query_urr_exclude_each_other() {
 }
 
 /// That the rows of `value` missing where their conditions show are `expected`.
-fn shown(value: &impl Check, expected: &[&str]) {
+fn shown<'a>(value: &impl Codec<'a, P = Pfcp>, expected: &[&str]) {
     assert_eq!(paths(value, missing), expected);
 }
 

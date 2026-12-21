@@ -547,19 +547,21 @@ fn a_misspelt_name_says_what_from_tree_says() {
     let read = |written: tree::Value| Message::from_tree(&written).unwrap_err().to_string();
     let by_type = refused("/pfcp/7");
     assert!(
-        by_type.contains("the row Create QER, which goes by its name"),
+        by_type.contains("expected the name Create QER, found the IE type \"7\""),
         "{by_type}"
     );
     let mut written = tree.clone();
     written["ies"]["7"] = tree!([]);
-    assert!(read(written).contains("the row Create QER, which goes by its name"));
+    assert!(read(written).contains("expected the name Create QER, found the IE type \"7\""));
     for path in [
         "/pfcp/Create QER/0/Gate Statsu",
         "/pfcp/Create QER/0/Gate Statsu/UL Gate",
     ] {
         let near = refused(path);
         assert!(
-            near.contains("is no IE of Create QER: the nearest are Gate Status"),
+            near.contains(
+                "unknown IE \"Gate Statsu\" in Create QER, expected a name such as Gate Status"
+            ),
             "{near}"
         );
     }
@@ -568,31 +570,31 @@ fn a_misspelt_name_says_what_from_tree_says() {
         "/pfcp/Create QER/0/QER ID/Rule IDD",
     ] {
         let members = refused(path);
-        assert!(
-            members.contains("is not a member that its type has: it has "),
-            "{members}"
-        );
+        assert!(members.contains("unknown member"), "{members}");
     }
     assert!(refused("/pfcp/Create QER/0/Gate Status/UL Gat").contains("DL Gate, UL Gate"));
     // A value whose tree is its octets has no member
     let octets = refused("/pfcp/Create PDR/0/Activate Predefined Rules/0/Bogus");
     assert!(
-        octets.ends_with("it has none, at /pfcp/Create PDR/0/Activate Predefined Rules/0/Bogus"),
+        octets.starts_with("unknown member \"Bogus\": the object has no members at /pfcp/"),
         "{octets}"
     );
     // The header, and an IE kept as its octets, have their members
     let header = refused("/header/Sequence Numbr");
     assert!(
-        header.contains("it has Version, Spare, FO, SEID, Sequence Number"),
+        header.contains("expected one of Version, Spare, FO, SEID, Sequence Number"),
         "{header}"
     );
     let message = refused("/Sequence Number");
-    assert!(message.contains("it has message, header, ies"), "{message}");
+    assert!(
+        message.contains("expected one of message, header, ies"),
+        "{message}"
+    );
     let mut kept = tree.clone();
     kept["ies"]["Cause"] = tree!({"octets": "01"});
     let error = select(&kept, "/pfcp/Cause/Bogus").unwrap_err().to_string();
     assert!(
-        error.contains("it has octets, length, Enterprise ID"),
+        error.contains("expected one of octets, length, Enterprise ID"),
         "{error}"
     );
     // `set` refuses a misspelt name, the last of its path too, and leaves the tree
@@ -1283,7 +1285,7 @@ fn a_misspelt_member_of_a_scalar_written_as_an_object_names_what_the_value_has()
     assert!(
         error
             .to_string()
-            .starts_with("\"bogus\" is not a member of this value: it has x"),
+            .starts_with("unknown member \"bogus\", expected x"),
         "{error}"
     );
 }

@@ -1340,7 +1340,7 @@ fn message_checked(_: u16, octets: &[u8]) -> Option<Vec<(&'static str, Deviation
 /// which encodes back to them: `None` for a type of no row of `flag-rules.tsv` and of
 /// `range-rules.tsv`, or octets that do not.
 fn flag_checked(ie_type: u16, octets: &[u8]) -> Option<Vec<(&'static str, DeviationKind)>> {
-    fn of<'a, T: Codec<'a> + Check>(
+    fn of<'a, T: Codec<'a, P = Pfcp>>(
         octets: &'a [u8],
     ) -> Option<Vec<(&'static str, DeviationKind)>> {
         let value = T::decode(octets)?;

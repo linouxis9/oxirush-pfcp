@@ -451,7 +451,7 @@ fn an_error_of_the_codec_says_what_it_is() {
     assert!(cut.contains("2 octets") && texts[2].contains(&cut), "{cut}");
     let long = fault(&[0x20, 1, 0, 9, 0, 0, 1, 0, 0, 0x60, 0, 9, 1]);
     assert!(
-        long.contains("IE type 96 has the Length 9, and 1 octets"),
+        long.contains("invalid length of IE type 96: expected at most 1, found 9"),
         "{long}"
     );
 }
@@ -514,8 +514,8 @@ fn a_mandatory_ie_of_a_received_message_is_required_by_name() {
     assert_eq!(pdi.source_interface(), Ok(SourceInterfaceValue::Access));
     request.clear_cp_f_seid();
     let missing = request.cp_f_seid().unwrap_err();
-    let named = "the mandatory CP F-SEID of the PFCP Session Establishment Request \
-                 (Table 7.5.2.1-1) is missing";
+    let named = "missing mandatory CP F-SEID in PFCP Session Establishment Request \
+                 (Table 7.5.2.1-1)";
     assert_eq!(missing.to_string(), named);
     assert_eq!(Error::from(missing).to_string(), named);
 }
@@ -545,8 +545,7 @@ fn the_ies_of_a_received_message_are_read_by_their_rows() -> Result<(), Error> {
     let wrong = heartbeat_request()
         .as_session_establishment_request()
         .unwrap_err();
-    let named = "the message is the PFCP Heartbeat Request, not the PFCP Session \
-                 Establishment Request";
+    let named = "expected PFCP Session Establishment Request, found PFCP Heartbeat Request";
     assert_eq!(wrong.to_string(), named);
     assert_eq!(Error::from(wrong).to_string(), named);
 
@@ -560,8 +559,7 @@ fn the_ies_of_a_received_message_are_read_by_their_rows() -> Result<(), Error> {
     // An optional IE that the reader requires: the same error, without "mandatory"
     assert!(request.pdn_type.is_none());
     let missing = request.pdn_type().unwrap_err().to_string();
-    let named = "the PDN Type of the PFCP Session Establishment Request (Table 7.5.2.1-1) \
-                 is missing";
+    let named = "missing PDN Type in PFCP Session Establishment Request (Table 7.5.2.1-1)";
     assert_eq!(missing, named);
     Ok(())
 }

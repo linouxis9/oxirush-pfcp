@@ -23,10 +23,10 @@ use alloc::vec::Vec;
 use core::net::{Ipv4Addr, Ipv6Addr};
 
 use crate::Error;
-use crate::check::{Deviation, DeviationKind, Rules};
+use crate::check::{Deviation, DeviationKind};
 use crate::enums::*;
 use crate::fields::*;
-use crate::ie::{Codec, listed_value};
+use crate::ie::Codec;
 use crate::macros::{pfcp_bits, pfcp_layout};
 use crate::octets::Octets;
 
@@ -240,6 +240,8 @@ pub enum NodeId<'a> {
 }
 
 impl<'a> Codec<'a> for NodeId<'a> {
+    type P = crate::Pfcp;
+
     fn decode_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
         octets: &'i [u8],
     ) -> Option<Self> {
@@ -287,9 +289,7 @@ impl<'a> Codec<'a> for NodeId<'a> {
             Self::Other(_, rest) => rest.len(),
         }
     }
-}
 
-impl Rules for NodeId<'_> {
     fn check(&self, path: &crate::check::Path, found: &mut Vec<Deviation>) {
         if !self.reads_back() {
             let field = "Node ID value";
@@ -557,6 +557,8 @@ impl<'a> NetworkInstance<'a> {
 }
 
 impl<'a> Codec<'a> for NetworkInstance<'a> {
+    type P = crate::Pfcp;
+
     fn decode_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(
         octets: &'i [u8],
     ) -> Option<Self> {
@@ -570,8 +572,6 @@ impl<'a> Codec<'a> for NetworkInstance<'a> {
         self.0.len()
     }
 }
-
-impl Rules for NetworkInstance<'_> {}
 
 /// The name of the labels of a domain name or an APN, `"internet"` (§8.2.4, TS 23.003
 /// clause 9.1), or `{"Network Instance": ...}`, its octets in hexadecimal, of other octets.
@@ -773,48 +773,6 @@ pfcp_bits! {
     }
 }
 
-listed_value!(
-    PdrId,
-    Precedence,
-    FarId,
-    UrrId,
-    QerId,
-    SourceInterface,
-    FTeid,
-    FSeid,
-    UeIpAddress,
-    NodeId<'a>,
-    BarId,
-    TransportLevelMarking,
-    TimeThreshold,
-    MonitoringTime,
-    SubsequentTimeThreshold,
-    InactivityDetectionTime,
-    MeasurementPeriod,
-    QuotaHoldingTime,
-    TimeQuota,
-    LinkedUrrId,
-    QerCorrelationId,
-    AveragingWindow,
-    NetworkInstance<'a>,
-    Mbr,
-    Gbr,
-    VolumeThreshold,
-    VolumeQuota,
-    SubsequentVolumeThreshold,
-    OuterHeaderCreation,
-    ApplyAction,
-    DestinationInterface,
-    OuterHeaderRemoval,
-    MeasurementMethod,
-    ReportingTriggers,
-    GateStatus,
-    Qfi,
-    Rqi,
-    PagingPolicyIndicator,
-    InterfaceType3gpp,
-);
-
 /// A value that is octets that its clause does not split, of the lengths that it gives, if
 /// it gives some, and with the rules of its clause in a `check` block; `[secret]` for a
 /// key, which `Debug` does not print, nor an error of its
@@ -893,6 +851,8 @@ macro_rules! pfcp_octets {
         }
 
         impl<'a> Codec<'a> for $ty<'a> {
+            type P = crate::Pfcp;
+
             fn decode_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(octets: &'i [u8]) -> Option<Self> {
                 Some(Self(M::octets(octets)))
             }
@@ -903,9 +863,7 @@ macro_rules! pfcp_octets {
             fn encoded_len(&self) -> usize {
                 self.0.len()
             }
-        }
 
-        impl Rules for $ty<'_> {
             #[allow(unused_variables)]
             fn check(&self, path: &crate::check::Path, found: &mut alloc::vec::Vec<crate::check::Deviation>) {
                 $( crate::fields::flag_rule(!matches!(self.0.len(), $lengths), path, $clause, $rule, found); )?
@@ -943,8 +901,6 @@ macro_rules! pfcp_octets {
                 Ok(Self(octets.into()))
             }
         }
-
-        crate::ie::listed_value!($ty<'a>);
     )*};
     (@secret secret) => { true };
     (@secret password) => { true };

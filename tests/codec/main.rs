@@ -71,13 +71,7 @@ fn establishment() -> Message<'static> {
 }
 
 /// The kinds of the deviations of a value.
-trait CheckKinds {
-    fn check_kinds(&self) -> Vec<DeviationKind>;
-}
-
-impl<T: Check> CheckKinds for T {
-    fn check_kinds(&self) -> Vec<DeviationKind> {
-        let found = self.deviations();
-        found.into_iter().map(|deviation| deviation.kind).collect()
-    }
+fn check_kinds<'a>(value: &impl Codec<'a, P = Pfcp>) -> Vec<DeviationKind> {
+    let found = value.deviations();
+    found.into_iter().map(|deviation| deviation.kind).collect()
 }

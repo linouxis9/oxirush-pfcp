@@ -965,7 +965,10 @@ fn a_network_instance_of_labels_is_its_name() {
     let long = ["a"; 128].join(".");
     for name in ["a..b", "", &"a".repeat(64), &long] {
         let error = tree::from_value::<NetworkInstance>(&tree!(name.to_string())).unwrap_err();
-        assert!(error.to_string().contains("253 octets"), "{error}");
+        assert!(
+            error.to_string().contains("expected a domain name"),
+            "{error}"
+        );
         assert_eq!(NetworkInstance::from_name(name), None, "{name}");
     }
     assert!(tree::from_value::<NetworkInstance>(&tree!(["a"; 127].join("."))).is_ok());

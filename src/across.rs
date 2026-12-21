@@ -38,7 +38,7 @@ fn excluded<'s, S: Scope<'s>, T: IeType>(
     context: Context,
     found: &mut Vec<Deviation>,
 ) {
-    let table = S::table();
+    let table = S::TABLE;
     let Some(row) = table.row_of(T::IE_TYPE) else {
         return;
     };
@@ -62,7 +62,7 @@ fn missing<'s, S: Scope<'s>, T: IeType>(
     context: Context,
     found: &mut Vec<Deviation>,
 ) {
-    let table = S::table();
+    let table = S::TABLE;
     let Some(row) = table.row_of(T::IE_TYPE) else {
         return;
     };

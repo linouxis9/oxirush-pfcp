@@ -36,20 +36,14 @@
 //! value exists. [`set`] creates the grouped IEs and the lists on the way, adds an entry
 //! at the position equal to the length of a list, and writes a missing value whole.
 
-use alloc::string::String;
 use alloc::vec::Vec;
 
 use oxirush_utils::tree::{self, Members, Reading, Refused, Takes, Value};
 
 use crate::Pfcp;
 use crate::ie::RawIe;
-use crate::message::{MESSAGE_TYPES, MessageTypeInfo};
-use crate::registry::{IE_TYPES, IeTypeInfo};
-use crate::table::{Row, Table};
-
-pub(crate) use oxirush_utils::tables::{
-    TreeScope, field_tree, read_field, scope_from_tree, scope_to_tree,
-};
+use crate::registry::IeTypeInfo;
+use crate::table::Row;
 
 /// The rules of the paths of PFCP, which `select` and `set` share: `/pfcp` is short for
 /// the IEs of the message, and each segment is checked against the tables and the members
@@ -108,34 +102,9 @@ const KEPT: Takes = Takes::Members(
 /// The trees and the paths of PFCP: `/pfcp` for the IEs of a message, an IE kept as
 /// octets with its `length` and its `Enterprise ID`.
 impl oxirush_utils::tables::TreeProtocol for Pfcp {
-    const ROOT: &'static str = "pfcp";
     const MESSAGE_MEMBERS: &'static [&'static str] = crate::message::forms::NAMES;
     const HEADER_MEMBERS: &'static [&'static str] = crate::message::forms::HEADER;
     const KEPT: &'static Takes = &KEPT;
-
-    fn ie_types() -> &'static [IeTypeInfo] {
-        IE_TYPES
-    }
-
-    fn message_types() -> &'static [MessageTypeInfo] {
-        MESSAGE_TYPES
-    }
-
-    fn ie_type(key: u16) -> u16 {
-        key
-    }
-
-    fn key_of(ie_type: u16) -> u16 {
-        ie_type
-    }
-
-    fn holds_secret(ie_type: u16) -> bool {
-        crate::ie::holds_secret(ie_type)
-    }
-
-    fn tree_name(key: u16, table: Option<&Table>) -> String {
-        crate::tree_name(key, table)
-    }
 
     fn raw_tree(ie: &RawIe) -> Value {
         raw_tree(ie)

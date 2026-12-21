@@ -296,7 +296,7 @@ fn numbers_and_their_spare_bits_as_their_clauses_have_them() {
         rate.uplink_time_unit.map(|unit| unit.value),
         Some(TimeUnit::Hour)
     );
-    assert_eq!(rate.check_kinds(), [DeviationKind::SpareBits]);
+    assert_eq!(check_kinds(&rate), [DeviationKind::SpareBits]);
     let mut octets = Vec::new();
     rate.encode(&mut octets).unwrap();
     assert_eq!(octets, [0x01, 0x82, 0x00, 0x10]);
@@ -323,7 +323,7 @@ fn numbers_and_their_spare_bits_as_their_clauses_have_them() {
         ..Default::default()
     };
     assert_eq!(
-        gate.check_kinds(),
+        check_kinds(&gate),
         [DeviationKind::ReadAs { value: 2, read: 1 }]
     );
     // §8.2.84: the Exponent is an Integer32
@@ -374,8 +374,8 @@ fn fields_after_their_lengths_as_their_clauses_have_them() {
         Err(Error::FieldLength { field: "NAI", .. })
     ));
     assert_eq!(
-        user.check_kinds(),
-        [DeviationKind::Rule("more octets than their length can say")]
+        check_kinds(&user),
+        [DeviationKind::Rule("too many octets for the length field")]
     );
     // §8.2.101: an IMSI is its digits
     let user = UserId {
@@ -394,11 +394,7 @@ fn fields_after_their_lengths_as_their_clauses_have_them() {
         interface.encode(&mut Vec::new()),
         Err(Error::FieldLength { .. })
     ));
-    assert!(
-        interface
-            .check_kinds()
-            .contains(&DeviationKind::Rule("a value wider than its bits"))
-    );
+    assert!(check_kinds(&interface).contains(&DeviationKind::Rule("value too large for its bits")));
 }
 
 /// §8.2.137: the (end) addresses of an IP Multicast Address are there with R alone, a range;
@@ -522,7 +518,7 @@ fn a_field_holds_what_its_bits_hold() {
         ..Default::default()
     };
     assert!(qfis(255).deviations().is_empty());
-    let many = DeviationKind::Rule("more values than their number can say");
+    let many = DeviationKind::Rule("too many values for the count field");
     let found: Vec<_> = qfis(256).deviations().into_iter().map(|d| d.kind).collect();
     assert_eq!(found, [many]);
     let refused = tree::from_value::<PmfControlInformation>(&tree::Tree::to_tree(&qfis(256)));
@@ -540,14 +536,10 @@ fn a_field_holds_what_its_bits_hold() {
     assert_eq!(mbr(most).unwrap().ul_mbr, U40(most));
     assert!(mbr(most + 1).is_err());
     // A number of 40 or 24 bits that a value built holds above them is refused, and told
-    let wider = DeviationKind::Rule("a value wider than its bits");
-    let kinds = |value: &dyn Check| {
-        value
-            .deviations()
-            .into_iter()
-            .map(|d| d.kind)
-            .collect::<Vec<_>>()
-    };
+    let wider = DeviationKind::Rule("value too large for its bits");
+    fn kinds<'a>(value: &impl Codec<'a, P = Pfcp>) -> Vec<DeviationKind> {
+        value.deviations().into_iter().map(|d| d.kind).collect()
+    }
     for (ul, fits) in [(most, true), (most + 1, false)] {
         let mbr = Mbr {
             ul_mbr: U40(ul),
@@ -715,7 +707,7 @@ fn the_cause_of_each_response() {
 /// that a variant is: its tree is its Node ID Type and value, which load as that variant.
 #[test]
 fn a_value_whose_octets_would_read_as_another_is_refused() {
-    fn refused<T: Codec<'static> + Check + tree::Tree + PartialEq>(value: T, field: &str) {
+    fn refused<T: Codec<'static, P = Pfcp> + tree::Tree + PartialEq>(value: T, field: &str) {
         match value.encode(&mut Vec::new()) {
             Err(Error::Inconsistent { field: named, .. }) => assert_eq!(named, field),
             other => panic!("{field}: {other:?}"),
@@ -1073,7 +1065,7 @@ fn five_values_of_flags_read_back_as_their_figures_have_them() {
 /// it where it does, is refused, and told by `check()` (`Inconsistent`).
 #[test]
 fn a_field_that_the_value_of_another_has_or_not() {
-    fn refused<T: Codec<'static> + Check + tree::Tree + std::fmt::Debug>(value: T, field: &str) {
+    fn refused<T: Codec<'static, P = Pfcp> + tree::Tree + std::fmt::Debug>(value: T, field: &str) {
         match value.encode(&mut Vec::new()) {
             Err(Error::Inconsistent { field: named, .. }) => assert_eq!(named, field),
             other => panic!("{field}: {other:?}"),

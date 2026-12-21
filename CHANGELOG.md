@@ -34,6 +34,7 @@ All notable changes to `oxirush-pfcp` are recorded here.
 
 ### Changed
 
+- Breaking: the trait `Check` is gone. `deviations()` is a method of `Codec`.
 - Breaking: `new()` takes a mandatory row that is a list as its values, in any
   collection or iterator: `SessionEstablishmentRequest::new_n4(node, f_seid, pdr, far)`
   becomes `new_n4(node, f_seid, [pdr], [far])`.

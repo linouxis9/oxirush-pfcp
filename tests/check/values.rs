@@ -94,7 +94,7 @@ fn reserved_values_and_fixed_lengths() {
 /// at most (§8.2.276).
 #[test]
 fn the_lengths_of_clause_8_2() {
-    fn rules<'a, T: Codec<'a> + Check>(octets: &'a [u8]) -> Vec<(&'static str, DeviationKind)> {
+    fn rules<'a, T: Codec<'a, P = Pfcp>>(octets: &'a [u8]) -> Vec<(&'static str, DeviationKind)> {
         let value = T::decode(octets).unwrap();
         let mut again = Vec::new();
         value.encode(&mut again).unwrap();
@@ -682,7 +682,7 @@ fn a_field_encoded_as_an_ie_is_checked_as_that_ie() {
     assert_eq!(qfis, [("8.1.2", DeviationKind::SpareBits)]);
 }
 
-fn value_found<T: Codec<'static> + Check>(octets: &str) -> Vec<(&'static str, DeviationKind)> {
+fn value_found<T: Codec<'static, P = Pfcp>>(octets: &str) -> Vec<(&'static str, DeviationKind)> {
     // Leaked, so that a value of any lifetime borrows them
     let octets: &'static [u8] = hex::decode(octets).unwrap().leak();
     let value = T::decode(octets).unwrap();
@@ -898,7 +898,7 @@ fn the_additional_fields_of_pfd_contents() {
 /// 15" (§8.2.282). A value outside its range is told, and the ends of the range are not.
 #[test]
 fn the_ranges_of_the_values_of_clause_8_2() {
-    fn told<T: Codec<'static> + Check>(
+    fn told<T: Codec<'static, P = Pfcp>>(
         clause: &'static str,
         rule: &'static str,
         outside: &[&str],
@@ -950,7 +950,7 @@ fn the_ranges_of_the_values_of_clause_8_2() {
 /// and/or IPv6 address": one of neither V4 nor V6 is told.
 #[test]
 fn an_ie_of_an_address_has_an_address() {
-    fn told<T: Codec<'static> + Check>(clause: &'static str) {
+    fn told<T: Codec<'static, P = Pfcp>>(clause: &'static str) {
         let rule = DeviationKind::Rule("neither V4 nor V6 is set");
         assert_eq!(value_found::<T>("00"), [(clause, rule)]);
         for octets in [
@@ -1039,7 +1039,7 @@ fn an_apn_dnn_has_its_operator_identifier() {
 /// §8.2.276). A value of another format is told.
 #[test]
 fn the_formats_of_the_values_of_clause_8_2() {
-    fn told<T: Codec<'static> + Check>(
+    fn told<T: Codec<'static, P = Pfcp>>(
         clause: &'static str,
         rule: &'static str,
         other: &[&str],
@@ -1508,12 +1508,12 @@ fn the_tags_of_mac_addresses() {
 /// the sender and ignored by the receiver" (§8.2.91): told as a spare bit is, with no Cause.
 #[test]
 fn the_spare_bits_of_a_flow_label_and_the_number_of_more_usage_reports() {
-    let kinds = |value: &dyn Check| -> Vec<(&'static str, DeviationKind)> {
+    fn kinds<'a>(value: &impl Codec<'a, P = Pfcp>) -> Vec<(&'static str, DeviationKind)> {
         let found = value.deviations().into_iter();
         found
             .map(|deviation| (deviation.clause, deviation.kind))
             .collect()
-    };
+    }
     let label = |flow_label| SdfFilter {
         fl: true,
         flow_label: Some(U24(flow_label)),
@@ -2001,7 +2001,7 @@ fn the_length_of_a_shared_secret() {
         shared_secret: SecretTextLv8(vec![b'a'; length].into()),
         ..Default::default()
     };
-    let long = DeviationKind::Rule("more octets than their length can say");
+    let long = DeviationKind::Rule("too many octets for the length field");
     let found: Vec<_> = secret(256)
         .deviations()
         .into_iter()

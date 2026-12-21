@@ -440,7 +440,7 @@ fn rule_ie_type<T: IeType>(_: &T) -> u16 {
 
 /// The clause of the table of a rule's group.
 fn rule_table<'t, T: crate::table::Scope<'t>>(_: &T) -> &'static str {
-    T::table().id
+    T::TABLE.id
 }
 
 /// The BAR ID of each FAR of a list.

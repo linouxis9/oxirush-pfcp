@@ -23,7 +23,7 @@
 /// it, and the types of the crate that are its values.
 macro_rules! pfcp_ies {
     ($($ies:tt)*) => {
-        oxirush_utils::ies! { {proto: crate::Pfcp, table: table, ie: ie} $($ies)* }
+        oxirush_utils::ies! { protocol: crate::Pfcp, tree: "tree"; $($ies)* }
     };
 }
 
@@ -37,7 +37,7 @@ macro_rules! pfcp_ies {
 /// that is a part of a value, of a second figure of its clause, and no IE, says `part` and
 /// its name: it is a field of that value after its length of two octets. A `check`
 /// block adds the rules of its clause, and a `placed` block those that its place in a
-/// table gives ([`Rules::check_placed`](crate::check::Rules::check_placed)).
+/// table gives ([`Codec::check_placed`](crate::ie::Codec::check_placed)).
 ///
 /// ```text
 /// pub struct FTeid "8.2.3" {
@@ -49,7 +49,7 @@ macro_rules! pfcp_ies {
 /// ```
 macro_rules! pfcp_layout {
     ($($value:tt)*) => {
-        oxirush_utils::layout! { [crate::ie::Codec<'a>, crate::check::Rules, crate::ie::IeType, crate::check::Deviation, crate::Error, crate::fields::field_error] $($value)* }
+        oxirush_utils::layout! { protocol: crate::Pfcp, tree: "tree"; $($value)* }
     };
 }
 
@@ -68,7 +68,7 @@ macro_rules! pfcp_layout {
 /// ```
 macro_rules! pfcp_bits {
     ($($value:tt)*) => {
-        oxirush_utils::bits! { [crate::ie::Codec<'a>, crate::check::Rules, crate::ie::IeType, crate::check::Deviation, crate::Error, crate::fields::field_error] $($value)* }
+        oxirush_utils::bits! { protocol: crate::Pfcp, tree: "tree"; $($value)* }
     };
 }
 
@@ -77,7 +77,7 @@ macro_rules! pfcp_bits {
 macro_rules! pfcp_messages {
     ($($messages:tt)*) => {
         oxirush_utils::messages! {
-            {proto: crate::Pfcp, table: table, ie: ie, check: check, paths: paths, message: message, registry: registry, error: crate::Error}
+            protocol: crate::Pfcp, tree: "tree";
             $($messages)*
         }
     };
@@ -101,48 +101,9 @@ macro_rules! pfcp_messages {
 macro_rules! pfcp_table {
     ($($table:tt)*) => {
         oxirush_utils::table! {
-            {proto: crate::Pfcp, table: table, ie: ie, check: check, paths: paths, error: crate::Error, ctors: pfcp_ctors}
+            protocol: crate::Pfcp, raw: RawIe, tree: "tree";
             $($table)*
         }
-    };
-}
-
-/// The constructors of a table by interface, which [`table!`](oxirush_utils::table) has the
-/// protocol write: `new_sxa()` to `new_n4mb()`, each with the mandatory rows of its interface.
-macro_rules! pfcp_ctors {
-    (@ctors $fam:tt [$($by:ident)+] $ty:ident $rows:tt) => {
-        pfcp_ctors!(@each $fam [$($by)+] $ty $rows);
-    };
-    (@each $fam:tt [] $ty:ident $rows:tt) => {};
-    (@each $fam:tt [$on:ident $($more:ident)*] $ty:ident $rows:tt) => {
-        pfcp_ctors!(@ctor $fam $on $ty $rows);
-        pfcp_ctors!(@each $fam [$($more)*] $ty $rows);
-    };
-    (@ctor $fam:tt SXA $ty:ident { $($rows:tt)* }) => { oxirush_utils::table!(@new $fam new_sxa SXA $ty "The scope with its mandatory IEs on Sxa." [] [] $($rows)*); };
-    (@ctor $fam:tt SXB $ty:ident { $($rows:tt)* }) => { oxirush_utils::table!(@new $fam new_sxb SXB $ty "The scope with its mandatory IEs on Sxb." [] [] $($rows)*); };
-    (@ctor $fam:tt SXC $ty:ident { $($rows:tt)* }) => { oxirush_utils::table!(@new $fam new_sxc SXC $ty "The scope with its mandatory IEs on Sxc." [] [] $($rows)*); };
-    (@ctor $fam:tt N4 $ty:ident { $($rows:tt)* }) => { oxirush_utils::table!(@new $fam new_n4 N4 $ty "The scope with its mandatory IEs on N4." [] [] $($rows)*); };
-    (@ctor $fam:tt N4MB $ty:ident { $($rows:tt)* }) => { oxirush_utils::table!(@new $fam new_n4mb N4MB $ty "The scope with its mandatory IEs on N4mb." [] [] $($rows)*); };
-    (@in $fam:tt SXA [SXA $($i:ident)*] $name:ident $ty:ident $doc:literal [$($arg:tt)*] [$($set:tt)*] ($field:ident [$($m:tt)*] ($t:ty)) $($rest:tt)*) => {
-        oxirush_utils::table!(@new $fam $name SXA $ty $doc [$($arg)* $field: $t,] [$($set)* ($field [$($m)*] ($t))] $($rest)*);
-    };
-    (@in $fam:tt SXB [SXB $($i:ident)*] $name:ident $ty:ident $doc:literal [$($arg:tt)*] [$($set:tt)*] ($field:ident [$($m:tt)*] ($t:ty)) $($rest:tt)*) => {
-        oxirush_utils::table!(@new $fam $name SXB $ty $doc [$($arg)* $field: $t,] [$($set)* ($field [$($m)*] ($t))] $($rest)*);
-    };
-    (@in $fam:tt SXC [SXC $($i:ident)*] $name:ident $ty:ident $doc:literal [$($arg:tt)*] [$($set:tt)*] ($field:ident [$($m:tt)*] ($t:ty)) $($rest:tt)*) => {
-        oxirush_utils::table!(@new $fam $name SXC $ty $doc [$($arg)* $field: $t,] [$($set)* ($field [$($m)*] ($t))] $($rest)*);
-    };
-    (@in $fam:tt N4 [N4 $($i:ident)*] $name:ident $ty:ident $doc:literal [$($arg:tt)*] [$($set:tt)*] ($field:ident [$($m:tt)*] ($t:ty)) $($rest:tt)*) => {
-        oxirush_utils::table!(@new $fam $name N4 $ty $doc [$($arg)* $field: $t,] [$($set)* ($field [$($m)*] ($t))] $($rest)*);
-    };
-    (@in $fam:tt N4MB [N4MB $($i:ident)*] $name:ident $ty:ident $doc:literal [$($arg:tt)*] [$($set:tt)*] ($field:ident [$($m:tt)*] ($t:ty)) $($rest:tt)*) => {
-        oxirush_utils::table!(@new $fam $name N4MB $ty $doc [$($arg)* $field: $t,] [$($set)* ($field [$($m)*] ($t))] $($rest)*);
-    };
-    (@in $fam:tt $on:tt [$other:ident $($i:ident)*] $name:ident $ty:ident $doc:literal [$($arg:tt)*] [$($set:tt)*] $row:tt $($rest:tt)*) => {
-        pfcp_ctors!(@in $fam $on [$($i)*] $name $ty $doc [$($arg)*] [$($set)*] $row $($rest)*);
-    };
-    (@in $fam:tt $on:tt [] $name:ident $ty:ident $doc:literal [$($arg:tt)*] [$($set:tt)*] $row:tt $($rest:tt)*) => {
-        oxirush_utils::table!(@new $fam $name $on $ty $doc [$($arg)*] [$($set)*] $($rest)*);
     };
 }
 
@@ -164,6 +125,4 @@ macro_rules! pfcp_enum {
     };
 }
 
-pub(crate) use {
-    pfcp_bits, pfcp_ctors, pfcp_enum, pfcp_ies, pfcp_layout, pfcp_messages, pfcp_table,
-};
+pub(crate) use {pfcp_bits, pfcp_enum, pfcp_ies, pfcp_layout, pfcp_messages, pfcp_table};

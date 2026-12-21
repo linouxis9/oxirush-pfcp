@@ -99,41 +99,50 @@ pub fn message_ies(octets: &[u8]) -> Result<(Header, u8, Ies<'_>), Error> {
     }
 }
 
+/// Take the first IE off `octets`, which have some: its type, and its content after the
+/// Length.
+#[inline]
+pub(crate) fn next_ie<'a>(octets: &mut &'a [u8]) -> Result<(u16, &'a [u8]), IeFault> {
+    let Some((&[t0, t1, l0, l1], rest)) = octets.split_first_chunk::<4>() else {
+        return Err(IeFault::HeaderCut {
+            octets: octets.len(),
+        });
+    };
+    let ie_type = u16::from_be_bytes([t0, t1]);
+    let length = u16::from_be_bytes([l0, l1]);
+    let Some((content, rest)) = rest.split_at_checked(length.into()) else {
+        return Err(IeFault::Length {
+            ie_type,
+            length,
+            available: rest.len(),
+        });
+    };
+    *octets = rest;
+    Ok((ie_type, content))
+}
+
 impl<'a> Iterator for Ies<'a> {
     type Item = Result<IeSlice<'a>, IeFault>;
 
     #[inline]
     fn next(&mut self) -> Option<Self::Item> {
-        let octets = self.rest;
-        if octets.is_empty() {
+        if self.rest.is_empty() {
             return None;
         }
-        let Some(&[t0, t1, l0, l1]) = octets.first_chunk::<4>() else {
-            self.rest = &[];
-            return Some(Err(IeFault::HeaderCut {
-                octets: octets.len(),
-            }));
+        let (ie_type, content) = match next_ie(&mut self.rest) {
+            Ok(ie) => ie,
+            Err(fault) => {
+                self.rest = &[];
+                return Some(Err(fault));
+            }
         };
-        let ie_type = u16::from_be_bytes([t0, t1]);
-        let length = u16::from_be_bytes([l0, l1]);
-        let end = 4 + usize::from(length);
-        let Some(content) = octets.get(4..end) else {
-            self.rest = &[];
-            let available = octets.len() - 4;
-            return Some(Err(IeFault::Length {
-                ie_type,
-                length,
-                available,
-            }));
-        };
-        self.rest = &octets[end..];
         let (enterprise_id, value) = match (ie_type >= VENDOR, content) {
             (true, [high, low, value @ ..]) => (Some(u16::from_be_bytes([*high, *low])), value),
             _ => (None, content),
         };
         Some(Ok(IeSlice {
             ie_type,
-            length,
+            length: content.len() as u16,
             enterprise_id,
             value,
             content,

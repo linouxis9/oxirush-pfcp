@@ -729,7 +729,7 @@ impl Task {
                     let _ = reply.send(Err(EndpointError::Failed(failure)));
                 }
                 (Event::Request { request, message }, _) => {
-                    let held = size_of::<Incoming>() + message.body.held();
+                    let held = size_of::<Incoming>() + message.body.heap_size();
                     let incoming = Incoming {
                         message,
                         request,
@@ -804,7 +804,7 @@ mod tests {
         let heartbeat =
             HeartbeatRequest::new(RecoveryTimeStamp::new(7)).with_source_ip_address(address);
         let body: Body = heartbeat.into();
-        assert_eq!(body.held(), size_of::<HeartbeatRequest>());
+        assert_eq!(body.heap_size(), size_of::<HeartbeatRequest>());
         let source = SourceInterface::new(SourceInterfaceValue::Access);
         let pdr = CreatePdr::new_n4(PdrId::new(1), Precedence::new(1), Pdi::new(source));
         let far = CreateFar::new(FarId::new(1), ApplyAction::default());
@@ -823,7 +823,7 @@ mod tests {
             + request.create_far.capacity() * size_of::<CreateFar>()
             + size_of::<CreateBar>()
             + request.raw.capacity() * size_of::<RawIe>();
-        assert_eq!(Body::from(request).held(), held);
+        assert_eq!(Body::from(request).heap_size(), held);
     }
 
     /// What the receiver of the cancels sees when a cancel comes: whether the reply of the

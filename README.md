@@ -200,8 +200,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Without its Cause, the response is refused by name
     let response = message.as_session_establishment_response_mut()?;
     response.clear_cause();
-    let missing = "the mandatory Cause of the PFCP Session Establishment Response \
-                   (Table 7.5.3.1-1) is missing";
+    let missing = "missing mandatory Cause in PFCP Session Establishment Response \
+                   (Table 7.5.3.1-1)";
     assert_eq!(response.cause().unwrap_err().to_string(), missing);
     Ok(())
 }

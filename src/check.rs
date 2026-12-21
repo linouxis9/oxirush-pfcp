@@ -25,9 +25,9 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use crate::enums::CauseValue;
-use crate::ie::VENDOR;
+use crate::ie::{Codec, IeType, VENDOR};
 use crate::registry::ie_type_info;
-use crate::table::{Interfaces, Presence, Row, Scope, Table};
+use crate::table::{Interfaces, Presence, Row, Table};
 use oxirush_utils::tables::TableFinding;
 
 /// One deviation: where, which clause, what, and the Cause of the answer.
@@ -340,22 +340,6 @@ impl fmt::Display for Deviation {
     }
 }
 
-/// What a value checks of itself, at its place in a message: what [`Check`] gives. The
-/// module is private, and a caller does not name it.
-pub trait Rules {
-    /// Add what is wrong with the value to `found`, at `path`.
-    fn check(&self, path: &Path<'_>, found: &mut Vec<Deviation>) {
-        let _ = (path, found);
-    }
-
-    /// Add what is wrong with the value in a row of the table `table`, by its number
-    /// (`"7.5.2.2-2"`), which the value alone does not show: a field that its clause has
-    /// set in some tables alone, or by the CP function alone.
-    fn check_placed(&self, table: &'static str, path: &Path<'_>, found: &mut Vec<Deviation>) {
-        let _ = (table, path, found);
-    }
-}
-
 /// Whether the IEs of the table `table` are of a message that the UP function sends: a
 /// response to a session establishment, modification or deletion, or a session report
 /// (clauses 7.5.3, 7.5.5, 7.5.7, 7.5.8).
@@ -364,21 +348,6 @@ pub(crate) fn of_the_up_function(table: &str) -> bool {
         .iter()
         .any(|clause| table.starts_with(clause))
 }
-
-/// What a value checks of itself: its flags, its fields and its values. A grouped IE
-/// checks its table, on its own on the interfaces of the table: the IEs that each of
-/// them needs are mandatory.
-pub trait Check: Rules {
-    /// How the value breaks its clause: each deviation at its path below the value, `""`
-    /// for the value itself.
-    fn deviations(&self) -> Vec<Deviation> {
-        let mut found = Vec::new();
-        self.check(&Path::Root(""), &mut found);
-        found
-    }
-}
-
-impl<T: Rules> Check for T {}
 
 /// Where a check is: the interface, and how the receiver takes the mandatory IEs of the
 /// scope (§7.2.3.2: those of a conditional grouped IE as conditional, those of an
@@ -430,7 +399,7 @@ impl Context {
         match (self.request, self.view, missing) {
             (false, ..) | (_, Presence::Optional, _) => None,
             (true, Presence::Mandatory, true) => Some(CauseValue::MandatoryIeMissing),
-            (true, Presence::Conditional, true) => Some(CauseValue::ConditionalIeMissing),
+            (true, _, true) => Some(CauseValue::ConditionalIeMissing),
             (true, _, false) => Some(CauseValue::MandatoryIeIncorrect),
         }
     }
@@ -446,34 +415,15 @@ impl Context {
     /// condition holds (§7.6.6).
     pub(crate) fn conditional_cause(self) -> Option<CauseValue> {
         match (self.request, self.view) {
-            (true, Presence::Mandatory | Presence::Conditional) => {
-                Some(CauseValue::ConditionalIeMissing)
-            }
+            (true, _) if self.view != Presence::Optional => Some(CauseValue::ConditionalIeMissing),
             _ => None,
         }
     }
 }
 
-/// What the table macro writes: the check of each value of the fields of a scope.
-pub(crate) trait Checked {
-    fn check_values(&self, path: &Path<'_>, context: Context, found: &mut Vec<Deviation>);
-}
-
 pub(crate) use oxirush_utils::fields::Path;
 #[cfg(test)]
 use oxirush_utils::fields::Segment;
-
-/// The path of the IEs of a message, which `/pfcp` names.
-pub(crate) const ROOT: &str = "/pfcp";
-
-/// The deviation of a message type that Table 7.3-1 does not have (§7.6.4).
-pub(crate) fn unknown_message(message_type: u8) -> Deviation {
-    Deviation::new(
-        "/message",
-        "7.6.4",
-        DeviationKind::UnknownMessage { message_type },
-    )
-}
 
 /// A finding of a field of oxirush-utils, as a deviation that the receiver ignores: spare
 /// bits by §8.1.2.
@@ -493,48 +443,6 @@ impl oxirush_utils::fields::Deviate for Deviation {
             Finding::Rule(rule) => DeviationKind::Rule(rule),
         };
         Deviation::new(path, clause.unwrap_or("8.1.2"), kind)
-    }
-}
-
-/// Check a value of a row of the table `table` of a scope: itself, in its place, and its
-/// length against Table 8.1.2-1.
-pub(crate) fn check_field<
-    'v,
-    T: crate::ie::Listed<'v> + crate::ie::IeType + crate::table::Content,
->(
-    value: &T,
-    table: &'static str,
-    path: &Path<'_>,
-    presence: Presence,
-    context: Context,
-    found: &mut Vec<Deviation>,
-) {
-    let from = found.len();
-    value.check_in(path, context.within(presence), found);
-    value.check_placed(table, path, found);
-    if let Some(fixed) = T::FIXED {
-        let length = value.encoded_len();
-        if length != usize::from(fixed) {
-            found.push(Deviation::new(
-                path,
-                "8.1.2",
-                DeviationKind::FixedLength {
-                    ie_type: T::IE_TYPE,
-                    length,
-                },
-            ));
-        }
-    }
-    if found.len() > from {
-        let grouped = T::TABLE.is_some();
-        value_deviations(
-            &mut found[from..],
-            path,
-            grouped,
-            T::IE_TYPE,
-            presence,
-            context,
-        );
     }
 }
 
@@ -574,55 +482,6 @@ fn value_deviations(
     }
 }
 
-/// Check the values of the row at `at` of a scope: the row, then each value, at its
-/// position in the tree, which the IEs of the row that the scope keeps as octets share.
-#[inline(always)]
-pub(crate) fn check_field_values<
-    'v,
-    's,
-    T: crate::ie::Listed<'v> + crate::ie::IeType + crate::table::Content,
-    F: crate::table::FieldValues<T>,
-    S: Scope<'s>,
->(
-    scope: &S,
-    at: usize,
-    field: &F,
-    path: &Path<'_>,
-    context: Context,
-    found: &mut Vec<Deviation>,
-) {
-    let table = S::table().id;
-    oxirush_utils::tables::check_values(
-        scope,
-        at,
-        field.values(),
-        path,
-        context,
-        found,
-        |value, here, presence, found| check_field(value, table, here, presence, context, found),
-    );
-}
-
-/// Check a scope against its table: its mandatory IEs on the interface, the IEs that it
-/// keeps as octets (repeated, incorrect, of no row of the table, of no release), then
-/// each row that has values, and each value.
-pub(crate) fn check_scope<'s, S: Scope<'s> + Checked>(
-    scope: &S,
-    path: &Path<'_>,
-    context: Context,
-    found: &mut Vec<Deviation>,
-) {
-    oxirush_utils::tables::check_scope(
-        scope,
-        path,
-        context,
-        found,
-        |scope, path, context, found| scope.check_values(path, context, found),
-    );
-}
-
-pub(crate) use oxirush_utils::tables::{as_read, condition_absent, condition_missing, taken};
-
 /// The IEs that a response with a rejection Cause may have (§7.2.3.2): Cause, Node ID,
 /// Offending IE, Load Control Information, Overload Control Information, Failed Rule ID.
 const WITH_REJECTION: [u16; 6] = [19, 60, 40, 51, 54, 114];
@@ -657,24 +516,16 @@ fn mandatory(row: &Row, context: Context) -> usize {
     }
 }
 
-/// The IE whose Length runs past the grouped IE of `row` whose content is `octets`
-/// (§7.6.7): the first whose Length runs past the others, or the grouped IE itself where
-/// fewer octets than an IE header are left. `None` for an IE of another row, and for IEs
-/// that frame.
-fn unframed_within(row: &Row, octets: &[u8]) -> Option<u16> {
-    row.content?;
-    crate::framing::ies(octets).find_map(|ie| match ie.err()? {
-        crate::ie::IeFault::Length { ie_type, .. } => Some(ie_type),
-        crate::ie::IeFault::HeaderCut { .. } => Some(row.ie_type),
-    })
-}
-
 /// The rules of PFCP that the checks of the tables of oxirush-utils take: the clauses and
 /// the Causes of clause 7.6, the IEs of a rejection (§7.2.3.2), and the features that the
 /// peers announced (`Known`).
 impl oxirush_utils::tables::Checking for crate::Pfcp {
     type Deviation = Deviation;
     type Context = Context;
+
+    fn context(interfaces: Interfaces) -> Context {
+        Context::on(interfaces)
+    }
 
     #[inline]
     fn interfaces(context: Context) -> Interfaces {
@@ -720,6 +571,9 @@ impl oxirush_utils::tables::Checking for crate::Pfcp {
             TableFinding::Excluded(ie_type) => {
                 (table.id, DeviationKind::Excluded { ie_type }, None)
             }
+            TableFinding::Unexpected(ie_type) => {
+                ("7.6.9", DeviationKind::Unexpected { ie_type }, None)
+            }
             TableFinding::NotOnInterface(ie_type) => {
                 (table.id, DeviationKind::NotOnInterface { ie_type }, None)
             }
@@ -763,7 +617,56 @@ impl oxirush_utils::tables::Checking for crate::Pfcp {
         }
     }
 
-    fn of_no_row(path: &str, _table: &'static Table, ie: &crate::ie::RawIe) -> Option<Deviation> {
+    /// The deviation of a message type that Table 7.3-1 does not have (§7.6.4).
+    fn unknown_message(message_type: u8) -> Option<Deviation> {
+        let kind = DeviationKind::UnknownMessage { message_type };
+        Some(Deviation::new("/message", "7.6.4", kind))
+    }
+
+    #[inline]
+    fn within(context: Context, presence: Presence) -> Context {
+        context.within(presence)
+    }
+
+    /// The length of a value against Table 8.1.2-1, then the Cause of what is wrong with it.
+    #[inline]
+    fn check_value_more<'a, T: Codec<'a, P = Self> + IeType>(
+        value: &T,
+        _table: &'static Table,
+        row: &'static Row,
+        path: &Path<'_>,
+        context: Context,
+        found: &mut Vec<Deviation>,
+        from: usize,
+    ) {
+        if let Some(fixed) = T::FIXED {
+            let length = value.encoded_len();
+            if length != usize::from(fixed) {
+                let ie_type = T::IE_TYPE;
+                let kind = DeviationKind::FixedLength { ie_type, length };
+                found.push(Deviation::new(path, "8.1.2", kind));
+            }
+        }
+        if found.len() > from {
+            let grouped = T::TABLE.is_some();
+            let presence = oxirush_utils::tables::presence(row, context);
+            value_deviations(
+                &mut found[from..],
+                path,
+                grouped,
+                T::IE_TYPE,
+                presence,
+                context,
+            );
+        }
+    }
+
+    fn unexpected(
+        path: &str,
+        _table: &'static Table,
+        ie: &crate::ie::RawIe,
+        _context: Context,
+    ) -> Option<Deviation> {
         let (clause, kind) = match ie.ie_type {
             VENDOR.. if ie.enterprise_id.is_none_or(|id| id == 10415) => {
                 ("8.1.1", DeviationKind::VendorId)
@@ -775,30 +678,6 @@ impl oxirush_utils::tables::Checking for crate::Pfcp {
             unknown => ("8.1.2", DeviationKind::UnknownType { ie_type: unknown }),
         };
         Some(Deviation::new(path, clause, kind))
-    }
-
-    #[inline]
-    fn is_null(ie: &crate::ie::RawIe) -> bool {
-        ie.octets.is_empty()
-    }
-
-    #[inline]
-    fn frames(ie: &crate::ie::RawIe) -> bool {
-        ie.frames()
-    }
-
-    #[inline]
-    fn clear_length(ie: &mut crate::ie::RawIe) {
-        ie.length = None;
-    }
-
-    fn name_of(ie_type: u16, table: Option<&Table>) -> String {
-        crate::tree_name(ie_type, table)
-    }
-
-    #[inline]
-    fn unframed_within(row: &Row, ie: &crate::ie::RawIe) -> Option<u16> {
-        unframed_within(row, &ie.octets)
     }
 }
 

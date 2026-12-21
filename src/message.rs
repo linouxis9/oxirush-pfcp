@@ -26,6 +26,7 @@ use crate::enums::CauseValue;
 use crate::header::Header;
 use crate::known::Known;
 use crate::macros::pfcp_messages;
+use crate::registry::*;
 use crate::table::{Interfaces, Presence};
 use crate::values::NodeId;
 use oxirush_utils::fields::{Borrowing, Copying, MakeOctets};
@@ -527,8 +528,7 @@ impl<'a> Message<'a> {
             }
             _ => {}
         }
-        self.body
-            .check(&crate::check::Path::Root("/pfcp"), context, &mut found);
+        self.body.check_read(context, &mut found);
         // An establishment that creates a rule twice gives two rules one Rule ID, which
         // identifies one rule of its type in the session (§5.2.1); a modification changes
         // a rule once (§6.3.3.2).
@@ -999,15 +999,7 @@ pub(crate) mod forms {
         /// Where the tree is not a message, at the path of the place that it refuses,
         /// which [`paths::select`](crate::paths::select) takes, and why.
         pub fn from_tree(value: &Value) -> Result<crate::OwnedMessage, tree::Error> {
-            tree::from_value(value).map_err(|error| {
-                let said = alloc::format!("this is not a value of {}: ", <Self as Tree>::NAME);
-                let why = error
-                    .reason()
-                    .strip_prefix(&said[..])
-                    .unwrap_or(error.reason());
-                let error = tree::Error::new(error.kind(), error.at(), why);
-                crate::paths::located(value, error)
-            })
+            tree::from_value(value).map_err(|error| crate::paths::located(value, error))
         }
     }
 }
