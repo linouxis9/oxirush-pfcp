@@ -1126,3 +1126,31 @@ fn ies_of_no_row_of_a_type_are_together_in_the_tree() {
     assert_eq!(loaded, with(vec![first, second, between]));
     assert_eq!(loaded.to_tree(), tree);
 }
+
+/// `Debug` shows no key, password or challenge response, decoded or kept as octets.
+#[test]
+fn debug_shows_no_secret() {
+    let decoded = [
+        // §8.2.187: a Proxy Authen Response alone
+        (278, b"\x00\x01\x04\x06s3cret".to_vec()),
+        (313, b"s3cret".to_vec()),
+        (391, b"s3cret".to_vec()),
+        // §8.2.276: the Key ID "1", then the Shared Secret
+        (393, b"\x011\x06s3cret".to_vec()),
+    ];
+    let shown = |ie_type: u16, octets: &[u8]| match ie_type {
+        278 => format!("{:?}", L2tpUserAuthentication::decode(octets).unwrap()),
+        313 => format!("{:?}", TunnelPassword::decode(octets).unwrap()),
+        391 => format!("{:?}", HmacKeyStamp::decode(octets).unwrap()),
+        _ => format!("{:?}", KeyIdAndSharedSecret::decode(octets).unwrap()),
+    };
+    for (ie_type, octets) in decoded {
+        let kept = format!("{:?}", RawIe::new(ie_type, octets.clone()));
+        for text in [shown(ie_type, &octets), kept] {
+            // As text, as hexadecimal digits and as a list of numbers
+            for mark in ["s3c", "733363", "115, 51, 99"] {
+                assert!(!text.contains(mark), "IE type {ie_type}: {text}");
+            }
+        }
+    }
+}
