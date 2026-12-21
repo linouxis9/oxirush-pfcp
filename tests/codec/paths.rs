@@ -53,7 +53,7 @@ fn the_tree_reads_back_and_a_path_edits_it() {
     wrong["ies"]["Create PDR"][0]["PDI"]
         .as_object_mut()
         .unwrap()
-        .insert("Local F-TEIDD".into(), tree!({}));
+        .insert("Local F-TEIDD", tree!({}));
     let error = Message::from_tree(&wrong).unwrap_err();
     let at = "/pfcp/Create PDR/0/PDI";
     assert_eq!(
@@ -580,11 +580,12 @@ fn a_misspelt_name_says_what_from_tree_says() {
     }
     assert!(refused("/pfcp/Create QER/0/Gate Status/UL Gat").contains("DL Gate, UL Gate"));
     // A value whose tree is its octets has no member
-    let octets = refused("/pfcp/Create PDR/0/Activate Predefined Rules/0/Bogus");
-    assert!(
-        octets.starts_with("unknown member \"Bogus\": the object has no members at /pfcp/"),
-        "{octets}"
+    let octets = select(
+        &tree,
+        "/pfcp/Create PDR/0/Activate Predefined Rules/0/Bogus",
     );
+    let octets = octets.map_err(|error| error.kind());
+    assert_eq!(octets, Err(tree::ErrorKind::Scalar));
     // The header, and an IE kept as its octets, have their members
     let header = refused("/header/Sequence Numbr");
     assert!(

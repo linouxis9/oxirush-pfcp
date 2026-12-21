@@ -76,7 +76,7 @@ fn check_names_the_clause() {
     let said: Vec<String> = found.iter().map(ToString::to_string).collect();
     assert!(
         said.iter()
-            .any(|said| said.contains("Node ID is missing") && said.contains("7.5.2.1-1"))
+            .any(|said| said.contains("Node ID is missing") && said.contains("Table 7.5.2.1-1"))
     );
     assert!(said.iter().any(|said| said.contains(
         "CHID is set and CH is not (TS 29.244 8.2.3), at /pfcp/Create PDR/0/PDI/Local F-TEID"

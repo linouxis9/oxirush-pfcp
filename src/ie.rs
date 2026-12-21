@@ -65,19 +65,6 @@ pub type OwnedRawIe = RawIe<'static>;
 #[cfg(feature = "tree")]
 pub(crate) use oxirush_utils::fields::UNKNOWN_OCTETS;
 
-/// Whether an IE of `ie_type` may hold a key: one of a key, or a grouped IE that a table
-/// gives one, at any depth. No grouped IE holds one of its own type, at any depth.
-pub(crate) fn holds_secret(ie_type: u16) -> bool {
-    if crate::values_clauses::SECRETS.contains(&ie_type) {
-        return true;
-    }
-    let Some(info) = crate::registry::ie_type_info(ie_type) else {
-        return false;
-    };
-    let mut rows = info.tables.iter().flat_map(|table| table.rows.iter());
-    rows.any(|row| holds_secret(row.ie_type))
-}
-
 impl core::fmt::Debug for RawIe<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         let mut debug = f.debug_struct("RawIe");
@@ -86,7 +73,7 @@ impl core::fmt::Debug for RawIe<'_> {
             .field("enterprise_id", &self.enterprise_id)
             .field("length", &self.length);
         // Of a type of 3GPP whatever its Enterprise ID, which a tree may give it.
-        match holds_secret(self.ie_type) {
+        match oxirush_utils::tables::holds_secret::<crate::Pfcp>(self.ie_type) {
             true => debug.field("octets", &format_args!("{} octets", self.octets.len())),
             false => debug.field("octets", &self.octets),
         };

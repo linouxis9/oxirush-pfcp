@@ -449,7 +449,10 @@ fn an_error_of_the_codec_says_what_it_is() {
         other => panic!("{other}"),
     };
     let cut = fault(&[0x20, 1, 0, 6, 0, 0, 1, 0, 0, 0x60]);
-    assert!(cut.contains("2 octets") && texts[2].contains(&cut), "{cut}");
+    assert!(
+        cut.contains("found 2 octets") && texts[2].contains(&cut),
+        "{cut}"
+    );
     let long = fault(&[0x20, 1, 0, 9, 0, 0, 1, 0, 0, 0x60, 0, 9, 1]);
     assert!(
         long.contains("invalid length of IE type 96: expected at most 1, found 9"),

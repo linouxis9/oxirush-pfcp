@@ -405,7 +405,7 @@ impl Node {
             } => {
                 let offending = match fault {
                     crate::IeFault::Length { ie_type, .. } => Some(*ie_type),
-                    crate::IeFault::HeaderCut { .. } => None,
+                    _ => None,
                 };
                 (Some(*header), *message_type, offending)
             }

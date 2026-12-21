@@ -20,6 +20,7 @@ ROOT = os.getcwd()
 COPY = os.path.join(ROOT, 'target', 'mutant')
 UTILS_COPY = os.path.join(ROOT, 'target', 'mutant-utils')
 UTILS = 'oxirush-utils/'
+UTILS_GIT = 'https://github.com/linouxis9/oxirush-utils'
 TARGET = os.path.join(ROOT, 'target', 'mutants')
 
 
@@ -65,7 +66,7 @@ def main():
         if path.startswith(UTILS):
             utils_copy()
             target = os.path.join(UTILS_COPY, path[len(UTILS):])
-            command += ['--config', f'patch.crates-io.oxirush-utils.path="{UTILS_COPY}"']
+            command += ['--config', f'patch."{UTILS_GIT}".oxirush-utils.path="{UTILS_COPY}"']
         else:
             target = os.path.join(COPY, path)
         text = open(target, encoding='utf-8').read()

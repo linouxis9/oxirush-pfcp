@@ -4,6 +4,13 @@ All notable changes to `oxirush-pfcp` are recorded here.
 
 ## 0.2.0 - unreleased
 
+### Security
+
+- `Debug` of an IE that has a wrong length, or that is kept as octets, shows no part of a
+  key or a password. Neither does the error for a tree with a list in the place of an
+  object. 0.1.0 can show one in these cases. If 0.1.0 wrote them to a log, look for keys
+  and passwords in that log.
+
 ### Added
 
 - Each row of a message or of a grouped IE has `set_<row>()`, which gives it its value
@@ -34,6 +41,10 @@ All notable changes to `oxirush-pfcp` are recorded here.
 
 ### Changed
 
+- Breaking: the `id` of a table, and so the `clause` of a `Deviation` that names a
+  table, has the word "Table": `"Table 7.5.2.2-1"`, where 0.1 had `"7.5.2.2-1"`.
+- Breaking: `IeTypeInfo` has the field `secret`: whether an IE of the type can hold a key
+  or a password.
 - Breaking: the trait `Check` is gone. `deviations()` is a method of `Codec`.
 - Breaking: `new()` takes a mandatory row that is a list as its values, in any
   collection or iterator: `SessionEstablishmentRequest::new_n4(node, f_seid, pdr, far)`

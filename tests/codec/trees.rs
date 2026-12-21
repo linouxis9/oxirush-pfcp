@@ -155,7 +155,7 @@ fn the_fqdn_of_an_smf_set_id_as_its_name() {
         assert_eq!(Message::from_tree(&written).unwrap(), message);
     }
     for name in ["", "smf..set", &"a".repeat(254)] {
-        assert_eq!(Fqdn::new(name), None, "{name:?}");
+        assert!(Fqdn::new(name).is_err(), "{name:?}");
     }
     // Decoded: the spare octet, then the labels, the rest of the IE
     let decoded = SmfSetId::decode(b"\x00\x03smf\x03set").unwrap();
@@ -614,8 +614,12 @@ fn keys_are_not_printed() {
         proxy_authen_response_value: Some(SecretLv8(b"secret".into())),
         ..Default::default()
     };
+    // With a wrong length, a part of the password is in another field
     let printed = format!("{authentication:?}");
-    assert!(printed.contains("616c696365"), "{printed}");
+    assert!(
+        printed.contains("proxy_authen_name_value: 6 octets"),
+        "{printed}"
+    );
     assert!(
         !printed.contains("736563726574") && !printed.contains("secret"),
         "{printed}"
@@ -1090,7 +1094,7 @@ fn an_error_of_a_tree_prints_no_key() {
         assert!(!error.contains("736563726574"), "{written}: {error}");
     }
     // What holds no key is still shown
-    let written = establishment(r#"{"Create FAR": {"FAR ID": 1}}"#);
+    let written = establishment(r#"{"Create FAR": "FAR ID"}"#);
     let error = Message::from_tree(&serde_json::from_str(&written).unwrap()).unwrap_err();
     assert!(error.to_string().contains("FAR ID"), "{error}");
 }

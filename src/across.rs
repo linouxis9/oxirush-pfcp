@@ -207,7 +207,8 @@ pub(crate) fn create_mar(
                     };
                     let rule =
                         "the Priority value is not allowed with the Steering Mode of its MAR";
-                    let mut deviation = Deviation::new(at, "7.5.2.8-2", DeviationKind::Rule(rule));
+                    let mut deviation =
+                        Deviation::new(at, "Table 7.5.2.8-2", DeviationKind::Rule(rule));
                     deviation.cause = context.cause(false);
                     deviation.ie_type = Some(crate::Priority::IE_TYPE);
                     found.push(deviation);
@@ -245,7 +246,11 @@ pub(crate) fn create_mar(
         .and_then(|(first, second)| priority(&first.priority).zip(priority(&second.priority)));
     if both.is_some_and(|(first, second)| first == second) {
         let rule = "the two accesses of a MAR have the same Priority value";
-        found.push(Deviation::new(path, "7.5.2.8-2", DeviationKind::Rule(rule)));
+        found.push(Deviation::new(
+            path,
+            "Table 7.5.2.8-2",
+            DeviationKind::Rule(rule),
+        ));
     }
 }
 

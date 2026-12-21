@@ -46,7 +46,7 @@ fn an_ie_of_a_feature_that_was_not_announced() {
         told(&request, &Known::default().with_up_features(&none)),
         [(
             "/pfcp/Create URR/0/Number of Reports".to_string(),
-            "7.5.2.4-1",
+            "Table 7.5.2.4-1",
             excluded
         )]
     );
@@ -85,7 +85,7 @@ fn several_ies_of_a_feature_that_was_not_announced() {
         told(&two, &Known::default().with_up_features(&none)),
         [(
             "/pfcp/Create PDR/0/PDI/UE IP address".to_string(),
-            "7.5.2.2-2",
+            "Table 7.5.2.2-2",
             repeated
         )]
     );
@@ -115,8 +115,11 @@ fn the_cp_features_of_an_association_message() {
         let kind = DeviationKind::Excluded { ie_type: 178 };
         [("/pfcp/Alternative SMF IP Address".to_string(), table, kind)]
     };
-    assert_eq!(setup(None), excluded("7.4.4.1-1"));
-    assert_eq!(setup(Some(tree!({"LOAD": true}))), excluded("7.4.4.1-1"));
+    assert_eq!(setup(None), excluded("Table 7.4.4.1-1"));
+    assert_eq!(
+        setup(Some(tree!({"LOAD": true}))),
+        excluded("Table 7.4.4.1-1")
+    );
     assert_eq!(setup(Some(tree!({"SSET": true}))), []);
     assert_eq!(setup(Some(tree!({"LOAD": true, "SSET": true}))), []);
 
@@ -138,13 +141,13 @@ fn the_cp_features_of_an_association_message() {
     assert_eq!(update(None, &Known::default()), []);
     assert_eq!(
         update(None, &Known::default().with_cp_features(&none)),
-        excluded("7.4.4.3-1")
+        excluded("Table 7.4.4.3-1")
     );
     assert_eq!(update(None, &Known::default().with_cp_features(&mpas)), []);
     let load = Some(tree!({"LOAD": true}));
     assert_eq!(
         update(load, &Known::default().with_cp_features(&mpas)),
-        excluded("7.4.4.3-1")
+        excluded("Table 7.4.4.3-1")
     );
 }
 
@@ -290,7 +293,7 @@ fn a_created_pdr_for_each_pdr_that_asks_for_an_allocation() {
 
     // No Created PDR for PDR 1 nor for PDR 3; PDR 2 asked for nothing
     let none = response_with(ESTABLISHED, ACCEPTED, tree!({}));
-    let absent = missing("/pfcp/Created PDR", "7.5.3.1-1", 8);
+    let absent = missing("/pfcp/Created PDR", "Table 7.5.3.1-1", 8);
     assert_eq!(more(&none, &known), [absent.clone(), absent.clone()]);
     assert_eq!(more(&none, &Known::default()), []);
     // A response that rejects the request creates nothing
@@ -309,7 +312,7 @@ fn a_created_pdr_for_each_pdr_that_asks_for_an_allocation() {
     assert_eq!(
         more(&empty, &known),
         [
-            missing("/pfcp/Created PDR/1/F-TEID", "7.5.3.2-1", 21),
+            missing("/pfcp/Created PDR/1/F-TEID", "Table 7.5.3.2-1", 21),
             absent
         ]
     );
@@ -339,13 +342,17 @@ fn what_a_modification_response_returns_for_an_allocation() {
         )
     };
     let none = response_with(MODIFIED, ACCEPTED, tree!({}));
-    let endpoint = missing("/pfcp/Created~1Updated Traffic Endpoint", "7.5.5.1-1", 128);
+    let endpoint = missing(
+        "/pfcp/Created~1Updated Traffic Endpoint",
+        "Table 7.5.5.1-1",
+        128,
+    );
     assert_eq!(
         more(&none, &known),
         [
             endpoint.clone(),
             endpoint,
-            missing("/pfcp/Updated PDR", "7.5.5.1-1", 256)
+            missing("/pfcp/Updated PDR", "Table 7.5.5.1-1", 256)
         ]
     );
     let prefix = tree!({"V6": true, "IPv6 address": "2001:db8::"});
@@ -364,7 +371,7 @@ fn what_a_modification_response_returns_for_an_allocation() {
         more(&all, &known),
         [missing(
             "/pfcp/Created~1Updated Traffic Endpoint/1/UE IP Address",
-            "7.5.3.5-1",
+            "Table 7.5.3.5-1",
             93
         )]
     );
@@ -390,7 +397,7 @@ fn the_bridge_information_that_a_request_asks_for() {
     };
     let info = "/pfcp/Created Bridge~1Router Info";
     let none = response_with(ESTABLISHED, ACCEPTED, tree!({}));
-    assert_eq!(more(&none, &known), [missing(info, "7.5.3.1-1", 195)]);
+    assert_eq!(more(&none, &known), [missing(info, "Table 7.5.3.1-1", 195)]);
     let created = |info: tree::Value| {
         response_with(
             ESTABLISHED,
@@ -402,13 +409,13 @@ fn the_bridge_information_that_a_request_asks_for() {
     // An IE of no length reads as an IE that is absent (§8.1.2)
     assert_eq!(
         more(&created(tree!({})), &known),
-        [missing(info, "7.5.3.1-1", 195)]
+        [missing(info, "Table 7.5.3.1-1", 195)]
     );
     assert_eq!(
         more(&created(tree!({"Port Number": 7})), &known),
         [missing(
             &format!("{info}/5GS User Plane Node ID"),
-            "7.5.3.6-1",
+            "Table 7.5.3.6-1",
             198
         )]
     );
@@ -417,7 +424,11 @@ fn the_bridge_information_that_a_request_asks_for() {
             &created(tree!({"5GS User Plane Node ID": node.clone()})),
             &known
         ),
-        [missing(&format!("{info}/Port Number"), "7.5.3.6-1", 196)]
+        [missing(
+            &format!("{info}/Port Number"),
+            "Table 7.5.3.6-1",
+            196
+        )]
     );
     let whole = created(tree!({"Port Number": 7, "5GS User Plane Node ID": node.clone()}));
     assert_eq!(more(&whole, &known), []);
@@ -425,7 +436,11 @@ fn the_bridge_information_that_a_request_asks_for() {
     let kept = created(tree!({"5GS User Plane Node ID": {"octets": "00"}}));
     assert_eq!(
         more(&kept, &known),
-        [missing(&format!("{info}/Port Number"), "7.5.3.6-1", 196)]
+        [missing(
+            &format!("{info}/Port Number"),
+            "Table 7.5.3.6-1",
+            196
+        )]
     );
     let wide = created(tree!({"Port Number": 0x1_0000, "5GS User Plane Node ID": node}));
     let rule = DeviationKind::Rule("the Port Number of a bridge is more than 16 bits");
@@ -1355,7 +1370,7 @@ fn the_bridge_information_beside_another_kept_as_octets() {
         let path = format!("/pfcp/Created Bridge~1Router Info/{nth}/Port Number");
         let missing = DeviationKind::ConditionalMissing { ie_type: 196 };
         assert!(
-            more(&response, &known).contains(&(path.clone(), "7.5.3.6-1", missing)),
+            more(&response, &known).contains(&(path.clone(), "Table 7.5.3.6-1", missing)),
             "{:?}",
             more(&response, &known)
         );

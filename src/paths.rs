@@ -207,7 +207,7 @@ mod tests {
             r#"Message("PFCP Heartbeat Request")"#
         );
         let ies = Paths.member(&message, "ies", Some(&heartbeat["ies"]));
-        assert_eq!(alloc::format!("{ies:?}"), r#"Ies("7.4.2.1-1")"#);
+        assert_eq!(alloc::format!("{ies:?}"), r#"Ies("Table 7.4.2.1-1")"#);
         // The header is no table of IEs: its fields are scalars
         let header = Paths.member(&message, "header", Some(&heartbeat["header"]));
         assert_eq!(alloc::format!("{header:?}"), "Header");

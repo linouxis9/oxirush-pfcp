@@ -344,9 +344,14 @@ impl fmt::Display for Deviation {
 /// response to a session establishment, modification or deletion, or a session report
 /// (clauses 7.5.3, 7.5.5, 7.5.7, 7.5.8).
 pub(crate) fn of_the_up_function(table: &str) -> bool {
-    ["7.5.3.", "7.5.5.", "7.5.7.", "7.5.8."]
-        .iter()
-        .any(|clause| table.starts_with(clause))
+    [
+        "Table 7.5.3.",
+        "Table 7.5.5.",
+        "Table 7.5.7.",
+        "Table 7.5.8.",
+    ]
+    .iter()
+    .any(|clause| table.starts_with(clause))
 }
 
 /// Where a check is: the interface, and how the receiver takes the mandatory IEs of the
@@ -492,7 +497,7 @@ const WITH_REJECTION: [u16; 6] = [19, 60, 40, 51, 54, 114];
 /// Alternative SMF IP Address of a Session Report Response is (Table 7.5.9.1-1, §5.22.2);
 /// the other is the address kept for the session.
 const WITH_CAUSE: [(&str, u16, CauseValue, usize); 1] =
-    [("7.5.9.1-1", 178, CauseValue::RedirectionRequested, 1)];
+    [("Table 7.5.9.1-1", 178, CauseValue::RedirectionRequested, 1)];
 
 /// How many IEs of a row a response with the rejection Cause `cause` may have.
 fn with_rejection(table: &str, row: &Row, cause: CauseValue) -> usize {

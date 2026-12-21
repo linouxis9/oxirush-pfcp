@@ -814,7 +814,7 @@ pfcp_octets! {
     /// is that of a Network Instance: "the full APN/DNN with both the APN/DNN Network
     /// Identifier and APN/DNN Operator Identifier".
     ApnDnn "APN/DNN" "8.2.117" [name] check(this, path, found) {
-        flag_rule(!full_apn(&this.0), path, "8.2.117", "an APN/DNN without its Operator Identifier, three labels that end with gprs, after its Network Identifier", found);
+        flag_rule(!is_full_apn(&this.0), path, "8.2.117", "an APN/DNN without its Operator Identifier, three labels that end with gprs, after its Network Identifier", found);
     };
     /// Port Management Information Container (§8.2.144).
     PortManagementInformationContainer "Port Management Information" "8.2.144";
@@ -837,7 +837,7 @@ pfcp_octets! {
     /// Metadata (§8.2.219): "an octet string set to base64-encoded characters as
     /// specified in clause 5.5.2 of TS 29.571".
     Metadata "Metadata" "8.2.219" check(this, path, found) {
-        flag_rule(!base64(&this.0), path, "8.2.219", "a Metadata that is not base64-encoded characters", found);
+        flag_rule(!is_base64(&this.0), path, "8.2.219", "a Metadata that is not base64-encoded characters", found);
     };
     /// TL-Container (§8.2.230).
     TlContainer "TL-Container Information" "8.2.230";

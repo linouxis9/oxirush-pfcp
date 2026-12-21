@@ -452,7 +452,7 @@ impl<'a> Message<'a> {
     /// let known = Known::default().with_up_features(&features);
     /// let found = response.check_with(Interfaces::N4, &known);
     /// assert_eq!(found[0].path, "/pfcp/Update BAR/DL Buffering Duration");
-    /// assert_eq!(found[0].clause, "7.5.9.2-1");
+    /// assert_eq!(found[0].clause, "Table 7.5.9.2-1");
     /// # Ok(())
     /// # }
     /// ```

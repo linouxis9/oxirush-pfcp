@@ -53,13 +53,13 @@ pub static POOL: LazyLock<Pool> = LazyLock::new(|| {
     let mut names = Vec::new();
     for message in &messages {
         for (path, value) in tree::paths(&message.to_tree()) {
-            if let Value::String(text) = &value {
+            if let Value::String(text) = value {
                 names.push(text.to_string());
             }
             let last = path.rsplit('/').next().unwrap_or_default().to_owned();
             let seen = values.entry(last).or_default();
-            if seen.len() < 64 && !seen.contains(&value) {
-                seen.push(value);
+            if seen.len() < 64 && !seen.contains(value) {
+                seen.push(value.clone());
             }
         }
     }
@@ -176,7 +176,7 @@ impl Leaf {
             Leaf::Hex(octets) => Value::from(hex(octets)),
             Leaf::Octets(octets) => {
                 let mut held = tree::Map::new();
-                held.insert("octets".into(), Value::from(hex(octets)));
+                held.insert("octets", Value::from(hex(octets)));
                 Value::Object(held)
             }
             Leaf::Bool(flag) => Value::from(*flag),

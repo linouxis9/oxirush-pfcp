@@ -80,7 +80,7 @@ impl Kind {
 /// let rules = SessionRules::new();
 /// let found = request.check_with(Interfaces::N4, &Known::default().with_session(&rules));
 /// assert_eq!(found[0].path, "/pfcp/Remove FAR/0/FAR ID");
-/// assert_eq!(found[0].to_string(), "the session has no FAR with this ID (TS 29.244 7.5.4.7-1), at /pfcp/Remove FAR/0/FAR ID");
+/// assert_eq!(found[0].to_string(), "the session has no FAR with this ID (TS 29.244 Table 7.5.4.7-1), at /pfcp/Remove FAR/0/FAR ID");
 /// # Ok(())
 /// # }
 /// ```

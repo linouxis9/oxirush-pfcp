@@ -118,8 +118,8 @@ pfcp_layout! {
         let (one, two) = match (this.redirect_address_type.value(), first, other) {
             (0 | 6, Some(first), _) => (!v4(first), false),
             (1 | 7, Some(first), _) => (!v6(first), false),
-            (2, Some(first), _) => (!first.text().is_some_and(url), false),
-            (3, Some(first), _) => (!first.text().is_some_and(sip_uri), false),
+            (2, Some(first), _) => (!first.text().is_some_and(is_url), false),
+            (3, Some(first), _) => (!first.text().is_some_and(is_sip_uri), false),
             (4 | 8, Some(first), Some(other)) => (false, !(v4(first) && v6(other) || v6(first) && v4(other))),
             _ => (false, false),
         };
@@ -206,8 +206,8 @@ pfcp_layout! {
         // Value shall comply with the HTTP header field format (see clause 5 of IETF RFC
         // 9110)".
         let http = this.header_type == HeaderType::Http;
-        flag_rule(http && !http_field_name(&this.header_field_name.0), path, "8.2.67", "a Header Field Name that is no field name of HTTP", found);
-        flag_rule(http && !http_field_value(&this.header_field_value.0), path, "8.2.67", "a Header Field Value that is no field value of HTTP", found);
+        flag_rule(http && !is_http_field_name(&this.header_field_name.0), path, "8.2.67", "a Header Field Name that is no field name of HTTP", found);
+        flag_rule(http && !is_http_field_value(&this.header_field_value.0), path, "8.2.67", "a Header Field Value that is no field value of HTTP", found);
     }
 }
 
@@ -527,7 +527,9 @@ pfcp_layout! {
     /// L2TP User Authentication (§8.2.187): the Proxy Authen Type, then the name, the
     /// challenge, the response and the ID that its flags announce, each as the Attribute
     /// Value of its AVP (IETF RFC 2661). The response is the password of PAP in clear, or
-    /// what CHAP makes of it: `Debug` does not print it.
+    /// what CHAP makes of it: `Debug` does not print it. With a wrong length, a part of it
+    /// is in another field, so `Debug` prints only the size of the name, the challenge and
+    /// the ID. Read their values in the fields.
     pub struct L2tpUserAuthentication<'a> "8.2.187" {
         fields { proxy_authen_type_value "Proxy Authen Type Value": u16 }
         flags(u8) { pai "PAI": 4, par "PAR": 3, pac "PAC": 2, pan "PAN": 1 }
@@ -658,11 +660,6 @@ pfcp_octets! {
     /// Tunnel Password (§8.2.212): a password, a UTF8String, whose tree is its text.
     TunnelPassword "Tunnel Password value" "8.2.212" [password];
 }
-
-/// The IE types whose content is a key or a password, which the `Debug` of an IE kept as
-/// octets does not print: L2TP User Authentication, Tunnel Password, HMAC Key (STAMP), Key
-/// ID and Shared Secret.
-pub(crate) const SECRETS: [u16; 4] = [278, 313, 391, 393];
 
 pfcp_layout! {
     /// Trace Information (§8.2.108): the PLMN of the trace, as TS 29.274 writes MCC and MNC,
@@ -857,7 +854,7 @@ impl<'a> Codec<'a> for FqCsid<'a> {
         // Session Deletion Request", which has no FQ-CSID: the Session Set Deletion
         // Request, and the Session Change Info of a Session Set Modification Request, of a
         // set of sessions too.
-        let sets = ["7.4.6.1-1", "7.4.7.1-2"];
+        let sets = ["Table 7.4.6.1-1", "Table 7.4.7.1-2"];
         let rule =
             "more than one PDN Connection Set Identifier outside a request of a set of sessions";
         flag_rule(
@@ -875,7 +872,7 @@ impl<'a> Codec<'a> for FqCsid<'a> {
             && self.node_type.is_some();
         let rule = "an FQ-CSID of no PDN Connection Set Identifier with a Node-ID Type or a Node-Address other than zeros, or no Node Type";
         flag_rule(
-            self.csids.is_empty() && table == "7.5.4.1-1" && !removal,
+            self.csids.is_empty() && table == "Table 7.5.4.1-1" && !removal,
             path,
             "8.2.43",
             rule,

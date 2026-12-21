@@ -120,41 +120,41 @@ macro_rules! rows {
 }
 
 rows! {
-    "7.4.4.1-1" "Alternative SMF IP Address" CP ["SSET", "MPAS"];
-    "7.4.4.1-1" "SMF Set ID" CP ["MPAS"];
-    "7.4.4.2-1" "Alternative SMF IP Address" CP ["SSET", "MPAS"];
-    "7.4.4.2-1" "SMF Set ID" CP ["MPAS"];
-    "7.4.4.3-1" "Alternative SMF IP Address" CP ["SSET", "MPAS"];
-    "7.4.4.3-1" "SMF Set ID" CP ["MPAS"];
-    "7.5.2.1-1" "DSCP to PPI Control Information" UP ["EPPPI"];
-    "7.5.2.2-2" "UE IP address" UP ["IP6PL"] several;
-    "7.5.2.2-2" "Traffic Endpoint ID" UP ["MTE"] several;
-    "7.5.2.3-2" "Extended Transport Level Marking" UP ["PSITLM"];
-    "7.5.2.3-2" "Header Handling Control Rule" UP ["USHPH"];
-    "7.5.2.3-2" "On-path N6 Connection Information" UP ["CONUDP", "UDPOPT"];
-    "7.5.2.4-1" "Number of Reports" UP ["NORP"];
-    "7.5.2.4-1" "Exempted Application ID for Quota Action" UP ["QUASF"];
-    "7.5.2.4-1" "Exempted SDF Filter for Quota Action" UP ["QUASF"];
-    "7.5.2.6-1" "Suggested Buffering Packets Count" UP ["UDBC"];
-    "7.5.2.6-1" "DL Buffering Duration" UP ["DBDM"];
-    "7.5.2.6-1" "DL Buffering Suggested Packet Count" UP ["DBDM"];
-    "7.5.2.7-1" "UE IP address" UP ["IP6PL"] several;
-    "7.5.2.7-1" "QFI" UP ["MTE"];
-    "7.5.2.9-1" "Direct Reporting Information" UP ["DRQOS"];
-    "7.5.3.2-1" "UE IP Address" UP ["IP6PL"] several;
-    "7.5.3.5-1" "UE IP Address" UP ["IP6PL"] several;
-    "7.5.4.11-1" "Suggested Buffering Packets Count" UP ["UDBC"];
-    "7.5.4.11-1" "DL Buffering Duration" UP ["DBDM"];
-    "7.5.4.11-1" "DL Buffering Suggested Packet Count" UP ["DBDM"];
-    "7.5.4.13-1" "UE IP address" UP ["IP6PL"] several;
-    "7.5.4.13-1" "QFI" UP ["MTE"];
-    "7.5.4.18-1" "Direct Reporting Information" UP ["DRTSC"];
-    "7.5.5.1-1" "Packet Rate Status Report" UP ["CIOT"];
-    "7.5.5.5-1" "UE IP Address" UP ["IP6PL"] several;
-    "7.5.7.1-1" "Packet Rate Status Report" UP ["CIOT"];
-    "7.5.8.2-1" "DL Data Packets Size" UP ["MT-EDT"];
-    "7.5.9.2-1" "DL Buffering Duration" UP ["DLBD"];
-    "7.5.9.2-1" "Suggested Buffering Packets Count" UP ["UDBC"];
+    "Table 7.4.4.1-1" "Alternative SMF IP Address" CP ["SSET", "MPAS"];
+    "Table 7.4.4.1-1" "SMF Set ID" CP ["MPAS"];
+    "Table 7.4.4.2-1" "Alternative SMF IP Address" CP ["SSET", "MPAS"];
+    "Table 7.4.4.2-1" "SMF Set ID" CP ["MPAS"];
+    "Table 7.4.4.3-1" "Alternative SMF IP Address" CP ["SSET", "MPAS"];
+    "Table 7.4.4.3-1" "SMF Set ID" CP ["MPAS"];
+    "Table 7.5.2.1-1" "DSCP to PPI Control Information" UP ["EPPPI"];
+    "Table 7.5.2.2-2" "UE IP address" UP ["IP6PL"] several;
+    "Table 7.5.2.2-2" "Traffic Endpoint ID" UP ["MTE"] several;
+    "Table 7.5.2.3-2" "Extended Transport Level Marking" UP ["PSITLM"];
+    "Table 7.5.2.3-2" "Header Handling Control Rule" UP ["USHPH"];
+    "Table 7.5.2.3-2" "On-path N6 Connection Information" UP ["CONUDP", "UDPOPT"];
+    "Table 7.5.2.4-1" "Number of Reports" UP ["NORP"];
+    "Table 7.5.2.4-1" "Exempted Application ID for Quota Action" UP ["QUASF"];
+    "Table 7.5.2.4-1" "Exempted SDF Filter for Quota Action" UP ["QUASF"];
+    "Table 7.5.2.6-1" "Suggested Buffering Packets Count" UP ["UDBC"];
+    "Table 7.5.2.6-1" "DL Buffering Duration" UP ["DBDM"];
+    "Table 7.5.2.6-1" "DL Buffering Suggested Packet Count" UP ["DBDM"];
+    "Table 7.5.2.7-1" "UE IP address" UP ["IP6PL"] several;
+    "Table 7.5.2.7-1" "QFI" UP ["MTE"];
+    "Table 7.5.2.9-1" "Direct Reporting Information" UP ["DRQOS"];
+    "Table 7.5.3.2-1" "UE IP Address" UP ["IP6PL"] several;
+    "Table 7.5.3.5-1" "UE IP Address" UP ["IP6PL"] several;
+    "Table 7.5.4.11-1" "Suggested Buffering Packets Count" UP ["UDBC"];
+    "Table 7.5.4.11-1" "DL Buffering Duration" UP ["DBDM"];
+    "Table 7.5.4.11-1" "DL Buffering Suggested Packet Count" UP ["DBDM"];
+    "Table 7.5.4.13-1" "UE IP address" UP ["IP6PL"] several;
+    "Table 7.5.4.13-1" "QFI" UP ["MTE"];
+    "Table 7.5.4.18-1" "Direct Reporting Information" UP ["DRTSC"];
+    "Table 7.5.5.1-1" "Packet Rate Status Report" UP ["CIOT"];
+    "Table 7.5.5.5-1" "UE IP Address" UP ["IP6PL"] several;
+    "Table 7.5.7.1-1" "Packet Rate Status Report" UP ["CIOT"];
+    "Table 7.5.8.2-1" "DL Data Packets Size" UP ["MT-EDT"];
+    "Table 7.5.9.2-1" "DL Buffering Duration" UP ["DLBD"];
+    "Table 7.5.9.2-1" "Suggested Buffering Packets Count" UP ["UDBC"];
 }
 
 /// Defines `NAMED`, the features that the rows use, and `announced`, which reads each of
@@ -415,7 +415,7 @@ pub(crate) fn against(
             if !accepted {
                 return;
             }
-            let table = "7.5.3.1-1";
+            let table = "Table 7.5.3.1-1";
             if let Some(row) = row(CreatedPdr::IE_TYPE) {
                 let asked = asked_pdrs(&request.create_pdr);
                 let returned = returns(&**answer, &answer.created_pdr, returned_pdr);
@@ -449,12 +449,12 @@ pub(crate) fn against(
                 let port = value_path(info, &first, PortNumber::IE_TYPE);
                 if info.port_number.is_none() && !keeps(info, PortNumber::IE_TYPE) {
                     let kind = missing(PortNumber::IE_TYPE);
-                    found.push(Deviation::new(port, "7.5.3.6-1", kind));
+                    found.push(Deviation::new(port, "Table 7.5.3.6-1", kind));
                 }
                 let node_id = FiveGsUserPlaneNodeId::IE_TYPE;
                 if info.n5gs_user_plane_node_id.is_none() && !keeps(info, node_id) {
                     let node = at(&first, "5GS User Plane Node ID", None);
-                    found.push(Deviation::new(node, "7.5.3.6-1", missing(node_id)));
+                    found.push(Deviation::new(node, "Table 7.5.3.6-1", missing(node_id)));
                 }
                 // "if the BII flag was set to 1 in the Create Bridge/Router Info IE ... it
                 // shall be encoded as an Unsigned16 binary integer value in octets 7 and
@@ -469,7 +469,7 @@ pub(crate) fn against(
         (Body::SessionModificationRequest(request), Body::SessionModificationResponse(answer))
             if accepted =>
         {
-            let table = "7.5.5.1-1";
+            let table = "Table 7.5.5.1-1";
             if let Some(row) = row(CreatedPdr::IE_TYPE) {
                 let asked = asked_pdrs(&request.create_pdr);
                 let returned = returns(&**answer, &answer.created_pdr, returned_pdr);

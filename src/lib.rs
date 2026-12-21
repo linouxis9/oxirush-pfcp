@@ -153,10 +153,6 @@ impl oxirush_utils::tables::Protocol for Pfcp {
     fn placeable(ie_type: u16, content: &[u8]) -> bool {
         !content.is_empty() && ie_type < VENDOR
     }
-
-    fn holds_secret(ie_type: u16) -> bool {
-        ie::holds_secret(ie_type)
-    }
 }
 
 pub use oxirush_utils::tables::{Missing, WrongMessage};

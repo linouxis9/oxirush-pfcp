@@ -224,12 +224,12 @@ fn ie_types() {
         // An IE type of several tables, one for each place, names each of them.
         for other in places.split(',').skip(1).map(str::trim) {
             let table = other.strip_prefix("Table ").unwrap_or(other);
-            if !info.tables.iter().any(|known| known.id == table) {
+            if !info.tables.iter().any(|known| number(known) == table) {
                 problems.push(format!("IE type {ie_type} {name}: {other} in the document, and the crate has no such table of it"));
             }
         }
         let (grouped, clause) = match place.split_once(' ') {
-            Some(("Table", table)) => (true, table),
+            Some(("Table", _)) => (true, place),
             Some(("Clause", clause)) => (false, clause),
             _ => (false, ""),
         };
@@ -304,7 +304,11 @@ fn ie_type_of(cell: &str, table: &str) -> Option<u16> {
         .filter(|info| base(info.name) == key(cell))
         .max_by_key(|info| {
             common(
-                info.clause.split('-').next().unwrap(),
+                info.clause
+                    .trim_start_matches("Table ")
+                    .split('-')
+                    .next()
+                    .unwrap(),
                 table.split('-').next().unwrap(),
             )
         })
@@ -337,6 +341,11 @@ type CrateRow = (
     Repeat,
     Cell<bool>,
 );
+
+/// The number of a table, such as `7.5.2.2-1`.
+fn number(table: &'static Table) -> &'static str {
+    table.id.trim_start_matches("Table ")
+}
 
 /// The tables of clause 7: each row, with its name, its presence, its interfaces, its IE
 /// type and how many IEs of it may be there, in the order of the table; a field that
@@ -407,7 +416,7 @@ fn tables() {
         .iter()
         .map(|info| info.table)
         .chain(IE_TYPES.iter().flat_map(|info| info.tables.iter().copied()))
-        .map(|table| (table.id, table))
+        .map(|table| (number(table), table))
         .collect();
     for (id, table) in &crate_tables {
         // Version Not Supported Response has no IE and no table: its clause stands for one.
@@ -418,7 +427,7 @@ fn tables() {
     }
     let messages: BTreeMap<&str, u8> = MESSAGE_TYPES
         .iter()
-        .map(|info| (info.table.id, info.message_type))
+        .map(|info| (number(info.table), info.message_type))
         .collect();
     for (id, (title, ie_type, rows)) in &document {
         let Some(table) = crate_tables.get(id) else {
@@ -1057,7 +1066,7 @@ fn place(table: &'static Table, id: &str, name: &str, chain: &mut Vec<&'static R
     if let Some(row) = table
         .rows
         .iter()
-        .find(|row| table.id == id && row.name == name)
+        .find(|row| number(table) == id && row.name == name)
     {
         chain.push(row);
         return true;
@@ -1216,7 +1225,8 @@ fn row_features() {
     let crates: Vec<_> = FEATURE_ROWS
         .iter()
         .map(|(table, name, cp, features, several)| {
-            (*table, *name, *cp, features.to_vec(), *several)
+            let table = table.trim_start_matches("Table ");
+            (table, *name, *cp, features.to_vec(), *several)
         })
         .collect();
     if rows != crates {
@@ -1288,7 +1298,9 @@ fn row_features() {
                 let found = message_at(info, &chain, &ies).check_with(interface, &known);
                 let found = found.into_iter();
                 found
-                    .filter(|found| found.kind == kind && found.clause == table)
+                    .filter(|found| {
+                        found.kind == kind && found.clause.trim_start_matches("Table ") == table
+                    })
                     .count()
             });
             lengths.max().unwrap_or(0)
@@ -2057,14 +2069,14 @@ fn notes() {
                 let rows = MESSAGE_TYPES
                     .iter()
                     .map(|info| info.table)
-                    .find(|known| known.id == table)
+                    .find(|known| number(known) == table)
                     .map_or(&[][..], |known| known.rows);
                 let of = rows
                     .iter()
                     .find(|known| known.name == row)
                     .and_then(|known| ie_type_info(known.ie_type))
                     .map(|info| info.clause);
-                if of != crate_has.strip_prefix("Table ") {
+                if of != Some(crate_has) {
                     problems.push(format!(
                         "erratum {name}: the row {row} of Table {table} is of {of:?} in the crate"
                     ));

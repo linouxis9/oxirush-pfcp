@@ -311,7 +311,7 @@ fn qaurr_and_a_query_urr_exclude_each_other() {
         found,
         [(
             "/pfcp/Query URR".to_string(),
-            "7.5.4.1-1",
+            "Table 7.5.4.1-1",
             DeviationKind::Excluded { ie_type: 77 },
             None
         )]
@@ -632,7 +632,10 @@ fn the_rows_whose_condition_is_checked() {
                 .map(move |row| (table.id, row.name))
         })
         .collect();
-    assert!(checked.contains(&("7.5.3.1-1", "UP F-SEID")), "{checked:?}");
+    assert!(
+        checked.contains(&("Table 7.5.3.1-1", "UP F-SEID")),
+        "{checked:?}"
+    );
     assert!(checked.iter().all(|(_, name)| !name.is_empty()));
     for info in MESSAGE_TYPES {
         for row in info.table.rows.iter().filter(|row| row.checked) {

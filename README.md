@@ -43,7 +43,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // check() reports nothing on N4. On Sxa, a Create PDR has no Precedence
     assert!(message.check(Interfaces::N4).is_empty());
     let on_sxa: Vec<_> = message.check(Interfaces::SXA).iter().map(ToString::to_string).collect();
-    let precedence = "Precedence is not on this interface (TS 29.244 7.5.2.2-1), \
+    let precedence = "Precedence is not on this interface (TS 29.244 Table 7.5.2.2-1), \
                       at /pfcp/Create PDR/0/Precedence";
     assert_eq!(on_sxa, [precedence]);
     Ok(())
@@ -52,11 +52,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Installation
 
+Version 0.2 is not released yet. Until then, take it from Git:
+
 ```toml
 [dependencies]
-oxirush-pfcp = { version = "0.2", features = ["tree", "endpoint"] }
+oxirush-pfcp = { git = "https://github.com/linouxis9/oxirush-pfcp", features = ["tree", "endpoint"] }
 hex = "0.4" # for the examples of this page
 ```
+
+The documentation on docs.rs is that of 0.1. For this version, run
+`cargo doc -p oxirush-pfcp --open`.
 
 | Feature | Adds | Needs |
 |---------|------|-------|
@@ -290,7 +295,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let request = Message::session(0x2001, 8, modification.with_create_pdr(pdr));
     let found: Vec<_> = request.check(Interfaces::N4).iter().map(ToString::to_string).collect();
     assert_eq!(found, [
-        "the mandatory PDR ID is missing (TS 29.244 7.5.2.2-1), at /pfcp/Create PDR/1/PDR ID: \
+        "the mandatory PDR ID is missing (TS 29.244 Table 7.5.2.2-1), at /pfcp/Create PDR/1/PDR ID: \
          the answer is \"Conditional IE missing\"",
         "the message changes PDR 3 more than once (TS 29.244 6.3.3.2), at /pfcp",
     ]);

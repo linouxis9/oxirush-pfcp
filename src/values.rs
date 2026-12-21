@@ -153,7 +153,7 @@ pfcp_layout! {
         // Endpoint IE and Update Traffic Endpoint IE", whose rows have it a source or a
         // destination, and "shall be set to "0" and ignored by the receiver" in the others;
         // and IPv6D "is only applicable to the UE IP address IE in" the same three.
-        let applicable = ["7.5.2.2-2", "7.5.2.7-1", "7.5.4.13-1"].contains(&table);
+        let applicable = ["Table 7.5.2.2-2", "Table 7.5.2.7-1", "Table 7.5.4.13-1"].contains(&table);
         if (address.sd || address.ipv6d) && !applicable {
             found.push(Deviation::new(path, "8.2.62", DeviationKind::SpareBits));
         }
@@ -579,13 +579,13 @@ impl<'a> Codec<'a> for NetworkInstance<'a> {
 impl oxirush_utils::tree::Tree for NetworkInstance<'_> {
     const NAME: &'static str = "Network Instance";
     fn to_tree(&self) -> oxirush_utils::tree::Value {
-        name_tree(&self.0, Self::FIELDS)
+        name_tree(&self.0, Self::FIELDS[0])
     }
     fn from_tree(
         value: &oxirush_utils::tree::Value,
         reading: &mut oxirush_utils::tree::Reading,
     ) -> Result<Self, oxirush_utils::tree::Refused> {
-        name_from_tree(value, reading, Self::FIELDS).map(|octets| Self(octets.into()))
+        name_from_tree(value, reading, Self::FIELDS[0]).map(|octets| Self(octets.into()))
     }
 }
 
@@ -832,8 +832,6 @@ macro_rules! pfcp_octets {
                     read
                 },
             });
-            /// Whether its octets are a key or a password.
-            const SECRET: bool = pfcp_octets!(@secret $($secret)?);
             /// Whether its octets are the labels of a name.
             #[cfg(feature = "tree")]
             const NAME_LABELS: bool = pfcp_octets!(@name $($secret)?);
@@ -852,6 +850,7 @@ macro_rules! pfcp_octets {
 
         impl<'a> Codec<'a> for $ty<'a> {
             type P = crate::Pfcp;
+            const SECRET: bool = pfcp_octets!(@secret $($secret)?);
 
             fn decode_with<'i, M: oxirush_utils::fields::MakeOctets<'i, 'a>>(octets: &'i [u8]) -> Option<Self> {
                 Some(Self(M::octets(octets)))
@@ -882,8 +881,8 @@ macro_rules! pfcp_octets {
             const NAME: &'static str = <$ty<'_> as crate::ie::IeType>::TYPE_NAME;
             fn to_tree(&self) -> oxirush_utils::tree::Value {
                 match (Self::NAME_LABELS, Self::TEXT) {
-                    (true, _) => crate::fields::name_tree(&self.0, Self::FIELDS),
-                    (false, true) => crate::fields::text_tree(&self.0, Self::FIELDS),
+                    (true, _) => crate::fields::name_tree(&self.0, Self::FIELDS[0]),
+                    (false, true) => crate::fields::text_tree(&self.0, Self::FIELDS[0]),
                     (false, false) => oxirush_utils::tree::octets(&self.0),
                 }
             }
@@ -894,7 +893,7 @@ macro_rules! pfcp_octets {
                 let octets = match (Self::SECRET, Self::NAME_LABELS, Self::TEXT) {
                     (true, _, true) => reading.secret(|reading| crate::fields::text_from_tree(value, reading, $name))?,
                     (true, ..) => reading.secret(|reading| reading.octets(value))?,
-                    (false, true, _) => crate::fields::name_from_tree(value, reading, Self::FIELDS)?,
+                    (false, true, _) => crate::fields::name_from_tree(value, reading, Self::FIELDS[0])?,
                     (false, false, true) => crate::fields::text_from_tree(value, reading, $name)?,
                     (false, false, false) => reading.octets(value)?,
                 };
