@@ -1206,8 +1206,8 @@ fn a_rule_that_a_request_creates_and_removes_is_gone() {
 }
 
 /// What one message holds of its own rules: an Update PDR is of a PDR of the session, two
-/// PDRs of the message have distinct SDF Filter IDs, a Create MAR forwards to FARs of the
-/// session, and a PDI of a traffic endpoint without QFIs, or with no QFI itself, has
+/// PDRs of the message have distinct SDF Filter IDs, the FAR IDs and URR IDs of a MAR are of
+/// rules of the session, and a PDI of a traffic endpoint without QFIs, or with no QFI itself, has
 /// nothing excluded.
 #[test]
 fn the_rules_of_one_message_hold_together() {
@@ -1247,6 +1247,56 @@ fn the_rules_of_one_message_hold_together() {
             "the ID refers to no FAR of the session"
         )]
     );
+    // An Update MAR changes an access that the MAR has, or adds one; both have a FAR ID and
+    // URR IDs, as an access of a Create MAR
+    let of = |far: u32, urr: u32| tree!({"FAR ID": far, "Weight": 1, "URR ID": [urr]});
+    let mars = |known: u32| {
+        modification_of(tree!({
+            "Create MAR": [{"MAR ID": 1, "3GPP Access Forwarding Action Information": of(known, known)}],
+            "Update MAR": [
+                {
+                    "MAR ID": 1,
+                    "Update 3GPP Access Forwarding Action Information": of(known, known),
+                    "Update Non-3GPP Access Forwarding Action Information": of(known, known),
+                },
+                {
+                    "MAR ID": 1,
+                    "3GPP Access Forwarding Action Information": of(known, known),
+                    "Non-3GPP Access Forwarding Action Information": of(known, known),
+                },
+            ],
+            "Create URR": [urr_with(1)],
+        }))
+    };
+    let nothing = |message: &Message| {
+        let mut found = with_rules(message, &rules);
+        found.retain(|(_, kind)| kind.contains("the ID refers to no"));
+        found
+    };
+    assert_eq!(nothing(&mars(1)), []);
+    let expected: Vec<_> = [
+        "Create MAR/0/3GPP",
+        "Update MAR/0/Update 3GPP",
+        "Update MAR/0/Update Non-3GPP",
+        "Update MAR/1/3GPP",
+        "Update MAR/1/Non-3GPP",
+    ]
+    .iter()
+    .flat_map(|access| {
+        let at = format!("/pfcp/{access} Access Forwarding Action Information");
+        [
+            deviation(
+                &format!("{at}/FAR ID"),
+                "the ID refers to no FAR of the session",
+            ),
+            deviation(
+                &format!("{at}/URR ID/0"),
+                "the ID refers to no URR of the session",
+            ),
+        ]
+    })
+    .collect();
+    assert_eq!(nothing(&mars(9)), expected);
     // A PDI of traffic endpoint 4, which has QFIs, without a QFI of its own
     let endpoint =
         modification_of(tree!({"Create PDR": [pdr_with(2, tree!({"Traffic Endpoint ID": [4]}))]}));

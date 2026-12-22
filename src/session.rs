@@ -326,6 +326,24 @@ fn request_of(body: &Body) -> Option<Request> {
             }
         };
     }
+    // The FAR ID and the URR IDs of the accesses of each MAR of a list
+    macro_rules! mars {
+        ($body:ident, $list:ident $mar:literal, $( $access:ident $row:literal ),* $(,)?) => {
+            for (nth, mar) in entries(&**$body, &$body.$list) {$(
+                if let Some(access) = mar.$access.as_deref() {
+                    let at = At::PFCP.entry($mar, nth).row(mar, $row, Some(access));
+                    let clause = rule_table(access);
+                    if let Some(far) = &access.far_id {
+                        let here = at.row(access, "FAR ID", Some(far));
+                        request.reference(Kind::Far, far.value, here, clause);
+                    }
+                    for (inner, urr) in entries(access, &access.urr_id) {
+                        request.reference(Kind::Urr, urr.value, at.entry("URR ID", inner), clause);
+                    }
+                }
+            )*}
+        };
+    }
     match body {
         Body::SessionEstablishmentRequest(body) => {
             for (nth, pdr) in entries(&**body, &body.create_pdr) {
@@ -351,7 +369,10 @@ fn request_of(body: &Body) -> Option<Request> {
                 entries(&**body, &body.create_urr),
                 "Create URR",
             );
-            mar_refs(&mut request, entries(&**body, &body.create_mar));
+            mars!(body, create_mar "Create MAR",
+                n3gpp_access_forwarding_action_information "3GPP Access Forwarding Action Information",
+                non_3gpp_access_forwarding_action_information "Non-3GPP Access Forwarding Action Information",
+            );
             endpoints(
                 &mut request,
                 body.create_traffic_endpoint
@@ -405,7 +426,16 @@ fn request_of(body: &Body) -> Option<Request> {
                 entries(&**body, &body.update_urr),
                 "Update URR",
             );
-            mar_refs(&mut request, entries(&**body, &body.create_mar));
+            mars!(body, create_mar "Create MAR",
+                n3gpp_access_forwarding_action_information "3GPP Access Forwarding Action Information",
+                non_3gpp_access_forwarding_action_information "Non-3GPP Access Forwarding Action Information",
+            );
+            mars!(body, update_mar "Update MAR",
+                update_3gpp_access_forwarding_action_information "Update 3GPP Access Forwarding Action Information",
+                update_non_3gpp_access_forwarding_action_information "Update Non-3GPP Access Forwarding Action Information",
+                n3gpp_access_forwarding_action_information "3GPP Access Forwarding Action Information",
+                non_3gpp_access_forwarding_action_information "Non-3GPP Access Forwarding Action Information",
+            );
             endpoints(
                 &mut request,
                 body.create_traffic_endpoint
@@ -461,32 +491,6 @@ fn urr_refs<'a, 's, T: UrrLike + Scope<'s> + 'a>(
             let here = at.row(urr, "FAR ID for Quota Action", Some(far));
             request.reference(Kind::Far, far.value, here, T::TABLE.id);
         }
-    }
-}
-
-/// The FAR IDs of the access forwarding action information of each Create MAR.
-fn mar_refs<'a>(
-    request: &mut Request,
-    mars: impl Iterator<Item = (usize, &'a crate::CreateMar<'a>)>,
-) {
-    let clause = crate::CreateMar::table().id;
-    for (nth, mar) in mars {
-        // The FAR ID of the access `$field`, of the row `$row`
-        macro_rules! access {
-            ($field:ident $row:literal) => {
-                if let Some(access) = mar.$field.as_deref()
-                    && let Some(far) = &access.far_id
-                {
-                    let at = At::PFCP
-                        .entry("Create MAR", nth)
-                        .row(mar, $row, Some(access));
-                    let at = at.row(access, "FAR ID", Some(far));
-                    request.reference(Kind::Far, far.value, at, clause);
-                }
-            };
-        }
-        access!(n3gpp_access_forwarding_action_information "3GPP Access Forwarding Action Information");
-        access!(non_3gpp_access_forwarding_action_information "Non-3GPP Access Forwarding Action Information");
     }
 }
 
