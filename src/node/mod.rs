@@ -53,6 +53,7 @@ use core::net::{IpAddr, SocketAddr};
 use core::time::Duration;
 
 use crate::enums::{CauseValue, TimerUnit};
+use crate::fields::NtpTime;
 use crate::header::Header;
 use crate::message::{
     Body, Message, OwnedMessage, datagram_parts, is_node_related, is_request, message_type_info,
@@ -86,7 +87,7 @@ pub struct NodeConfig {
     /// Its function.
     pub function: Function,
     /// When it started, as the Recovery Time Stamp has it (§8.2.65).
-    pub recovery_time_stamp: u32,
+    pub recovery_time_stamp: NtpTime,
     /// T1, after which a request is sent again (§6.4): 1 ms at least.
     pub t1: Duration,
     /// N1, how many times a request is sent again (§6.4).
@@ -126,7 +127,7 @@ impl NodeConfig {
     /// 24 s, default priority 8, throttling on, no priority spared, room for 65,536
     /// requests of the peers and 16 of hosts without an association, and requests to port
     /// 8805.
-    pub fn new(node_id: NodeId<'_>, function: Function, recovery_time_stamp: u32) -> Self {
+    pub fn new(node_id: NodeId<'_>, function: Function, recovery_time_stamp: NtpTime) -> Self {
         Self {
             node_id: node_id.into_owned(),
             function,
@@ -350,9 +351,9 @@ pub enum ViolationKind {
     /// Only a peer with an association or a session causes this.
     EarlierRecoveryTimeStamp {
         /// The stamp of the message.
-        received: u32,
+        received: NtpTime,
         /// The last stamp of the entity.
-        known: u32,
+        known: NtpTime,
     },
 }
 
@@ -442,7 +443,7 @@ pub enum Event {
         /// the address of the association.
         peer: SocketAddr,
         /// Its new Recovery Time Stamp.
-        recovery_time_stamp: u32,
+        recovery_time_stamp: NtpTime,
     },
     /// A peer that answered none of N1 retransmissions of a Heartbeat Request.
     ///

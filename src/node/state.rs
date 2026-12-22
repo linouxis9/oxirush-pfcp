@@ -18,6 +18,7 @@
 //! What a node keeps of its peers: their associations and sessions, and its answers to
 //! their requests.
 
+use crate::fields::NtpTime;
 use crate::values::OwnedNodeId;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
@@ -44,7 +45,7 @@ pub struct Association {
 /// The Recovery Time Stamp of a PFCP entity (TS 23.007 §19A).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Recovery {
-    pub(crate) stamp: u32,
+    pub(crate) stamp: NtpTime,
     /// The turn in which the node last had it.
     pub(crate) turn: u64,
     /// The peer, as the node tells peers apart, that speaks for the entity: the one of the

@@ -50,7 +50,7 @@ fn node_id(address: SocketAddr) -> NodeId<'static> {
 fn config(address: SocketAddr, function: Function) -> NodeConfig {
     NodeConfig {
         heartbeat: None,
-        ..NodeConfig::new(node_id(address), function, 1000)
+        ..NodeConfig::new(node_id(address), function, NtpTime(1000))
     }
 }
 
@@ -132,7 +132,8 @@ fn set_up(
     cp: CpFunctionFeatures,
     up: UpFunctionFeatures,
 ) {
-    let mut setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000));
+    let mut setup =
+        AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000)));
     if cp != cp_features() {
         setup = setup.with_cp_function_features(cp);
     }
@@ -204,7 +205,10 @@ fn of_priority(priority: u8, mut message: Message) -> Message {
 }
 
 fn heartbeat() -> Message<'static> {
-    Message::node(0, HeartbeatRequest::new(RecoveryTimeStamp::new(1000)))
+    Message::node(
+        0,
+        HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(1000))),
+    )
 }
 
 fn with_load(sequence: u32, metric: u8) -> SessionModificationResponse<'static> {
@@ -286,14 +290,18 @@ fn kinds_of(events: &[Event]) -> Vec<ViolationKind> {
 fn setup_of(from: SocketAddr, sequence: u32, stamp: u32) -> Vec<u8> {
     Message::node(
         sequence,
-        AssociationSetupRequest::new(node_id(from), RecoveryTimeStamp::new(stamp)),
+        AssociationSetupRequest::new(node_id(from), RecoveryTimeStamp::new(NtpTime(stamp))),
     )
     .encode()
     .unwrap()
 }
 
 fn setup_answer() -> AssociationSetupResponse<'static> {
-    AssociationSetupResponse::new(node_id(UPF), accepted(), RecoveryTimeStamp::new(1000))
+    AssociationSetupResponse::new(
+        node_id(UPF),
+        accepted(),
+        RecoveryTimeStamp::new(NtpTime(1000)),
+    )
 }
 
 /// The FQDN Node ID of `name`.

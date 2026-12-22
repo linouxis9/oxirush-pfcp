@@ -776,7 +776,7 @@ mod tests {
     use std::task::{Context, Wake, Waker};
 
     use super::*;
-    use crate::{HeartbeatRequest, RecoveryTimeStamp};
+    use crate::{HeartbeatRequest, NtpTime, RecoveryTimeStamp};
 
     /// The task's timer sleeps until its instant, and for ever without one: one that
     /// ended at once would make the task's loop spin.
@@ -801,8 +801,8 @@ mod tests {
             ipv4_address: Some([10, 0, 0, 1].into()),
             ..Default::default()
         };
-        let heartbeat =
-            HeartbeatRequest::new(RecoveryTimeStamp::new(7)).with_source_ip_address(address);
+        let heartbeat = HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7)))
+            .with_source_ip_address(address);
         let body: Body = heartbeat.into();
         assert_eq!(body.heap_size(), size_of::<HeartbeatRequest>());
         let source = SourceInterface::new(SourceInterfaceValue::Access);
@@ -860,7 +860,7 @@ mod tests {
         };
         let heartbeat = crate::Message {
             header: crate::Header::node(0),
-            body: HeartbeatRequest::new(RecoveryTimeStamp::new(7)).into(),
+            body: HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7))).into(),
         };
         let to = SocketAddr::from(([127, 0, 0, 1], 8805));
         let mut request = Box::pin(handle.request(to, heartbeat));

@@ -102,6 +102,11 @@ All notable changes to `oxirush-pfcp` are recorded here.
   restarted: the Source IP Address of a heartbeat, or the CP F-SEID of an establishment.
   0.1 did not read the stamp of an establishment.
 - A new association resets the load and the overload of its peer.
+- Breaking: a time is an `NtpTime`, not a `u32`. Write `NtpTime::from_unix(seconds)` for
+  the seconds of your clock, which count from 1970. PFCP counts from 1900, and
+  `NtpTime(seconds)` takes that number. The change is in the nine IEs of a time, such as
+  `RecoveryTimeStamp` and `StartTime`, in `NodeConfig`, in `Event::PeerRestarted` and in
+  `Message::recovery_time_stamp()`. The trees are the same.
 - The crate takes oxirush-utils 0.6.
 
 ### Migration from 0.1
@@ -117,6 +122,7 @@ All notable changes to `oxirush-pfcp` are recorded here.
 | `SessionEstablishmentRequest::new_n4(node, f_seid, pdr, far)` | `new_n4(node, f_seid, [pdr], [far])`, a list row as its values |
 | `NodeId::Fqdn(Octets::from(&labels[..]))`, kept after `labels` | `NodeId::Fqdn(Octets::from(labels.clone()))`, or `.into_owned()` of the Node ID |
 | `NodeConfig::node_id`, `Received::node_id`, `Event::Associated { node_id }`, `ViolationKind::Node` of type `NodeId` | `OwnedNodeId` |
+| `RecoveryTimeStamp::new(seconds)`, `NodeConfig::new(id, function, seconds)` | `RecoveryTimeStamp::new(NtpTime(seconds))`, `NodeConfig::new(id, function, NtpTime(seconds))` |
 | on a CP function, `Event::PeerRestarted { peer, .. } => node.end_sessions_of(peer)` | the same, and `Event::Associated { peer, replaced: true, .. } => node.end_sessions_of(peer)` |
 | a part of a received message, kept: `request.create_pdr()?[0].clone()` | `request.create_pdr()?[0].clone().into_owned()`: the clone copies the lists and boxes of a borrowed value and no octets, and `into_owned()` keeps those lists |
 

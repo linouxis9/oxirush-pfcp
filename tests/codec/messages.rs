@@ -230,7 +230,7 @@ fn each_message_of_a_datagram_on_its_own() {
 }
 
 fn heartbeat_request() -> Message<'static> {
-    Message::node(1, HeartbeatRequest::new(RecoveryTimeStamp::new(1)))
+    Message::node(1, HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(1))))
 }
 
 /// A list of grouped IEs is sized for the IEs that its values can be: not for those of a
@@ -267,7 +267,7 @@ fn a_list_is_sized_for_its_values() {
 /// type and length.
 #[test]
 fn a_message_too_long_for_its_length() {
-    let mut request = HeartbeatRequest::new(RecoveryTimeStamp::new(1));
+    let mut request = HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(1)));
     for _ in 0..2 {
         request.raw.push(RawIe::new(1000, vec![0; 40_000]));
     }
@@ -374,7 +374,7 @@ fn a_message_length_past_the_octets_says_how_many_follow() {
 /// header, an IE or the fields of an IE do not encode.
 #[test]
 fn encode_into_appends_or_leaves_the_buffer() {
-    let heartbeat = || HeartbeatRequest::new(RecoveryTimeStamp::new(7));
+    let heartbeat = || HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7)));
     let source = SourceIpAddress {
         v4: true,
         ipv4_address: Some(Ipv4Addr::new(10, 0, 0, 1)),
@@ -413,13 +413,14 @@ fn an_error_of_the_codec_says_what_it_is() {
         version: 9,
         ..Header::node(1)
     };
-    let heartbeat = HeartbeatRequest::new(RecoveryTimeStamp::new(7));
-    let long =
-        HeartbeatRequest::new(RecoveryTimeStamp::new(7)).with_source_ip_address(SourceIpAddress {
+    let heartbeat = HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7)));
+    let long = HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7))).with_source_ip_address(
+        SourceIpAddress {
             v4: true,
             ..Default::default()
-        });
-    let mut raw = HeartbeatRequest::new(RecoveryTimeStamp::new(7));
+        },
+    );
+    let mut raw = HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7)));
     raw.raw.push(RawIe::new(60, vec![0; 70_000]));
     let errors = [
         Message::decode(&[0x20, 1, 0]).unwrap_err(),
@@ -497,7 +498,7 @@ fn the_spare_bits_of_a_header_are_in_their_places() {
     ] {
         let message = Message {
             header,
-            body: HeartbeatRequest::new(RecoveryTimeStamp::new(7)).into(),
+            body: HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7))).into(),
         };
         let octets = message.encode().unwrap();
         assert_eq!(octets[0] >> 3 & 3, header.spare);
@@ -525,11 +526,11 @@ fn the_node_id_cause_and_recovery_time_stamp_are_read_of_any_message() {
     let smf = NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 1));
     let setup = Message::node(
         1,
-        AssociationSetupRequest::new(smf.clone(), RecoveryTimeStamp::new(7)),
+        AssociationSetupRequest::new(smf.clone(), RecoveryTimeStamp::new(NtpTime(7))),
     );
     assert_eq!(
         (setup.node_id(), setup.cause(), setup.recovery_time_stamp()),
-        (Some(&smf), None, Some(7))
+        (Some(&smf), None, Some(NtpTime(7)))
     );
     let establishment = establishment();
     assert_eq!(establishment.node_id(), Some(&smf));

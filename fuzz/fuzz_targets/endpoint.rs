@@ -73,7 +73,7 @@ fn config(function: Function) -> NodeConfig {
         heartbeat: None,
         keep: Duration::from_millis(50),
         request_port: None,
-        ..NodeConfig::new(NodeId::Ipv4(Ipv4Addr::LOCALHOST), function, 7)
+        ..NodeConfig::new(NodeId::Ipv4(Ipv4Addr::LOCALHOST), function, NtpTime(7))
     }
 }
 
@@ -87,7 +87,7 @@ const QUEUES: Queues = Queues {
 /// The answer that `answer` picks to a request: its response, the body of another
 /// response, or none.
 async fn take(incoming: Incoming, answer: u8) {
-    let stamp = RecoveryTimeStamp::new(7);
+    let stamp = RecoveryTimeStamp::new(NtpTime(7));
     let setup = AssociationSetupResponse::new(
         NodeId::Ipv4(Ipv4Addr::LOCALHOST),
         Cause::new(CauseValue::RequestAccepted),
@@ -140,10 +140,13 @@ fuzz_target!(|steps: Vec<Step>| {
                             0,
                             AssociationSetupRequest::new(
                                 NodeId::Ipv4(Ipv4Addr::LOCALHOST),
-                                RecoveryTimeStamp::new(7),
+                                RecoveryTimeStamp::new(NtpTime(7)),
                             ),
                         ),
-                        false => Message::node(0, HeartbeatRequest::new(RecoveryTimeStamp::new(7))),
+                        false => Message::node(
+                            0,
+                            HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7))),
+                        ),
                     };
                     let handle = smf_handle.clone();
                     requests.push((

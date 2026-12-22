@@ -134,7 +134,7 @@ fn the_fqdn_of_an_smf_set_id_as_its_name() {
             1,
             AssociationSetupRequest::new(
                 NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 1)),
-                RecoveryTimeStamp::new(1),
+                RecoveryTimeStamp::new(NtpTime(1)),
             )
             .with_smf_set_id(SmfSetId {
                 fqdn,
@@ -821,7 +821,7 @@ fn a_header_is_a_member_of_the_tree() {
     assert!(reason.contains("Sequence Number"), "{reason}");
     assert!(select(&tree, "/header/Sequense Number").is_err());
     // A deviation of the header is at its field in the header
-    let node = Message::node(1, HeartbeatRequest::new(RecoveryTimeStamp::new(7)));
+    let node = Message::node(1, HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7))));
     let mut bundled = node.clone();
     bundled.header.follow_on = true;
     let paths: Vec<String> = bundled
@@ -891,7 +891,7 @@ fn a_node_id_of_other_octets_is_no_ie_kept_as_octets() {
         NodeId::Other(0, vec![].into()),
         NodeId::Other(4, vec![127, 0, 0, 8].into()),
     ] {
-        let setup = AssociationSetupRequest::new(other.clone(), RecoveryTimeStamp::new(7));
+        let setup = AssociationSetupRequest::new(other.clone(), RecoveryTimeStamp::new(NtpTime(7)));
         let encoded = Message::node(1, setup).encode().unwrap();
         let message = Message::decode(&encoded).unwrap();
         let tree = message.to_tree();

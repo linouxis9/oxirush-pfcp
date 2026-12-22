@@ -99,7 +99,7 @@ fn what_is_rejected_unread_costs_little() {
     let mut upf = Node::new(NodeConfig::new(
         NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 2)),
         Function::Up,
-        1,
+        NtpTime(1),
     ));
     let node_id = [0, 60, 0, 5, 0, 10, 9, 9, 9];
     let cp_f_seid = [0, 57, 0, 13, 2, 0, 0, 0, 0, 0, 0, 0, 1, 10, 9, 9, 9];
@@ -133,7 +133,11 @@ fn what_is_rejected_unread_costs_little() {
 fn a_setup_beyond_the_strangers_costs_little() {
     let mut upf = Node::new(NodeConfig {
         strangers: 1,
-        ..NodeConfig::new(NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 2)), Function::Up, 1)
+        ..NodeConfig::new(
+            NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 2)),
+            Function::Up,
+            NtpTime(1),
+        )
     });
     let node_id = [0, 60, 0, 5, 0, 10, 9, 9, 8];
     let stamp = [0, 96, 0, 4, 0, 0, 0, 1];
@@ -161,7 +165,7 @@ fn what_is_kept_of_a_rejection_is_small() {
     let mut upf = Node::new(NodeConfig::new(
         NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 2)),
         Function::Up,
-        1,
+        NtpTime(1),
     ));
     let node_id = [0, 60, 0, 5, 0, 10, 9, 9, 9];
     let mut octets = flooded(50, Some(0), &node_id);

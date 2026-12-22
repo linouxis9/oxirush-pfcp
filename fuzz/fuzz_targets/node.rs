@@ -91,7 +91,7 @@ fn of_set(features: u8) -> (CpFunctionFeatures, SmfSetId<'static>) {
 
 fn setup(from: SocketAddr, features: u8) -> Message<'static> {
     let (cp, id) = of_set(features);
-    let request = AssociationSetupRequest::new(node_id(from), RecoveryTimeStamp::new(1))
+    let request = AssociationSetupRequest::new(node_id(from), RecoveryTimeStamp::new(NtpTime(1)))
         .with_cp_function_features(cp)
         .with_smf_set_id(id);
     Message::node(0, request)
@@ -196,16 +196,18 @@ fn answer(node: &mut Node, now: Duration, how: u8, kept: &mut Vec<Received>) {
             }
         }
         let body: Body = match message.body {
-            Body::AssociationSetupRequest(_) => {
-                AssociationSetupResponse::new(own.clone(), cause.clone(), RecoveryTimeStamp::new(1))
-                    .with_up_function_features(UpFunctionFeatures {
-                        sset: how & 2 != 0,
-                        mpas: how & 4 != 0,
-                        bundl: true,
-                        ..Default::default()
-                    })
-                    .into()
-            }
+            Body::AssociationSetupRequest(_) => AssociationSetupResponse::new(
+                own.clone(),
+                cause.clone(),
+                RecoveryTimeStamp::new(NtpTime(1)),
+            )
+            .with_up_function_features(UpFunctionFeatures {
+                sset: how & 2 != 0,
+                mpas: how & 4 != 0,
+                bundl: true,
+                ..Default::default()
+            })
+            .into(),
             Body::AssociationUpdateRequest(_) => {
                 AssociationUpdateResponse::new(own.clone(), cause.clone()).into()
             }
@@ -250,7 +252,7 @@ fn answer(node: &mut Node, now: Duration, how: u8, kept: &mut Vec<Received>) {
             0 => body,
             1 => SessionDeletionResponse::new(cause.clone()).into(),
             2 => AssociationReleaseResponse::new(own.clone(), cause.clone()).into(),
-            _ => HeartbeatResponse::new(RecoveryTimeStamp::new(1)).into(),
+            _ => HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(1))).into(),
         };
         let header = match message.header.seid {
             Some(seid) => Header::session(seid, request.sequence),
@@ -293,7 +295,7 @@ fuzz_target!(|octets: &[u8]| {
         capacity: 64,
         strangers: 4,
         keep: Duration::from_secs(5),
-        ..NodeConfig::new(node_id(address), function, 1)
+        ..NodeConfig::new(node_id(address), function, NtpTime(1))
     };
     let mut upf = Node::new(config(UPF, Function::Up));
     let mut smf = Node::new(config(SMFS[0], Function::Cp));
@@ -464,7 +466,7 @@ fuzz_target!(|octets: &[u8]| {
                             _ => {
                                 let late = Message::node(
                                     old.sequence,
-                                    HeartbeatResponse::new(RecoveryTimeStamp::new(1)),
+                                    HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(1))),
                                 );
                                 let _ = node.respond_message(now, &old, late, Delivery::Send);
                             }

@@ -272,15 +272,17 @@ impl Upf {
 
         let smf = "10.0.0.1:8805".parse().unwrap();
         let upf_id = NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 2));
-        let mut node = Node::new(NodeConfig::new(upf_id.clone(), Function::Up, 1));
+        let mut node = Node::new(NodeConfig::new(upf_id.clone(), Function::Up, NtpTime(1)));
         // The SMF's Node ID, which the Session Establishment Requests of `establishment` carry
         let mut labels = Vec::new();
         for label in "smf.5gc.mnc093.mcc208.3gppnetwork.org".split('.') {
             labels.push(label.len() as u8);
             labels.extend_from_slice(label.as_bytes());
         }
-        let setup =
-            AssociationSetupRequest::new(NodeId::Fqdn(labels.into()), RecoveryTimeStamp::new(7));
+        let setup = AssociationSetupRequest::new(
+            NodeId::Fqdn(labels.into()),
+            RecoveryTimeStamp::new(NtpTime(7)),
+        );
         node.handle_datagram(
             Duration::ZERO,
             smf,
@@ -292,7 +294,7 @@ impl Upf {
         let accepted = AssociationSetupResponse::new(
             upf_id,
             Cause::new(CauseValue::RequestAccepted),
-            RecoveryTimeStamp::new(1),
+            RecoveryTimeStamp::new(NtpTime(1)),
         );
         node.respond(Duration::ZERO, &request, accepted).unwrap();
         while node.poll_transmit().is_some() {}

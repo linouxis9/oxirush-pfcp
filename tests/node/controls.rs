@@ -64,11 +64,14 @@ fn load_control_reset_on_peer_restart() {
     modified(&mut smf, &mut upf, cp_seid, at(1), with_load(900, 30));
     // The UPF restarts: its heartbeat has a later Recovery Time Stamp than the one before
     smf.handle_datagram(at(2), UPF, &heartbeat().encode().unwrap());
-    let restarted = Message::node(9, HeartbeatRequest::new(RecoveryTimeStamp::new(3000)));
+    let restarted = Message::node(
+        9,
+        HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(3000))),
+    );
     smf.handle_datagram(at(2), UPF, &restarted.encode().unwrap());
     assert!(events(&mut smf).contains(&Event::PeerRestarted {
         peer: UPF,
-        recovery_time_stamp: 3000
+        recovery_time_stamp: NtpTime(3000)
     }));
     assert_eq!(smf.load_control(UPF), None);
     modified(&mut smf, &mut upf, cp_seid, at(3), with_load(1, 60));
@@ -225,7 +228,10 @@ fn overload_control_reset_on_peer_restart() {
         with_overload(500, 20, 10, false),
     );
     smf.handle_datagram(at(2), UPF, &heartbeat().encode().unwrap());
-    let restarted = Message::node(9, HeartbeatRequest::new(RecoveryTimeStamp::new(3000)));
+    let restarted = Message::node(
+        9,
+        HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(3000))),
+    );
     smf.handle_datagram(at(2), UPF, &restarted.encode().unwrap());
     assert_eq!(smf.overload_control(UPF), None);
     modified(
@@ -261,12 +267,15 @@ fn a_restart_ends_the_overload_of_its_peer_alone() {
             other.handle_datagram(now, SMF, &transmit.octets);
         }
     };
-    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000));
+    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000)));
     smf.request(at(1), OTHER, Message::node(0, setup)).unwrap();
     to_other(&mut smf, &mut other, at(1));
     let (received, _) = request(&mut other);
-    let answer =
-        AssociationSetupResponse::new(node_id(OTHER), accepted(), RecoveryTimeStamp::new(4000));
+    let answer = AssociationSetupResponse::new(
+        node_id(OTHER),
+        accepted(),
+        RecoveryTimeStamp::new(NtpTime(4000)),
+    );
     other.respond(at(1), &received, answer).unwrap();
     for transmit in sent(&mut other) {
         smf.handle_datagram(at(1), OTHER, &transmit.octets);
@@ -295,7 +304,10 @@ fn a_restart_ends_the_overload_of_its_peer_alone() {
     assert!(smf.overload_control(OTHER).is_some() && smf.overload_control(UPF).is_some());
     // The UPF restarts
     smf.handle_datagram(at(2), UPF, &heartbeat().encode().unwrap());
-    let restarted = Message::node(9, HeartbeatRequest::new(RecoveryTimeStamp::new(3000)));
+    let restarted = Message::node(
+        9,
+        HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(3000))),
+    );
     smf.handle_datagram(at(2), UPF, &restarted.encode().unwrap());
     assert_eq!(smf.overload_control(UPF), None);
     assert_eq!(

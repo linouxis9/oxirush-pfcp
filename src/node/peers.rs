@@ -220,7 +220,7 @@ impl Node {
         };
         // A stamp counts seconds in 32 bits, from 0 again on 7 February 2036 (§8.2.65): the
         // later of two is less than half of them ahead of the other.
-        let ahead = known.map_or(0, |known| stamp.wrapping_sub(known.stamp) as i32);
+        let ahead = known.map_or(0, |known| stamp.0.wrapping_sub(known.stamp.0) as i32);
         // An entity without an association and without sessions is taken with any stamp: its
         // clock may have gone back.
         let lives = |peer| self.by_peer.contains_key(peer);
@@ -533,7 +533,7 @@ impl Node {
 ///
 /// "A PFCP function shall ignore the Recovery Timestamp received in PFCP Association Setup
 /// Request and PFCP Association Setup Response messages."
-fn recovery_of(from: SocketAddr, body: &Body) -> Option<(SocketAddr, u32)> {
+fn recovery_of(from: SocketAddr, body: &Body) -> Option<(SocketAddr, NtpTime)> {
     let (address, stamp) = match body {
         Body::HeartbeatRequest(message) => {
             let source = message.source_ip_address.as_ref();

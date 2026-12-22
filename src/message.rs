@@ -23,6 +23,7 @@ use alloc::vec::Vec;
 use crate::Error;
 use crate::check::{Context, Deviation, DeviationKind};
 use crate::enums::CauseValue;
+use crate::fields::NtpTime;
 use crate::header::Header;
 use crate::known::Known;
 use crate::macros::pfcp_messages;
@@ -135,7 +136,7 @@ impl Message<'static> {
     /// ```
     /// use oxirush_pfcp::*;
     ///
-    /// let octets = Message::node(1, HeartbeatRequest::new(RecoveryTimeStamp::new(7))).encode()?;
+    /// let octets = Message::node(1, HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7)))).encode()?;
     /// let kept: OwnedMessage = OwnedMessage::decode_owned(&octets)?;
     /// drop(octets);
     /// assert_eq!(kept.header.sequence, 1);
@@ -187,7 +188,7 @@ impl<'a> Message<'a> {
     }
 
     /// The Recovery Time Stamp of the message, whichever message it is (§8.2.65).
-    pub fn recovery_time_stamp(&self) -> Option<u32> {
+    pub fn recovery_time_stamp(&self) -> Option<NtpTime> {
         self.body.recovery_time_stamp()
     }
 
@@ -293,7 +294,7 @@ impl<'a> Message<'a> {
     /// let mut buffer = Vec::with_capacity(1500);
     /// for sequence in [1, 2] {
     ///     buffer.clear();
-    ///     let request = HeartbeatRequest::new(RecoveryTimeStamp::new(7));
+    ///     let request = HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7)));
     ///     Message::node(sequence, request).encode_into(&mut buffer)?;
     ///     assert_eq!(buffer[..4], [0x20, 1, 0, 12]);
     /// }
@@ -787,7 +788,7 @@ impl<'a> Body<'a> {
     }
 
     /// The Recovery Time Stamp of the message, whichever message it is (§8.2.65).
-    pub fn recovery_time_stamp(&self) -> Option<u32> {
+    pub fn recovery_time_stamp(&self) -> Option<NtpTime> {
         let stamp = match self {
             Self::HeartbeatRequest(body) => &body.recovery_time_stamp,
             Self::HeartbeatResponse(body) => &body.recovery_time_stamp,

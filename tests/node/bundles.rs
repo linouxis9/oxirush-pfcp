@@ -370,8 +370,9 @@ fn an_adopted_peer_bundles_as_an_associated_one() {
             bundl: bundling,
             ..Default::default()
         };
-        let setup = AssociationSetupRequest::new(node_id(OTHER), RecoveryTimeStamp::new(1000))
-            .with_cp_function_features(features);
+        let setup =
+            AssociationSetupRequest::new(node_id(OTHER), RecoveryTimeStamp::new(NtpTime(1000)))
+                .with_cp_function_features(features);
         let elsewhere = Ipv4Addr::new(10, 0, 0, 12).into_socket(8805);
         let message = Message::node(0, setup);
         entity.request(at(0), elsewhere, message).unwrap();
@@ -452,8 +453,14 @@ fn a_lone_message_with_the_fo_flag_is_one_message() {
 #[test]
 fn bundled_node_message_reported() {
     let heartbeats = bundle(&[
-        Message::node(1, HeartbeatRequest::new(RecoveryTimeStamp::new(1000))),
-        Message::node(2, HeartbeatRequest::new(RecoveryTimeStamp::new(1000))),
+        Message::node(
+            1,
+            HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(1000))),
+        ),
+        Message::node(
+            2,
+            HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(1000))),
+        ),
     ]);
     let mut lone = node(UPF, Function::Up);
     lone.handle_datagram(at(0), OTHER, &heartbeats);
@@ -548,7 +555,7 @@ fn an_answer_changes_the_node_as_its_peer_reads_its_bundle() {
     // A setup answered with the FO flag and a Message Length short of its last IE
     let mut smf = node(SMF, Function::Cp);
     let mut upf = node(UPF, Function::Up);
-    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000));
+    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000)));
     smf.request(at(0), UPF, Message::node(0, setup)).unwrap();
     pass(&mut smf, &mut upf, UPF, at(0));
     let (received, _) = request(&mut upf);

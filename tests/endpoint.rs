@@ -34,7 +34,7 @@ fn config(function: Function) -> NodeConfig {
         heartbeat: None,
         // Each endpoint on a port of its own.
         request_port: None,
-        ..NodeConfig::new(NodeId::Ipv4(Ipv4Addr::LOCALHOST), function, 7)
+        ..NodeConfig::new(NodeId::Ipv4(Ipv4Addr::LOCALHOST), function, NtpTime(7))
     }
 }
 
@@ -62,7 +62,7 @@ async fn an_smf_and_a_upf_set_up_an_association_and_a_session() {
                         let response = AssociationSetupResponse::new(
                             NodeId::Fqdn(Octets::from(&labels[..])),
                             accepted(),
-                            RecoveryTimeStamp::new(7),
+                            RecoveryTimeStamp::new(NtpTime(7)),
                         );
                         incoming.respond(response).await.unwrap();
                     }
@@ -86,7 +86,7 @@ async fn an_smf_and_a_upf_set_up_an_association_and_a_session() {
         // the test, and does not hang it.
         let setup = AssociationSetupRequest::new(
             NodeId::Ipv4(Ipv4Addr::LOCALHOST),
-            RecoveryTimeStamp::new(7),
+            RecoveryTimeStamp::new(NtpTime(7)),
         );
         let response = within(smf.request(upf_address, Message::node(0, setup)))
             .await
@@ -142,8 +142,11 @@ async fn answer(handle: &Handle, incoming: Incoming) {
     let node_id = NodeId::Ipv4(Ipv4Addr::LOCALHOST);
     let result = match &incoming.message.body {
         Body::AssociationSetupRequest(_) => {
-            let response =
-                AssociationSetupResponse::new(node_id, accepted(), RecoveryTimeStamp::new(7));
+            let response = AssociationSetupResponse::new(
+                node_id,
+                accepted(),
+                RecoveryTimeStamp::new(NtpTime(7)),
+            );
             incoming.respond(response).await
         }
         Body::NodeReportRequest(_) => {
@@ -173,7 +176,8 @@ async fn both_ways_at_once() {
         let (smf_address, upf_address) = (smf.handle().local_addr(), upf.handle().local_addr());
         let node_id = NodeId::Ipv4(Ipv4Addr::LOCALHOST);
         let (smf_handle, upf_handle) = (smf.handle(), upf.handle());
-        let setup = AssociationSetupRequest::new(node_id.clone(), RecoveryTimeStamp::new(7));
+        let setup =
+            AssociationSetupRequest::new(node_id.clone(), RecoveryTimeStamp::new(NtpTime(7)));
         let setup = smf_handle.request(upf_address, Message::node(0, setup));
         tokio::pin!(setup);
         loop {
@@ -294,7 +298,7 @@ async fn a_probe_answers_twice() {
             AssociationSetupResponse::new(
                 NodeId::Ipv4(Ipv4Addr::LOCALHOST),
                 accepted(),
-                RecoveryTimeStamp::new(7),
+                RecoveryTimeStamp::new(NtpTime(7)),
             ),
         );
         for _ in 0..2 {
@@ -331,7 +335,7 @@ async fn a_request_without_an_answer_times_out_after_n1() {
         let smf = smf_endpoint.handle();
         // A socket that takes the datagrams and answers none
         let silent = tokio::net::UdpSocket::bind(ANY).await.unwrap();
-        let heartbeat = Message::node(0, HeartbeatRequest::new(RecoveryTimeStamp::new(7)));
+        let heartbeat = Message::node(0, HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7))));
         // Within its bound: a node whose timer does not run fails the test, and does not hang it.
         let result = within(smf.request(silent.local_addr().unwrap(), heartbeat)).await;
         assert_eq!(result, Err(EndpointError::Failed(Failure::Timeout)));
@@ -383,7 +387,7 @@ async fn an_endpoint_of_both_families_reaches_an_ipv4_peer() {
         let heartbeat = Message::decode(&buffer[..length]).unwrap();
         let response = Message {
             header: heartbeat.header,
-            body: HeartbeatResponse::new(RecoveryTimeStamp::new(1)).into(),
+            body: HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(1))).into(),
         };
         upf.send_to(&response.encode().unwrap(), from)
             .await
@@ -396,7 +400,7 @@ async fn an_endpoint_of_both_families_reaches_an_ipv4_peer() {
 }
 
 fn heartbeat() -> Message<'static> {
-    Message::node(0, HeartbeatRequest::new(RecoveryTimeStamp::new(7)))
+    Message::node(0, HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7))))
 }
 
 /// A request that the caller sends through `Handle::with`, at the node's time, which the
@@ -414,7 +418,8 @@ async fn the_events_of_a_request_sent_with_the_node() {
             (upf.handle().local_addr(), true),
             (silent.local_addr().unwrap(), false),
         ] {
-            let heartbeat = Message::node(0, HeartbeatRequest::new(RecoveryTimeStamp::new(7)));
+            let heartbeat =
+                Message::node(0, HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7))));
             let handle = smf.handle();
             let sent = handle.with(move |node, now| node.request(now, to, heartbeat));
             let sent = sent.await.unwrap().unwrap();
@@ -439,16 +444,20 @@ async fn the_events_of_a_request_sent_with_the_node() {
 }
 
 fn setup(sequence: u32) -> Vec<u8> {
-    let request =
-        AssociationSetupRequest::new(NodeId::Ipv4(Ipv4Addr::LOCALHOST), RecoveryTimeStamp::new(1));
+    let request = AssociationSetupRequest::new(
+        NodeId::Ipv4(Ipv4Addr::LOCALHOST),
+        RecoveryTimeStamp::new(NtpTime(1)),
+    );
     Message::node(sequence, request).encode().unwrap()
 }
 
 /// An Association Setup Request of `pools` UE IP address Pool Informations, each of one
 /// IE of a null length: a few octets each, which decode into a grouped IE each.
 fn setup_of_pools(sequence: u32, pools: usize) -> Vec<u8> {
-    let mut request =
-        AssociationSetupRequest::new(NodeId::Ipv4(Ipv4Addr::LOCALHOST), RecoveryTimeStamp::new(1));
+    let mut request = AssociationSetupRequest::new(
+        NodeId::Ipv4(Ipv4Addr::LOCALHOST),
+        RecoveryTimeStamp::new(NtpTime(1)),
+    );
     request
         .raw
         .extend((0..pools).map(|_| RawIe::new(233, [0, 177, 0, 0])));
@@ -557,7 +566,7 @@ async fn a_request_dropped_for_a_full_queue_comes_again() {
             .respond(AssociationSetupResponse::new(
                 NodeId::Ipv4(Ipv4Addr::LOCALHOST),
                 accepted(),
-                RecoveryTimeStamp::new(7),
+                RecoveryTimeStamp::new(NtpTime(7)),
             ))
             .await
             .unwrap();
@@ -644,7 +653,7 @@ async fn an_answer_in_vain_leaves_its_request_unanswered() {
             AssociationSetupResponse::new(
                 NodeId::Ipv4(Ipv4Addr::LOCALHOST),
                 accepted(),
-                RecoveryTimeStamp::new(7),
+                RecoveryTimeStamp::new(NtpTime(7)),
             )
         };
         peer.send_to(&setup(1), upf.handle().local_addr())
@@ -703,7 +712,7 @@ async fn an_answer_that_does_not_encode_is_an_error() {
         let response = AssociationSetupResponse::new(
             NodeId::Ipv4(Ipv4Addr::LOCALHOST),
             accepted(),
-            RecoveryTimeStamp::new(7),
+            RecoveryTimeStamp::new(NtpTime(7)),
         )
         .with_alternative_smf_ip_address(broken);
         assert!(matches!(
@@ -714,7 +723,7 @@ async fn an_answer_that_does_not_encode_is_an_error() {
             .await
             .unwrap();
         let incoming = upf.incoming().await.unwrap();
-        let wrong = HeartbeatResponse::new(RecoveryTimeStamp::new(7));
+        let wrong = HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(7)));
         assert_eq!(
             incoming.respond(wrong).await,
             Err(EndpointError::Node(NodeError::WrongResponse))
@@ -745,7 +754,7 @@ async fn a_heartbeat_of_never() {
                 let response = AssociationSetupResponse::new(
                     NodeId::Ipv4(Ipv4Addr::LOCALHOST),
                     accepted(),
-                    RecoveryTimeStamp::new(7),
+                    RecoveryTimeStamp::new(NtpTime(7)),
                 );
                 if matches!(incoming.message.body, Body::AssociationSetupRequest(_)) {
                     incoming.respond(response).await.unwrap();
@@ -755,13 +764,13 @@ async fn a_heartbeat_of_never() {
         });
         let request = AssociationSetupRequest::new(
             NodeId::Ipv4(Ipv4Addr::LOCALHOST),
-            RecoveryTimeStamp::new(7),
+            RecoveryTimeStamp::new(NtpTime(7)),
         );
         smf.request(upf_address, Message::node(0, request.clone()))
             .await
             .unwrap();
         tokio::time::sleep(Duration::from_millis(50)).await;
-        let heartbeat = Message::node(0, HeartbeatRequest::new(RecoveryTimeStamp::new(7)));
+        let heartbeat = Message::node(0, HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7))));
         assert!(smf.request(upf_address, heartbeat).await.is_ok());
         smf.request(upf_address, Message::node(0, request))
             .await
@@ -778,7 +787,7 @@ async fn a_dropped_request_is_cancelled() {
         let smf_endpoint = Endpoint::bind(ANY, config(Function::Cp)).await.unwrap();
         let smf = smf_endpoint.handle();
         let silent = tokio::net::UdpSocket::bind(ANY).await.unwrap();
-        let heartbeat = Message::node(0, HeartbeatRequest::new(RecoveryTimeStamp::new(7)));
+        let heartbeat = Message::node(0, HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7))));
         let _ = tokio::time::timeout(
             Duration::from_millis(10),
             smf.request(silent.local_addr().unwrap(), heartbeat),
@@ -804,7 +813,7 @@ async fn a_request_dropped_before_the_task_takes_it_is_cancelled() {
         let smf_endpoint = Endpoint::bind(ANY, config(Function::Cp)).await.unwrap();
         let smf = smf_endpoint.handle();
         let silent = tokio::net::UdpSocket::bind(ANY).await.unwrap();
-        let heartbeat = Message::node(0, HeartbeatRequest::new(RecoveryTimeStamp::new(7)));
+        let heartbeat = Message::node(0, HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7))));
         let mut buffer = [0; 64];
         for _ in 0..20 {
             assert!(
@@ -842,7 +851,7 @@ async fn close_frees_the_socket() {
         let response = AssociationSetupResponse::new(
             NodeId::Ipv4(Ipv4Addr::LOCALHOST),
             accepted(),
-            RecoveryTimeStamp::new(7),
+            RecoveryTimeStamp::new(NtpTime(7)),
         );
         assert_eq!(held.respond(response).await, Err(EndpointError::Closed));
     })

@@ -29,9 +29,12 @@ fn heartbeat_answered_from_unknown_peer() {
     upf.handle_datagram(
         at(0),
         OTHER,
-        &Message::node(5, HeartbeatRequest::new(RecoveryTimeStamp::new(1000)))
-            .encode()
-            .unwrap(),
+        &Message::node(
+            5,
+            HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(1000))),
+        )
+        .encode()
+        .unwrap(),
     );
     assert!(events(&mut upf).is_empty(), "the node answers it");
     let answer = decoded(&sent(&mut upf)[0]);
@@ -44,7 +47,7 @@ fn heartbeat_answered_from_unknown_peer() {
             .recovery_time_stamp
             .as_ref()
             .map(|stamp| stamp.value),
-        Some(1000)
+        Some(NtpTime(1000))
     );
 }
 
@@ -53,7 +56,7 @@ fn heartbeat_answered_from_unknown_peer() {
 #[test]
 fn association_setup_by_cp() {
     let (mut smf, mut upf) = (node(SMF, Function::Cp), node(UPF, Function::Up));
-    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000));
+    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000)));
     smf.request(at(0), UPF, Message::node(0, setup)).unwrap();
     pass(&mut smf, &mut upf, UPF, at(0));
     let (received, _) = request(&mut upf);
@@ -62,7 +65,11 @@ fn association_setup_by_cp() {
     upf.respond(
         at(0),
         &received,
-        AssociationSetupResponse::new(node_id(UPF), accepted(), RecoveryTimeStamp::new(1000)),
+        AssociationSetupResponse::new(
+            node_id(UPF),
+            accepted(),
+            RecoveryTimeStamp::new(NtpTime(1000)),
+        ),
     )
     .unwrap();
     assert_eq!(
@@ -83,14 +90,18 @@ fn association_setup_by_cp() {
 #[test]
 fn association_setup_by_up() {
     let (mut smf, mut upf) = (node(SMF, Function::Cp), node(UPF, Function::Up));
-    let setup = AssociationSetupRequest::new(node_id(UPF), RecoveryTimeStamp::new(1000));
+    let setup = AssociationSetupRequest::new(node_id(UPF), RecoveryTimeStamp::new(NtpTime(1000)));
     upf.request(at(0), SMF, Message::node(0, setup)).unwrap();
     pass(&mut upf, &mut smf, SMF, at(0));
     let (received, _) = request(&mut smf);
     smf.respond(
         at(0),
         &received,
-        AssociationSetupResponse::new(node_id(SMF), accepted(), RecoveryTimeStamp::new(1000)),
+        AssociationSetupResponse::new(
+            node_id(SMF),
+            accepted(),
+            RecoveryTimeStamp::new(NtpTime(1000)),
+        ),
     )
     .unwrap();
     assert!(smf.association(UPF).is_some());
@@ -98,7 +109,7 @@ fn association_setup_by_up() {
     assert!(upf.association(SMF).is_some());
     // A rejection makes none
     let mut other = node(OTHER, Function::Up);
-    let setup = AssociationSetupRequest::new(node_id(OTHER), RecoveryTimeStamp::new(1));
+    let setup = AssociationSetupRequest::new(node_id(OTHER), RecoveryTimeStamp::new(NtpTime(1)));
     other.request(at(0), SMF, Message::node(0, setup)).unwrap();
     for transmit in sent(&mut other) {
         smf.handle_datagram(at(0), OTHER, &transmit.octets);
@@ -107,7 +118,7 @@ fn association_setup_by_up() {
     let rejection = AssociationSetupResponse::new(
         node_id(SMF),
         Cause::new(CauseValue::RequestRejected),
-        RecoveryTimeStamp::new(1000),
+        RecoveryTimeStamp::new(NtpTime(1000)),
     );
     smf.respond(at(0), &received, rejection).unwrap();
     assert!(smf.association(OTHER).is_none());
@@ -116,14 +127,18 @@ fn association_setup_by_up() {
 #[test]
 fn association_setup_again() {
     let (mut smf, mut upf) = associated(at(0));
-    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000));
+    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000)));
     smf.request(at(5), UPF, Message::node(0, setup)).unwrap();
     pass(&mut smf, &mut upf, UPF, at(5));
     let (received, _) = request(&mut upf);
     upf.respond(
         at(5),
         &received,
-        AssociationSetupResponse::new(node_id(UPF), accepted(), RecoveryTimeStamp::new(1000)),
+        AssociationSetupResponse::new(
+            node_id(UPF),
+            accepted(),
+            RecoveryTimeStamp::new(NtpTime(1000)),
+        ),
     )
     .unwrap();
     assert!(events(&mut upf).contains(&Event::Associated {
@@ -432,14 +447,14 @@ fn heartbeat_toward_associated_peers() {
     let request = decoded(&sent(&mut smf)[0]);
     let restarted = Message::node(
         request.header.sequence,
-        HeartbeatResponse::new(RecoveryTimeStamp::new(4000)),
+        HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(4000))),
     );
     smf.handle_datagram(at(121), UPF, &restarted.encode().unwrap());
     assert_eq!(
         events(&mut smf),
         [Event::PeerRestarted {
             peer: UPF,
-            recovery_time_stamp: 4000
+            recovery_time_stamp: NtpTime(4000)
         }]
     );
     // Then it answers no more
@@ -461,7 +476,7 @@ fn heartbeat_toward_associated_peers() {
 fn a_new_host_costs_the_same_once_the_stamps_fill_the_node() {
     let mut upf = Node::new(NodeConfig {
         heartbeat: None,
-        ..NodeConfig::new(node_id(UPF), Function::Up, 1000)
+        ..NodeConfig::new(node_id(UPF), Function::Up, NtpTime(1000))
     });
     let capacity = upf.config().capacity as u32;
     let address = |n: u32| SocketAddr::new(Ipv4Addr::from(0x0b00_0000 + n).into(), 8805);
@@ -496,12 +511,15 @@ fn a_new_host_costs_the_same_once_the_stamps_fill_the_node() {
 fn a_cp_function_keeps_its_sessions_on_a_new_setup() {
     let (mut smf, mut upf) = associated(at(0));
     let (cp_seid, _) = established(&mut smf, &mut upf, at(0));
-    let setup = AssociationSetupRequest::new(node_id(UPF), RecoveryTimeStamp::new(1000));
+    let setup = AssociationSetupRequest::new(node_id(UPF), RecoveryTimeStamp::new(NtpTime(1000)));
     upf.request(at(1), SMF, Message::node(0, setup)).unwrap();
     pass(&mut upf, &mut smf, SMF, at(1));
     let (received, _) = request(&mut smf);
-    let answer =
-        AssociationSetupResponse::new(node_id(SMF), accepted(), RecoveryTimeStamp::new(1000));
+    let answer = AssociationSetupResponse::new(
+        node_id(SMF),
+        accepted(),
+        RecoveryTimeStamp::new(NtpTime(1000)),
+    );
     smf.respond(at(1), &received, answer).unwrap();
     assert!(smf.session(cp_seid).is_some());
     assert!(matches!(
@@ -524,7 +542,8 @@ fn reassociation_ends_the_old_sessions() {
     for (retention, null) in retentions {
         let (mut smf, mut upf) = associated(at(0));
         let (_, up_seid) = established(&mut smf, &mut upf, at(0));
-        let mut setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(2000));
+        let mut setup =
+            AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(2000)));
         setup.pfcp_session_retention_information = retention.clone().map(Box::new);
         if null {
             setup.raw.push(RawIe::new(116, Vec::new()));
@@ -534,7 +553,11 @@ fn reassociation_ends_the_old_sessions() {
         upf.respond(
             at(10),
             &received,
-            AssociationSetupResponse::new(node_id(UPF), accepted(), RecoveryTimeStamp::new(1000)),
+            AssociationSetupResponse::new(
+                node_id(UPF),
+                accepted(),
+                RecoveryTimeStamp::new(NtpTime(1000)),
+            ),
         )
         .unwrap();
         let got = events(&mut upf);
@@ -573,14 +596,18 @@ fn a_replaced_association_heartbeats_its_new_address() {
     for (from, sequence) in [(UPF, 1u32), (OTHER, 2)] {
         let setup = Message::node(
             sequence,
-            AssociationSetupRequest::new(node_id(UPF), RecoveryTimeStamp::new(5)),
+            AssociationSetupRequest::new(node_id(UPF), RecoveryTimeStamp::new(NtpTime(5))),
         );
         smf.handle_datagram(at(0), from, &setup.encode().unwrap());
         let (received, _) = request(&mut smf);
         smf.respond(
             at(0),
             &received,
-            AssociationSetupResponse::new(node_id(SMF), accepted(), RecoveryTimeStamp::new(1000)),
+            AssociationSetupResponse::new(
+                node_id(SMF),
+                accepted(),
+                RecoveryTimeStamp::new(NtpTime(1000)),
+            ),
         )
         .unwrap();
         sent(&mut smf);
@@ -604,14 +631,18 @@ fn a_release_ends_the_association_that_it_names() {
     for (from, sequence) in [(SMF, 1u32), (OTHER, 2)] {
         let setup = Message::node(
             sequence,
-            AssociationSetupRequest::new(node_id(from), RecoveryTimeStamp::new(5)),
+            AssociationSetupRequest::new(node_id(from), RecoveryTimeStamp::new(NtpTime(5))),
         );
         upf.handle_datagram(at(0), from, &setup.encode().unwrap());
         let (received, _) = request(&mut upf);
         upf.respond(
             at(0),
             &received,
-            AssociationSetupResponse::new(node_id(UPF), accepted(), RecoveryTimeStamp::new(1000)),
+            AssociationSetupResponse::new(
+                node_id(UPF),
+                accepted(),
+                RecoveryTimeStamp::new(NtpTime(1000)),
+            ),
         )
         .unwrap();
         sent(&mut upf);
@@ -676,18 +707,21 @@ fn peers_on_one_address() {
     for request_port in [None, Some(8805)] {
         let mut upf = Node::new(NodeConfig {
             request_port,
-            ..NodeConfig::new(fqdn("upf"), Function::Up, 1000)
+            ..NodeConfig::new(fqdn("upf"), Function::Up, NtpTime(1000))
         });
         let mut seids = Vec::new();
         for (peer, name, stamp) in [(smf1, "smf1", 1001), (smf2, "smf2", 1002)] {
             let setup = Message::node(
                 1,
-                AssociationSetupRequest::new(fqdn(name), RecoveryTimeStamp::new(stamp)),
+                AssociationSetupRequest::new(fqdn(name), RecoveryTimeStamp::new(NtpTime(stamp))),
             );
             upf.handle_datagram(at(0), peer, &setup.encode().unwrap());
             let (received, _) = request(&mut upf);
-            let answer =
-                AssociationSetupResponse::new(fqdn("upf"), accepted(), RecoveryTimeStamp::new(1));
+            let answer = AssociationSetupResponse::new(
+                fqdn("upf"),
+                accepted(),
+                RecoveryTimeStamp::new(NtpTime(1)),
+            );
             upf.respond(at(0), &received, answer).unwrap();
             let f_seid = FSeid::ipv4(0x10, Ipv4Addr::LOCALHOST);
             let pdr = CreatePdr::new_n4(
@@ -737,8 +771,10 @@ fn peers_on_one_address() {
         // Their heartbeats, each with its stamp: no restart
         for i in 0..4 {
             for (peer, stamp) in [(smf1, 1001), (smf2, 1002)] {
-                let heartbeat =
-                    Message::node(10 + i, HeartbeatRequest::new(RecoveryTimeStamp::new(stamp)));
+                let heartbeat = Message::node(
+                    10 + i,
+                    HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(stamp))),
+                );
                 upf.handle_datagram(at(2), peer, &heartbeat.encode().unwrap());
             }
         }
@@ -779,7 +815,10 @@ fn the_stamps_that_a_flood_spares_follow_the_associations() {
     );
     smf.adopt_session(0x55, OTHER, 0x66).unwrap();
     let beat = |smf: &mut Node, from: SocketAddr, stamp: u32| {
-        let request = Message::node(7, HeartbeatRequest::new(RecoveryTimeStamp::new(stamp)));
+        let request = Message::node(
+            7,
+            HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(stamp))),
+        );
         smf.handle_datagram(at(1), from, &request.encode().unwrap());
         sent(smf);
         events(smf)
@@ -812,16 +851,21 @@ fn a_replaced_association_stops_the_heartbeats_of_its_old_address() {
         ..config(SMF, Function::Cp)
     });
     let setup = |sequence: u32| {
-        let request =
-            AssociationSetupRequest::new(fqdn("upf.example"), RecoveryTimeStamp::new(1000));
+        let request = AssociationSetupRequest::new(
+            fqdn("upf.example"),
+            RecoveryTimeStamp::new(NtpTime(1000)),
+        );
         Message::node(sequence, request).encode().unwrap()
     };
     let elsewhere = Ipv4Addr::new(10, 0, 0, 7).into_socket(8805);
     for (now, from) in [(0, UPF), (10, elsewhere)] {
         smf.handle_datagram(at(now), from, &setup(now as u32 + 1));
         let (received, _) = request(&mut smf);
-        let answer =
-            AssociationSetupResponse::new(node_id(SMF), accepted(), RecoveryTimeStamp::new(1000));
+        let answer = AssociationSetupResponse::new(
+            node_id(SMF),
+            accepted(),
+            RecoveryTimeStamp::new(NtpTime(1000)),
+        );
         smf.respond(at(now), &received, answer).unwrap();
         sent(&mut smf);
         events(&mut smf);
@@ -838,7 +882,7 @@ fn a_replaced_association_stops_the_heartbeats_of_its_old_address() {
     let mut upf = node(UPF, Function::Up);
     set_up(&mut smf, &mut upf, at(0), cp_features(), up_features());
     let other_port = SocketAddr::new(UPF.ip(), 9000);
-    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000));
+    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000)));
     let message = Message::node(0, setup);
     smf.request(at(10), other_port, message).unwrap();
     pass(&mut smf, &mut upf, other_port, at(10));
@@ -861,15 +905,18 @@ fn the_stamps_of_hosts_go_only_once_the_node_is_full() {
         ..config(UPF, Function::Up)
     });
     let heartbeat = |stamp| {
-        Message::node(1, HeartbeatRequest::new(RecoveryTimeStamp::new(stamp)))
-            .encode()
-            .unwrap()
+        Message::node(
+            1,
+            HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(stamp))),
+        )
+        .encode()
+        .unwrap()
     };
     let hosts = [3, 4, 5, 6].map(|last| Ipv4Addr::new(10, 0, 0, last).into_socket(8805));
     let restarted = |upf: &mut Node, host| {
         events(upf).contains(&Event::PeerRestarted {
             peer: host,
-            recovery_time_stamp: 2000,
+            recovery_time_stamp: NtpTime(2000),
         })
     };
     for host in &hosts[..3] {

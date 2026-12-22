@@ -80,7 +80,7 @@ fn what_a_message_lacks_selects_nothing() {
         let kind = select(tree, path).map_err(|error| error.kind());
         assert_eq!(kind, Err(tree::ErrorKind::NoSuchMember), "{path}");
     };
-    let heartbeat = Message::node(1, HeartbeatRequest::new(RecoveryTimeStamp::new(7)));
+    let heartbeat = Message::node(1, HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7))));
     let heartbeat = heartbeat.to_tree();
     nothing(&heartbeat, "/pfcp/Source IP Address");
     nothing(&heartbeat, "/pfcp/source-ip-address/IPv4 address");
@@ -217,7 +217,10 @@ fn what_a_value_lacks_selects_nothing() {
     let name = b"\x03upf\x07example".to_vec();
     let setup = Message::node(
         1,
-        AssociationSetupRequest::new(NodeId::Fqdn(name.into()), RecoveryTimeStamp::new(7)),
+        AssociationSetupRequest::new(
+            NodeId::Fqdn(name.into()),
+            RecoveryTimeStamp::new(NtpTime(7)),
+        ),
     );
     let setup = setup.to_tree();
     let fqdn = select(&setup, "/pfcp/Node ID/FQDN").unwrap();
@@ -228,7 +231,7 @@ fn what_a_value_lacks_selects_nothing() {
     // The header
     nothing(&response, "/header/Message Priority");
     nothing(&response, "/header/FO");
-    let heartbeat = Message::node(1, HeartbeatRequest::new(RecoveryTimeStamp::new(7)));
+    let heartbeat = Message::node(1, HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7))));
     let heartbeat = heartbeat.to_tree();
     nothing(&heartbeat, "/header/SEID");
     nothing(&heartbeat, "/header/Spare");
@@ -276,7 +279,7 @@ fn set_takes_the_paths_that_select_takes() {
         ..Default::default()
     };
     let heartbeat =
-        HeartbeatRequest::new(RecoveryTimeStamp::new(7)).with_source_ip_address(address);
+        HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7))).with_source_ip_address(address);
     let heartbeat = Message::node(1, heartbeat).to_tree();
     let unit = "/pfcp/Create QER/0/Packet Rate/Uplink Time Unit";
     for (tree, path, value, written) in [
@@ -438,7 +441,10 @@ fn set_adds_an_entry_at_the_end_of_a_list() {
         let Body::HeartbeatRequest(request) = message.body else {
             panic!()
         };
-        assert_eq!(request.recovery_time_stamp, Some(RecoveryTimeStamp::new(9)));
+        assert_eq!(
+            request.recovery_time_stamp,
+            Some(RecoveryTimeStamp::new(NtpTime(9)))
+        );
     }
     // A member that a header has not is refused, of a header that is not there too
     let mut written = tree!({"message": "PFCP Heartbeat Request"});
@@ -472,7 +478,7 @@ fn what_is_not_there_selects_nothing_whatever_the_path_names_below_it() {
     };
     body.created_pdr.push(CreatedPdr::new(PdrId::new(1)));
     let (response, with_pdr) = (response.to_tree(), with_pdr.to_tree());
-    let heartbeat = Message::node(1, HeartbeatRequest::new(RecoveryTimeStamp::new(7)));
+    let heartbeat = Message::node(1, HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7))));
     let heartbeat = heartbeat.to_tree();
     let misspelt = Err(tree::ErrorKind::NoSuchMember);
     for (tree, path, found) in [
@@ -713,7 +719,7 @@ fn the_path_of_a_deviation_is_one_of_the_tree() {
     };
     let heartbeat = Message {
         header,
-        body: HeartbeatRequest::new(RecoveryTimeStamp::new(1)).into(),
+        body: HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(1))).into(),
     };
     assert_eq!(
         paths(&heartbeat),

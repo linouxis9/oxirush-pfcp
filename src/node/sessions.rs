@@ -469,7 +469,7 @@ mod tests {
     fn a_new_session_has_neither_seid_0_nor_one_in_use() {
         let seids = crate::ends(|| {
             let smf = NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 1));
-            let mut node = Node::new(NodeConfig::new(smf, Function::Cp, 1));
+            let mut node = Node::new(NodeConfig::new(smf, Function::Cp, NtpTime(1)));
             node.next_seid = u64::MAX;
             let last = node.new_session();
             let upf = SocketAddr::from(([10, 0, 0, 2], 8805));

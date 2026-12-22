@@ -346,7 +346,7 @@ fn the_fqdn_of_an_smf_set_id_is_labels() {
     let setup = |fqdn: Fqdn<'static>| {
         Message::node(
             1,
-            AssociationSetupRequest::new(NodeId::Ipv4(SMF), RecoveryTimeStamp::new(1))
+            AssociationSetupRequest::new(NodeId::Ipv4(SMF), RecoveryTimeStamp::new(NtpTime(1)))
                 .with_cp_function_features(CpFunctionFeatures {
                     mpas: true,
                     ..Default::default()

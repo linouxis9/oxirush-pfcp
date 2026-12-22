@@ -95,7 +95,7 @@ fn check_names_the_clause() {
         (0x8000, "a vendor IE has a Length"),
         (0x8001, "a vendor IE has a Length"),
     ] {
-        let mut heartbeat = HeartbeatRequest::new(RecoveryTimeStamp::new(7));
+        let mut heartbeat = HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7)));
         heartbeat.raw.push(RawIe {
             length: Some(9),
             ..RawIe::new(ie_type, vec![0, 1, 2])
@@ -1172,4 +1172,26 @@ fn a_list_in_place_is_at_most_80_octets_and_the_largest_are_boxed() {
     assert_eq!(size_of_val(&request.ethernet_context_information), 8);
     let report = UsageReport::default();
     assert_eq!(size_of_val(&report.ethernet_traffic_information), 8);
+}
+
+/// §8.2.65: a time counts the seconds since 1900 in 32 bits, from 0 again from 06:28:16 UTC
+/// on 7 February 2036 on. The seconds since 1970 convert to it and back up to 2106.
+#[test]
+fn a_time_counts_from_1900_and_from_0_again_in_2036() {
+    // 1 January 1970, 1 January 2000, the turn, and the last second that converts back
+    for (unix, ntp) in [
+        (0, 2_208_988_800),
+        (946_684_800, 3_155_673_600),
+        (2_085_978_495, u32::MAX),
+        (2_085_978_496, 0),
+        (4_294_967_295, 2_208_988_799),
+    ] {
+        assert_eq!(NtpTime::from_unix(unix), NtpTime(ntp), "{unix}");
+        assert_eq!(NtpTime(ntp).unix(), unix, "{ntp}");
+    }
+    let stamp = RecoveryTimeStamp::new(NtpTime::from_unix(1_700_000_000));
+    let mut octets = Vec::new();
+    stamp.encode(&mut octets).unwrap();
+    assert_eq!(octets, 3_908_988_800u32.to_be_bytes());
+    assert_eq!(RecoveryTimeStamp::decode(&octets), Some(stamp));
 }

@@ -254,13 +254,13 @@ mod tests {
     /// and a value added after those of its row.
     #[test]
     fn a_message_in_the_order_of_the_wire_or_of_its_rows_is_written_once() {
-        use crate::{HeartbeatRequest, Message, RawIe, RecoveryTimeStamp};
+        use crate::{HeartbeatRequest, Message, NtpTime, RawIe, RecoveryTimeStamp};
         let header = [0x20, 1, 0, 21, 0, 0, 5, 0];
         let stamp = [0, 96, 0, 4, 0, 0, 0, 7];
         let source = [0, 192, 0, 5, 2, 10, 0, 0, 1];
         let of_rows = [&header[..], &stamp, &source].concat();
         let wire = [&header[..], &source, &stamp].concat();
-        let mut kept = HeartbeatRequest::new(RecoveryTimeStamp::new(7));
+        let mut kept = HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7)));
         kept.raw.push(RawIe::new(192, alloc::vec![2, 10, 0, 0, 1]));
         let read = Message::decode(&wire).unwrap().into_owned();
         let written = crate::ends(move || {

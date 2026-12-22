@@ -818,12 +818,13 @@ mod tests {
         let smf = NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 1));
         let config = NodeConfig {
             heartbeat: None,
-            ..NodeConfig::new(smf, Function::Cp, 1)
+            ..NodeConfig::new(smf, Function::Cp, NtpTime(1))
         };
         let mut node = Node::new(config);
         let upf = SocketAddr::from(([10, 0, 0, 2], 8805));
         node.next_sequence = 0x00ff_fffd;
-        let heartbeat = || Message::node(0, HeartbeatRequest::new(RecoveryTimeStamp::new(1)));
+        let heartbeat =
+            || Message::node(0, HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(1))));
         let reserved = node.reserve_sequence().unwrap();
         let outstanding = [0, 1].map(|_| node.request(at, upf, heartbeat()).unwrap());
         node.finish(at, 1, upf, false);

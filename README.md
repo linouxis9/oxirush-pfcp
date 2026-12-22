@@ -79,7 +79,7 @@ association. Every other request is an event that you answer with `respond()`.
 
 ```rust
 use std::net::{Ipv4Addr, SocketAddr};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use oxirush_pfcp::node::{Event, Function, Node, NodeConfig};
 use oxirush_pfcp::*;
@@ -89,12 +89,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let upf_id = NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 2));
     let smf_address: SocketAddr = "10.0.0.1:8805".parse()?;
     let upf_address: SocketAddr = "10.0.0.2:8805".parse()?;
-    let mut smf = Node::new(NodeConfig::new(smf_id.clone(), Function::Cp, 3_900_000_000));
-    let mut upf = Node::new(NodeConfig::new(upf_id.clone(), Function::Up, 3_900_000_000));
+    // When the two started. PFCP counts from 1900, and the clock from 1970
+    let unix = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?.as_secs();
+    let started = NtpTime::from_unix(unix);
+    let mut smf = Node::new(NodeConfig::new(smf_id.clone(), Function::Cp, started));
+    let mut upf = Node::new(NodeConfig::new(upf_id.clone(), Function::Up, started));
     let now = Duration::ZERO;
 
     // The SMF sets up an association. The node assigns the sequence number and starts T1
-    let setup = AssociationSetupRequest::new(smf_id, RecoveryTimeStamp::new(3_900_000_000));
+    let setup = AssociationSetupRequest::new(smf_id, RecoveryTimeStamp::new(started));
     smf.request(now, upf_address, Message::node(0, setup))?;
     let datagram = smf.poll_transmit().ok_or("nothing to send")?;
     assert_eq!((datagram.to, datagram.octets.len()), (upf_address, 25));
@@ -105,7 +108,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let Some(Event::Request { request, message }) = upf.poll_event() else { unreachable!() };
     assert_eq!(message.to_string(), "PFCP Association Setup Request (sequence 1)");
     let accepted = Cause::new(CauseValue::RequestAccepted);
-    let recovery = RecoveryTimeStamp::new(3_900_000_000);
+    let recovery = RecoveryTimeStamp::new(started);
     upf.respond(now, &request, AssociationSetupResponse::new(upf_id, accepted, recovery))?;
 
     // The SMF receives the response. The request is complete and the association exists
@@ -148,12 +151,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     runtime.block_on(async {
         let node_id = NodeId::Ipv4(Ipv4Addr::LOCALHOST);
-        let config = |function| NodeConfig::new(node_id.clone(), function, 3_900_000_000);
+        let started = NtpTime::from_unix(1_700_000_000);
+        let config = |function| NodeConfig::new(node_id.clone(), function, started);
         let smf = Endpoint::bind("127.0.0.1:0".parse()?, config(Function::Cp)).await?;
         let upf = Endpoint::bind("127.0.0.1:0".parse()?, config(Function::Up)).await?;
 
         // The node of the UPF answers a heartbeat by itself
-        let heartbeat = HeartbeatRequest::new(RecoveryTimeStamp::new(3_900_000_000));
+        let heartbeat = HeartbeatRequest::new(RecoveryTimeStamp::new(started));
         let message = Message::node(0, heartbeat);
         let response = smf.handle().request(upf.handle().local_addr(), message).await?;
         assert_eq!(response.to_string(), "PFCP Heartbeat Response (sequence 1)");
@@ -230,7 +234,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let upf = UdpSocket::bind("127.0.0.1:0")?;
     let smf = UdpSocket::bind("127.0.0.1:0")?;
     let smf_id = NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 1));
-    let heartbeat = HeartbeatRequest::new(RecoveryTimeStamp::new(3_900_000_000));
+    let started = NtpTime::from_unix(1_700_000_000);
+    let heartbeat = HeartbeatRequest::new(RecoveryTimeStamp::new(started));
     smf.send_to(&Message::node(1, heartbeat).encode()?, upf.local_addr()?)?;
     let cp_f_seid = FSeid::ipv4(0x1001, Ipv4Addr::new(10, 0, 0, 1));
     let request = SessionEstablishmentRequest::new_n4(smf_id, cp_f_seid, [], []);
@@ -247,7 +252,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             assert_eq!(request.cp_f_seid()?.seid, 0x1001);
             kept.push(message.into_owned());
         } else {
-            assert_eq!(message.recovery_time_stamp(), Some(3_900_000_000));
+            assert_eq!(message.recovery_time_stamp(), Some(started));
         }
     }
     assert_eq!(kept[0].to_string(), "PFCP Session Establishment Request (SEID 0x0, sequence 2)");

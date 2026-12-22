@@ -65,7 +65,7 @@ fn an_ie_kept_as_octets_that_decode_is_checked_as_its_value() {
     let setup = Message::node(1, setup);
     assert_eq!(setup.check(Interfaces::N4), []);
     assert_eq!(read(&setup).check(Interfaces::N4), []);
-    let mut heartbeat = HeartbeatRequest::new(RecoveryTimeStamp::new(7));
+    let mut heartbeat = HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7)));
     heartbeat.raw.push(RawIe::new(192, vec![2, 10, 0, 0, 1]));
     assert_eq!(Message::node(1, heartbeat).check(Interfaces::N4), []);
     let mar = CreateMar {
@@ -141,7 +141,7 @@ fn a_false_length_is_told_with_its_ie() {
     assert_eq!(told(&Message::node(1, setup)), []);
     let mut setup = Message::node(
         1,
-        AssociationSetupRequest::new(NodeId::Ipv4(SMF), RecoveryTimeStamp::new(7)),
+        AssociationSetupRequest::new(NodeId::Ipv4(SMF), RecoveryTimeStamp::new(NtpTime(7))),
     );
     let length = Message::decode(&setup.encode().unwrap())
         .unwrap()
@@ -158,7 +158,7 @@ fn a_false_length_is_told_with_its_ie() {
         [("/header/Message Length".into(), rule.clone(), invalid, None)]
     );
     // A heartbeat, with an IE of a list and one of no row that do not frame
-    let mut heartbeat = HeartbeatRequest::new(RecoveryTimeStamp::new(7));
+    let mut heartbeat = HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7)));
     heartbeat.raw.push(RawIe {
         length: Some(9),
         ..RawIe::new(192, vec![2, 10, 0, 0, 1])
@@ -267,7 +267,7 @@ fn a_message_is_checked_as_its_octets_whatever_holds_them() {
     raw.raw.push(RawIe::new(96, vec![0, 0, 0, 7]));
     let mut octets = Message::node(1, raw);
     octets.header.length = Some(3);
-    let mut value = Message::node(1, HeartbeatRequest::new(RecoveryTimeStamp::new(7)));
+    let mut value = Message::node(1, HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7))));
     value.header.length = Some(3);
     let rule = DeviationKind::Rule("a Message Length other than the octets after the first four");
     assert_eq!(same(&octets, &value), [rule]);
@@ -277,7 +277,7 @@ fn a_message_is_checked_as_its_octets_whatever_holds_them() {
         length: Some(9),
         ..RawIe::new(192, vec![2, 10, 0, 0, 1])
     });
-    let mut value = HeartbeatRequest::new(RecoveryTimeStamp::new(7));
+    let mut value = HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7)));
     value.raw.push(octets.raw[1].clone());
     let (octets, value) = (Message::node(1, octets), Message::node(1, value));
     assert_eq!(
@@ -304,9 +304,9 @@ fn a_message_is_checked_as_its_octets_whatever_holds_them() {
         [DeviationKind::InvalidLength { ie_type: 0x8001 }]
     );
     // (c)
-    let mut without = HeartbeatRequest::new(RecoveryTimeStamp::new(7));
+    let mut without = HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7)));
     without.raw.push(RawIe::new(0x8001, vec![0xaa, 0xbb, 0xcc]));
-    let mut with = HeartbeatRequest::new(RecoveryTimeStamp::new(7));
+    let mut with = HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7)));
     with.raw.push(RawIe {
         enterprise_id: Some(0xaabb),
         ..RawIe::new(0x8001, vec![0xcc])

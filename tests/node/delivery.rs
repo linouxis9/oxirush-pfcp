@@ -34,7 +34,7 @@ fn queue_per_peer() {
     let to_upf = decoded(&datagrams[0]);
     let response = Message::node(
         to_upf.header.sequence,
-        HeartbeatResponse::new(RecoveryTimeStamp::new(1)),
+        HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(1))),
     );
     smf.handle_datagram(at(1), OTHER, &response.encode().unwrap());
     assert_eq!(violations(&mut smf), [ViolationKind::WrongPeer]);
@@ -62,7 +62,7 @@ fn retransmit_until_response() {
     assert_eq!(sent(&mut smf), std::slice::from_ref(&original));
     let response = Message::node(
         decoded(&original).header.sequence,
-        HeartbeatResponse::new(RecoveryTimeStamp::new(1)),
+        HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(1))),
     );
     smf.handle_datagram(at(4), UPF, &response.encode().unwrap());
     smf.handle_timeout(at(60));
@@ -283,7 +283,7 @@ fn duplicate_response_discarded() {
     let header = decoded(&sent(&mut smf)[0]).header;
     let response = Message {
         header,
-        body: HeartbeatResponse::new(RecoveryTimeStamp::new(1)).into(),
+        body: HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(1))).into(),
     }
     .encode()
     .unwrap();
@@ -296,7 +296,10 @@ fn duplicate_response_discarded() {
 #[test]
 fn unknown_response_discarded() {
     let mut smf = node(SMF, Function::Cp);
-    let response = Message::node(4242, HeartbeatResponse::new(RecoveryTimeStamp::new(1)));
+    let response = Message::node(
+        4242,
+        HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(1))),
+    );
     smf.handle_datagram(at(0), UPF, &response.encode().unwrap());
     assert_eq!(violations(&mut smf), [ViolationKind::UnknownSequence]);
     // A response to a request that the node gave up is late
@@ -308,7 +311,7 @@ fn unknown_response_discarded() {
     events(&mut smf);
     let late = Message {
         header,
-        body: HeartbeatResponse::new(RecoveryTimeStamp::new(1)).into(),
+        body: HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(1))).into(),
     };
     smf.handle_datagram(at(13), UPF, &late.encode().unwrap());
     assert_eq!(violations(&mut smf), [ViolationKind::LateResponse]);
@@ -373,9 +376,12 @@ fn the_state_of_a_node_is_listed() {
 #[test]
 fn version_not_supported() {
     let mut upf = node(UPF, Function::Up);
-    let mut octets = Message::node(8, HeartbeatRequest::new(RecoveryTimeStamp::new(1000)))
-        .encode()
-        .unwrap();
+    let mut octets = Message::node(
+        8,
+        HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(1000))),
+    )
+    .encode()
+    .unwrap();
     octets[0] = (octets[0] & 0x1f) | 2 << 5;
     upf.handle_datagram(at(0), SMF, &octets);
     let answer = decoded(&sent(&mut upf)[0]);
@@ -528,7 +534,7 @@ fn an_erroneous_response_ends_its_request() {
     let request = decoded(&sent(&mut smf)[0]);
     let mut reply = Message::node(
         request.header.sequence,
-        HeartbeatResponse::new(RecoveryTimeStamp::new(1)),
+        HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(1))),
     )
     .encode()
     .unwrap();
@@ -544,7 +550,7 @@ fn an_erroneous_response_ends_its_request() {
     let id = smf.request(at(20), UPF, heartbeat()).unwrap();
     let mut reply = Message {
         header: decoded(&sent(&mut smf)[0]).header,
-        body: HeartbeatResponse::new(RecoveryTimeStamp::new(1)).into(),
+        body: HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(1))).into(),
     }
     .encode()
     .unwrap();
@@ -601,12 +607,13 @@ fn version_not_supported_ends_the_requests_to_the_peer() {
 #[test]
 fn a_cause_of_zero_accepts_nothing() {
     let (mut smf, mut upf) = (node(SMF, Function::Cp), node(UPF, Function::Up));
-    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000));
+    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000)));
     smf.request(at(0), UPF, Message::node(0, setup)).unwrap();
     pass(&mut smf, &mut upf, UPF, at(0));
     let (received, _) = request(&mut upf);
     let zero = Cause::new(CauseValue::from_value(0));
-    let answer = AssociationSetupResponse::new(node_id(UPF), zero, RecoveryTimeStamp::new(1000));
+    let answer =
+        AssociationSetupResponse::new(node_id(UPF), zero, RecoveryTimeStamp::new(NtpTime(1000)));
     upf.respond(at(0), &received, answer).unwrap();
     pass(&mut upf, &mut smf, SMF, at(0));
     assert!(upf.association(SMF).is_none());
@@ -726,25 +733,32 @@ fn a_sequence_number_again_after_its_answer() {
     let mut upf = node(UPF, Function::Up);
     let first = Message::node(
         1,
-        AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000)),
+        AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000))),
     );
     upf.handle_datagram(at(0), SMF, &first.encode().unwrap());
     let (received, _) = request(&mut upf);
     upf.respond(
         at(0),
         &received,
-        AssociationSetupResponse::new(node_id(UPF), accepted(), RecoveryTimeStamp::new(1000)),
+        AssociationSetupResponse::new(
+            node_id(UPF),
+            accepted(),
+            RecoveryTimeStamp::new(NtpTime(1000)),
+        ),
     )
     .unwrap();
     sent(&mut upf);
     let again = Message::node(
         1,
-        AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(2000)),
+        AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(2000))),
     );
     upf.handle_datagram(at(5), SMF, &again.encode().unwrap());
     let got = events(&mut upf);
     assert_eq!(requests_of(&got), 1, "{got:?}");
-    let heartbeat = Message::node(2, HeartbeatRequest::new(RecoveryTimeStamp::new(2000)));
+    let heartbeat = Message::node(
+        2,
+        HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(2000))),
+    );
     upf.handle_datagram(at(6), SMF, &heartbeat.encode().unwrap());
     assert_eq!(
         sent(&mut upf).len(),
@@ -765,7 +779,7 @@ fn a_request_is_answered_once_by_its_response() {
         upf.respond(
             at(1),
             &received,
-            HeartbeatResponse::new(RecoveryTimeStamp::new(1))
+            HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(1)))
         ),
         Err(NodeError::WrongResponse)
     );
@@ -803,7 +817,7 @@ fn a_cancelled_request_is_sent_no_more() {
         UPF,
         &Message {
             header,
-            body: HeartbeatResponse::new(RecoveryTimeStamp::new(1)).into(),
+            body: HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(1))).into(),
         }
         .encode()
         .unwrap(),
@@ -834,14 +848,18 @@ fn cache_only_and_forget() {
     let mut upf = node(UPF, Function::Up);
     let setup = Message::node(
         3,
-        AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000)),
+        AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000))),
     );
     let octets = setup.encode().unwrap();
     upf.handle_datagram(at(0), SMF, &octets);
     let (received, _) = request(&mut upf);
     let answer = Message::node(
         3,
-        AssociationSetupResponse::new(node_id(UPF), accepted(), RecoveryTimeStamp::new(1000)),
+        AssociationSetupResponse::new(
+            node_id(UPF),
+            accepted(),
+            RecoveryTimeStamp::new(NtpTime(1000)),
+        ),
     );
     upf.respond_message(at(0), &received, answer.clone(), Delivery::Forget)
         .unwrap();
@@ -871,13 +889,17 @@ fn a_probe_answer_to_a_request_forgotten_changes_nothing() {
     let setup = |sequence| {
         Message::node(
             sequence,
-            AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000)),
+            AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000))),
         )
     };
     let answer = |sequence| {
         Message::node(
             sequence,
-            AssociationSetupResponse::new(node_id(UPF), accepted(), RecoveryTimeStamp::new(1000)),
+            AssociationSetupResponse::new(
+                node_id(UPF),
+                accepted(),
+                RecoveryTimeStamp::new(NtpTime(1000)),
+            ),
         )
     };
     upf.handle_datagram(at(0), SMF, &setup(3).encode().unwrap());
@@ -1085,7 +1107,7 @@ fn a_number_used_again_and_again_is_kept_once() {
 fn a_second_answer_has_no_effect() {
     let mut upf = node(UPF, Function::Up);
     let mut smf = node(SMF, Function::Cp);
-    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000));
+    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000)));
     smf.request(at(0), UPF, Message::node(0, setup)).unwrap();
     pass(&mut smf, &mut upf, UPF, at(0));
     let (received, _) = request(&mut upf);
@@ -1111,7 +1133,8 @@ fn a_later_answer_has_no_effect_after_keep_or_eviction() {
             ..config(UPF, Function::Up)
         });
         let mut smf = node(SMF, Function::Cp);
-        let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000));
+        let setup =
+            AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000)));
         smf.request(at(0), UPF, Message::node(0, setup)).unwrap();
         pass(&mut smf, &mut upf, UPF, at(0));
         let (received, _) = request(&mut upf);
@@ -1402,7 +1425,7 @@ fn a_probe_answer_of_another_type_changes_nothing() {
     let mut fresh = node(UPF, Function::Up);
     let setup = Message::node(
         1,
-        AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000)),
+        AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000))),
     );
     fresh.handle_datagram(at(0), SMF, &setup.encode().unwrap());
     let (received, _) = request(&mut fresh);
@@ -1421,12 +1444,17 @@ fn a_probe_answer_of_another_type_changes_nothing() {
 /// (which it does not).
 #[test]
 fn an_answer_to_a_request_no_longer_waiting_says_so() {
-    let answer =
-        || AssociationSetupResponse::new(node_id(UPF), accepted(), RecoveryTimeStamp::new(1000));
+    let answer = || {
+        AssociationSetupResponse::new(
+            node_id(UPF),
+            accepted(),
+            RecoveryTimeStamp::new(NtpTime(1000)),
+        )
+    };
     let setup = || {
         Message::node(
             1,
-            AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000)),
+            AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000))),
         )
     };
     // Forgotten by the caller.
@@ -1473,7 +1501,7 @@ fn a_probe_answer_of_another_type_leaves_the_next_one_its_effect() {
     let wrong = Message::session(
         cp_seid,
         received.sequence,
-        HeartbeatResponse::new(RecoveryTimeStamp::new(1000)),
+        HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(1000))),
     );
     upf.respond_message(at(0), &received, wrong, Delivery::Send)
         .unwrap();
@@ -1513,7 +1541,7 @@ fn a_probe_answer_of_another_type_leaves_the_next_one_its_effect() {
 fn a_probe_answer_of_another_sequence_number_changes_nothing() {
     let mut smf = node(SMF, Function::Cp);
     let mut upf = node(UPF, Function::Up);
-    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000));
+    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000)));
     smf.request(at(0), UPF, Message::node(0, setup)).unwrap();
     pass(&mut smf, &mut upf, UPF, at(0));
     let (received, _) = request(&mut upf);
@@ -1523,7 +1551,7 @@ fn a_probe_answer_of_another_sequence_number_changes_nothing() {
             AssociationSetupResponse::new(
                 node_id(UPF),
                 Cause::new(cause),
-                RecoveryTimeStamp::new(2000),
+                RecoveryTimeStamp::new(NtpTime(2000)),
             ),
         )
     };
@@ -1549,8 +1577,11 @@ fn a_probe_answer_of_another_sequence_number_changes_nothing() {
 #[test]
 fn a_probe_answer_that_the_peer_cannot_read_changes_nothing() {
     let answer = |sequence: u32| {
-        let answer =
-            AssociationSetupResponse::new(node_id(UPF), accepted(), RecoveryTimeStamp::new(2000));
+        let answer = AssociationSetupResponse::new(
+            node_id(UPF),
+            accepted(),
+            RecoveryTimeStamp::new(NtpTime(2000)),
+        );
         Message::node(sequence, answer)
     };
     let false_ie = RawIe {
@@ -1572,7 +1603,8 @@ fn a_probe_answer_that_the_peer_cannot_read_changes_nothing() {
     for (at_case, change) in unread.into_iter().enumerate() {
         let mut smf = node(SMF, Function::Cp);
         let mut upf = node(UPF, Function::Up);
-        let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000));
+        let setup =
+            AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000)));
         smf.request(at(0), UPF, Message::node(0, setup)).unwrap();
         pass(&mut smf, &mut upf, UPF, at(0));
         let (received, _) = request(&mut upf);
@@ -1598,7 +1630,8 @@ fn a_probe_answer_that_the_peer_cannot_read_changes_nothing() {
     let answer_by = |change: &dyn Fn(&mut Message), body: Option<Body<'static>>| {
         let mut smf = node(SMF, Function::Cp);
         let mut upf = node(UPF, Function::Up);
-        let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000));
+        let setup =
+            AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000)));
         smf.request(at(0), UPF, Message::node(0, setup)).unwrap();
         pass(&mut smf, &mut upf, UPF, at(0));
         let (received, _) = request(&mut upf);
@@ -1621,7 +1654,8 @@ fn a_probe_answer_that_the_peer_cannot_read_changes_nothing() {
         message.header.sequence += 1;
     };
     assert!(answer_by(&other, None));
-    let heartbeat: Option<Body> = Some(HeartbeatRequest::new(RecoveryTimeStamp::new(5)).into());
+    let heartbeat: Option<Body> =
+        Some(HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(5))).into());
     assert!(answer_by(&|_| {}, heartbeat.clone()));
     // Of another version: a Version Not Supported Response ends the request whatever its
     // sequence number, and a request of the request's sequence number ends nothing
@@ -1630,7 +1664,7 @@ fn a_probe_answer_that_the_peer_cannot_read_changes_nothing() {
     // A message type of no table is discarded, and the answer after it taken
     let mut smf = node(SMF, Function::Cp);
     let mut upf = node(UPF, Function::Up);
-    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000));
+    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000)));
     smf.request(at(0), UPF, Message::node(0, setup)).unwrap();
     pass(&mut smf, &mut upf, UPF, at(0));
     let (received, _) = request(&mut upf);
@@ -1738,9 +1772,12 @@ fn a_retransmission_of_a_held_request_is_an_event() {
     assert_eq!(events(&mut upf), [retransmission(6, true)]);
     assert_eq!(sent(&mut upf), rejection);
     // A heartbeat, again
-    let heartbeat = Message::node(7, HeartbeatRequest::new(RecoveryTimeStamp::new(1000)))
-        .encode()
-        .unwrap();
+    let heartbeat = Message::node(
+        7,
+        HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(1000))),
+    )
+    .encode()
+    .unwrap();
     for _ in 0..2 {
         upf.handle_datagram(at(2), SMF, &heartbeat);
         assert_eq!(sent(&mut upf).len(), 1);

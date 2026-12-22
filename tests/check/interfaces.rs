@@ -434,8 +434,8 @@ fn session_messages_of_each_interface() {
             ..Default::default()
         },
     )
-    .with_start_time(StartTime::new(1))
-    .with_end_time(EndTime::new(2));
+    .with_start_time(StartTime::new(NtpTime(1)))
+    .with_end_time(EndTime::new(NtpTime(2)));
     on_and_off(vec![
         (
             Message::session(

@@ -128,7 +128,7 @@ fn a_redirection_carries_the_address_of_the_new_smf() {
     let setup = AssociationSetupResponse::new(
         NodeId::Ipv4(SMF),
         Cause::new(CauseValue::RedirectionRequested),
-        RecoveryTimeStamp::new(1),
+        RecoveryTimeStamp::new(NtpTime(1)),
     )
     .with_alternative_smf_ip_address(address);
     let found = kinds(&Message::node(7, setup), Interfaces::N4);

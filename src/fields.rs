@@ -58,6 +58,83 @@ pub(crate) fn field_error(error: FieldError) -> Error {
         FieldError::Inconsistent { ie, field, clause } => Error::Inconsistent { ie, field, clause },
     }
 }
+
+/// A time in seconds, as PFCP encodes it (RFC 5905 clause 6).
+///
+/// PFCP counts the seconds since 1 January 1900, 00:00:00 UTC. Most clocks count from
+/// 1970: convert with [`from_unix`](Self::from_unix) and [`unix`](Self::unix).
+///
+/// The number starts from 0 again on 7 February 2036, 06:28:16 UTC. `from_unix` and `unix`
+/// are right for every time from 1970 to 7 February 2106.
+///
+/// The type has no order, because the smaller number can be the later time. Compare the
+/// results of `unix`.
+///
+/// # Examples
+///
+/// ```
+/// use oxirush_pfcp::{NtpTime, RecoveryTimeStamp};
+///
+/// // 11 November 2023, 11:11:11 UTC
+/// let start = NtpTime::from_unix(1_699_701_071);
+/// assert_eq!(start, NtpTime(3_908_689_871));
+/// assert_eq!(start.unix(), 1_699_701_071);
+/// let stamp = RecoveryTimeStamp::new(start);
+///
+/// // The number starts from 0 again
+/// assert_eq!(NtpTime::from_unix(2_085_978_496), NtpTime(0));
+/// assert_eq!(NtpTime(0).unix(), 2_085_978_496);
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct NtpTime(pub u32);
+
+impl NtpTime {
+    /// The seconds from 1900 to 1970.
+    const TO_UNIX: u32 = 2_208_988_800;
+
+    /// Converts from the seconds since 1 January 1970, 00:00:00 UTC.
+    pub const fn from_unix(seconds: u64) -> Self {
+        Self((seconds as u32).wrapping_add(Self::TO_UNIX))
+    }
+
+    /// Converts to the seconds since 1 January 1970, 00:00:00 UTC.
+    pub const fn unix(self) -> u64 {
+        self.0.wrapping_sub(Self::TO_UNIX) as u64
+    }
+}
+
+impl<'a> Field<'a> for NtpTime {
+    const OCTETS: Option<usize> = Some(4);
+    #[inline]
+    fn read_with<'i, M: MakeOctets<'i, 'a>>(octets: &mut &'i [u8]) -> Option<Self> {
+        u32::read_with::<M>(octets).map(Self)
+    }
+    #[inline]
+    fn write(&self, out: &mut Vec<u8>) {
+        self.0.write(out);
+    }
+    #[inline]
+    fn size(&self) -> usize {
+        4
+    }
+}
+
+#[cfg(feature = "tree")]
+impl<'a> FieldTree<'a> for NtpTime {
+    const TAKES: &'static oxirush_utils::tree::Takes = <u32 as FieldTree>::TAKES;
+    fn to_tree(&self) -> oxirush_utils::tree::Value {
+        self.0.to_tree()
+    }
+    fn from_tree(
+        value: &oxirush_utils::tree::Value,
+        reading: &mut oxirush_utils::tree::Reading,
+    ) -> Result<Self, oxirush_utils::tree::Refused> {
+        u32::from_tree(value, reading).map(Self)
+    }
+}
+
+oxirush_utils::owned_as_itself!(NtpTime);
+
 /// The octets of a Network Instance after a length of two octets: the Network Instance
 /// field of Remote GTP-U Peer (§8.2.70), whose tree is that of a Network Instance.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -43,15 +43,15 @@ pfcp_field! {
     /// Duration Measurement (§8.2.45).
     DurationMeasurement(u32) "Duration value" "8.2.45";
     /// Time of First Packet (§8.2.46).
-    TimeOfFirstPacket(u32) "Time of First Packet" "8.2.46";
+    TimeOfFirstPacket(NtpTime) "Time of First Packet" "8.2.46";
     /// Time of Last Packet (§8.2.47).
-    TimeOfLastPacket(u32) "Time of Last Packet" "8.2.47";
+    TimeOfLastPacket(NtpTime) "Time of Last Packet" "8.2.47";
     /// Start Time (§8.2.52).
-    StartTime(u32) "Start Time" "8.2.52";
+    StartTime(NtpTime) "Start Time" "8.2.52";
     /// End Time (§8.2.53).
-    EndTime(u32) "End Time" "8.2.53";
-    /// Recovery Time Stamp (§8.2.65).
-    RecoveryTimeStamp(u32) "Recovery Time Stamp value" "8.2.65";
+    EndTime(NtpTime) "End Time" "8.2.53";
+    /// Recovery Time Stamp (§8.2.65): when the PFCP entity started.
+    RecoveryTimeStamp(NtpTime) "Recovery Time Stamp value" "8.2.65";
     /// UR-SEQN (§8.2.71).
     UrSeqn(u32) "UR-SEQN" "8.2.71";
     /// User Plane Inactivity Timer (§8.2.83).
@@ -83,11 +83,11 @@ pfcp_field! {
     /// Framed-Routing (§8.2.110).
     FramedRouting(u32) "Framed-Routing" "8.2.110";
     /// Time Stamp (§8.2.114).
-    TimeStamp(u32) "Time Stamp" "8.2.114";
+    TimeStamp(NtpTime) "Time Stamp" "8.2.114";
     /// Activation Time (§8.2.121).
-    ActivationTime(u32) "Activation Time" "8.2.121";
+    ActivationTime(NtpTime) "Activation Time" "8.2.121";
     /// Deactivation Time (§8.2.122).
-    DeactivationTime(u32) "Deactivation Time" "8.2.122";
+    DeactivationTime(NtpTime) "Deactivation Time" "8.2.122";
     /// MAR ID (§8.2.123).
     MarId(u16) "MAR ID value" "8.2.123";
     /// Weight (§8.2.126).

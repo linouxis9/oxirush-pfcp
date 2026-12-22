@@ -703,7 +703,7 @@ fn an_answer_of_a_seid_in_use_is_refused() {
 /// An Association Setup Request of an SMF of `node_id` from `from`, with the features of
 /// an SMF set and its SMF Set ID.
 fn setup_of_set(node_id: NodeId, features: CpFunctionFeatures, set: Option<&str>) -> Vec<u8> {
-    let mut request = AssociationSetupRequest::new(node_id, RecoveryTimeStamp::new(1000))
+    let mut request = AssociationSetupRequest::new(node_id, RecoveryTimeStamp::new(NtpTime(1000)))
         .with_cp_function_features(features);
     if let Some(set) = set {
         request = request.with_smf_set_id(SmfSetId {
@@ -1235,20 +1235,24 @@ fn mpas_of_associations_that_the_upf_sets_up() {
     let smf_b = Ipv4Addr::new(10, 0, 0, 5).into_socket(8805);
     let mut upf = node(UPF, Function::Up);
     for smf in [SMF, smf_b] {
-        let setup = AssociationSetupRequest::new(node_id(UPF), RecoveryTimeStamp::new(1000))
-            .with_up_function_features(UpFunctionFeatures {
-                mpas: true,
-                ..Default::default()
-            });
-        upf.request(at(0), smf, Message::node(0, setup)).unwrap();
-        let sequence = decoded(&sent(&mut upf)[0]).header.sequence;
-        let response =
-            AssociationSetupResponse::new(node_id(smf), accepted(), RecoveryTimeStamp::new(1000))
-                .with_cp_function_features(mpas())
-                .with_smf_set_id(SmfSetId {
-                    fqdn: Fqdn::new("set").unwrap(),
+        let setup =
+            AssociationSetupRequest::new(node_id(UPF), RecoveryTimeStamp::new(NtpTime(1000)))
+                .with_up_function_features(UpFunctionFeatures {
+                    mpas: true,
                     ..Default::default()
                 });
+        upf.request(at(0), smf, Message::node(0, setup)).unwrap();
+        let sequence = decoded(&sent(&mut upf)[0]).header.sequence;
+        let response = AssociationSetupResponse::new(
+            node_id(smf),
+            accepted(),
+            RecoveryTimeStamp::new(NtpTime(1000)),
+        )
+        .with_cp_function_features(mpas())
+        .with_smf_set_id(SmfSetId {
+            fqdn: Fqdn::new("set").unwrap(),
+            ..Default::default()
+        });
         let response = Message::node(sequence, response);
         upf.handle_datagram(at(0), smf, &response.encode().unwrap());
     }
@@ -1282,14 +1286,17 @@ fn cp_keeps_with_a_upf_that_sets_up(update: Option<bool>) -> bool {
         mpas,
         ..Default::default()
     };
-    let setup = AssociationSetupRequest::new(node_id(UPF), RecoveryTimeStamp::new(1000))
+    let setup = AssociationSetupRequest::new(node_id(UPF), RecoveryTimeStamp::new(NtpTime(1000)))
         .with_up_function_features(up_mpas(true));
     upf.request(at(0), SMF, Message::node(0, setup)).unwrap();
     pass(&mut upf, &mut smf, SMF, at(0));
     let (received, _) = request(&mut smf);
-    let answer =
-        AssociationSetupResponse::new(node_id(SMF), accepted(), RecoveryTimeStamp::new(1000))
-            .with_cp_function_features(mpas());
+    let answer = AssociationSetupResponse::new(
+        node_id(SMF),
+        accepted(),
+        RecoveryTimeStamp::new(NtpTime(1000)),
+    )
+    .with_cp_function_features(mpas());
     smf.respond(at(0), &received, answer).unwrap();
     pass(&mut smf, &mut upf, UPF, at(0));
     events(&mut upf);
@@ -1993,7 +2000,7 @@ fn a_peer_at_its_ipv4_mapped_address_is_its_ipv4_address() {
             to.handle_datagram(at(0), mapped(seen_as), &transmit.octets);
         }
     };
-    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000));
+    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000)));
     let setup = Message::node(0, setup);
     smf.request(at(0), mapped(UPF), setup).unwrap();
     carry(&mut smf, &mut upf, UPF, SMF);
@@ -2103,7 +2110,8 @@ fn an_adopted_seid_spares_the_room_of_strangers_to_its_peer_alone() {
             seid: Some(1),
             ..Header::node(sequence)
         };
-        let body = AssociationSetupRequest::new(node_id(from), RecoveryTimeStamp::new(1000));
+        let body =
+            AssociationSetupRequest::new(node_id(from), RecoveryTimeStamp::new(NtpTime(1000)));
         Message {
             header,
             body: body.into(),

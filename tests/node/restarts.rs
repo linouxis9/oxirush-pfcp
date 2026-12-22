@@ -22,7 +22,7 @@ use super::*;
 
 /// The Heartbeat Request of `stamp`.
 fn beat(stamp: u32) -> HeartbeatRequest<'static> {
-    HeartbeatRequest::new(RecoveryTimeStamp::new(stamp))
+    HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(stamp)))
 }
 
 /// The Heartbeat Request of `stamp` that a NAT device sends on for the peer of `address`.
@@ -38,7 +38,7 @@ fn beat_of(address: Ipv4Addr, stamp: u32) -> HeartbeatRequest<'static> {
 fn establishment_of(address: Ipv4Addr, stamp: u32) -> SessionEstablishmentRequest<'static> {
     let f_seid = FSeid::ipv4(0x11, address);
     SessionEstablishmentRequest::new_n4(node_id(SMF), f_seid, [], [])
-        .with_recovery_time_stamp(RecoveryTimeStamp::new(stamp))
+        .with_recovery_time_stamp(RecoveryTimeStamp::new(NtpTime(stamp)))
 }
 
 /// What a node does with a message: how many messages it sends at once and how many
@@ -52,7 +52,10 @@ const ASKED: Done = (0, 1, Vec::new(), Vec::new());
 
 /// Discarded, as its stamp `received` is earlier than the one `known`.
 fn discarded(received: u32, known: u32) -> Done {
-    let kind = ViolationKind::EarlierRecoveryTimeStamp { received, known };
+    let kind = ViolationKind::EarlierRecoveryTimeStamp {
+        received: NtpTime(received),
+        known: NtpTime(known),
+    };
     (0, 0, Vec::new(), vec![kind])
 }
 
@@ -74,7 +77,7 @@ fn done(node: &mut Node, from: SocketAddr, sequence: u32, body: impl Into<Body<'
         Event::PeerRestarted {
             peer,
             recovery_time_stamp,
-        } => Some((*peer, *recovery_time_stamp)),
+        } => Some((*peer, recovery_time_stamp.0)),
         _ => None,
     });
     let restarts: Vec<_> = restarts.collect();
@@ -126,11 +129,14 @@ fn the_stamp_of_an_association_setup_is_ignored() {
     // The response of a UPF to the setup of an SMF
     let mut smf = node(SMF, Function::Cp);
     assert_eq!(done(&mut smf, UPF, 1, beat(2000)), ANSWERED);
-    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(1000));
+    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000)));
     smf.request(at(1), UPF, Message::node(0, setup)).unwrap();
     let sequence = decoded(&sent(&mut smf)[0]).header.sequence;
-    let answer =
-        AssociationSetupResponse::new(node_id(UPF), accepted(), RecoveryTimeStamp::new(3000));
+    let answer = AssociationSetupResponse::new(
+        node_id(UPF),
+        accepted(),
+        RecoveryTimeStamp::new(NtpTime(3000)),
+    );
     assert_eq!(
         done(&mut smf, UPF, sequence, answer),
         (0, 0, vec![], vec![])
@@ -163,7 +169,7 @@ fn a_later_stamp_is_a_restart() {
     // A Heartbeat Response
     upf.request(at(1), SMF, heartbeat()).unwrap();
     let sequence = decoded(&sent(&mut upf)[0]).header.sequence;
-    let response = HeartbeatResponse::new(RecoveryTimeStamp::new(1003));
+    let response = HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(1003)));
     let restarted = with_restart((0, 0, vec![], vec![]), SMF, 1003);
     assert_eq!(done(&mut upf, SMF, sequence, response), restarted);
 }
@@ -197,7 +203,7 @@ fn a_message_of_an_earlier_stamp_is_discarded() {
     assert_eq!(done(&mut smf, UPF, 2, beat(2000)), ANSWERED);
     smf.handle_timeout(at(60));
     let sequence = decoded(&sent(&mut smf)[0]).header.sequence;
-    let response = |stamp| HeartbeatResponse::new(RecoveryTimeStamp::new(stamp));
+    let response = |stamp| HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(stamp)));
     assert_eq!(
         done(&mut smf, UPF, sequence, response(1999)),
         discarded(1999, 2000)
@@ -256,7 +262,7 @@ fn a_peer_whose_clock_went_back_is_down_until_its_association() {
     set_up(&mut smf, &mut upf, at(0), cp_features(), up_features());
     events(&mut smf);
     assert_eq!(done(&mut smf, UPF, 2, beat(2000)), ANSWERED);
-    let response = HeartbeatResponse::new(RecoveryTimeStamp::new(500));
+    let response = HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(500)));
     let n1 = u32::from(smf.config().n1);
     for nth in 0..=n1 {
         smf.handle_timeout(at(60) + T1 * nth);

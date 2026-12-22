@@ -334,7 +334,7 @@ fn the_conditions_that_the_ies_of_a_node_message_show() {
         mpas: true,
         ..Default::default()
     };
-    let setup = AssociationSetupRequest::new(NodeId::Ipv4(SMF), RecoveryTimeStamp::new(1))
+    let setup = AssociationSetupRequest::new(NodeId::Ipv4(SMF), RecoveryTimeStamp::new(NtpTime(1)))
         .with_cp_function_features(mpas.clone());
     let message = Message::node(1, setup.clone());
     assert_eq!(
@@ -350,7 +350,7 @@ fn the_conditions_that_the_ies_of_a_node_message_show() {
     let response = AssociationSetupResponse::new(
         NodeId::Ipv4(SMF),
         Cause::new(CauseValue::RequestAccepted),
-        RecoveryTimeStamp::new(1),
+        RecoveryTimeStamp::new(NtpTime(1)),
     )
     .with_cp_function_features(mpas);
     let message = Message::node(1, response);

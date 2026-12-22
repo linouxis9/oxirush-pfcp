@@ -496,8 +496,8 @@ pfcp_field! {
     };
     /// Time Threshold (§8.2.14), in seconds.
     TimeThreshold(u32) "Time Threshold" "8.2.14";
-    /// Monitoring Time (§8.2.15), in the NTP timestamp of its seconds.
-    MonitoringTime(u32) "Monitoring Time" "8.2.15";
+    /// Monitoring Time (§8.2.15).
+    MonitoringTime(NtpTime) "Monitoring Time" "8.2.15";
     /// Subsequent Time Threshold (§8.2.17), in seconds.
     SubsequentTimeThreshold(u32) "Subsequent Time Threshold" "8.2.17";
     /// Inactivity Detection Time (§8.2.18), in seconds.
