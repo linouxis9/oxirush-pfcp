@@ -453,12 +453,13 @@ fn request_of(body: &Body) -> Option<Request> {
                     .iter()
                     .map(|e| (&e.traffic_endpoint_id, !e.qfi.is_empty())),
             );
+            // An update without a QFI changes none, and one of length 0 removes them (§5.6.3)
             endpoints(
                 &mut request,
                 body.update_traffic_endpoint
                     .iter()
-                    .filter(|e| !e.qfi.is_empty())
-                    .map(|e| (&e.traffic_endpoint_id, true)),
+                    .filter(|e| !e.qfi.is_empty() || e.has_null(crate::Qfi::IE_TYPE))
+                    .map(|e| (&e.traffic_endpoint_id, !e.qfi.is_empty())),
             );
         }
         _ => return None,

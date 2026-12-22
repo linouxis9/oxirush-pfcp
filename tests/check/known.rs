@@ -1240,6 +1240,34 @@ fn a_removed_traffic_endpoint_takes_its_pdrs_with_it() {
     assert_eq!(with_rules(&again, &rules).len(), 1);
 }
 
+/// An Update Traffic Endpoint with a QFI of length 0 removes the QFIs of the traffic endpoint
+/// (§5.6.3), so a PDI may have its own: after the update, and in the same message.
+#[test]
+fn a_traffic_endpoint_whose_qfis_are_removed() {
+    let mut rules = established(tree!({
+        "Create PDR": [pdr_with(1, tree!({}))], "Create FAR": [far_with(1)],
+        "Create Traffic Endpoint": [{"Traffic Endpoint ID": 4, "QFI": [5]}],
+    }));
+    let pdr = || pdr_with(2, tree!({"Traffic Endpoint ID": [4], "QFI": [5]}));
+    let create = modification_of(tree!({"Create PDR": [pdr()]}));
+    assert_eq!(with_rules(&create, &rules).len(), 1);
+    let mut endpoint = UpdateTrafficEndpoint::new(TrafficEndpointId::new(4));
+    endpoint.push_null(Qfi::IE_TYPE);
+    let update = SessionModificationRequest::default().with_update_traffic_endpoint(endpoint);
+    let mut both = Message::session(0x2001, 8, update.clone());
+    both.as_session_modification_request_mut()
+        .unwrap()
+        .create_pdr = create
+        .as_session_modification_request()
+        .unwrap()
+        .create_pdr
+        .clone();
+    assert_eq!(with_rules(&both, &rules), []);
+    let accepted = response_with(MODIFIED, ACCEPTED, tree!({}));
+    rules.apply(&Message::session(0x2001, 8, update), &accepted);
+    assert_eq!(with_rules(&create, &rules), []);
+}
+
 /// What one message holds of its own rules: an Update PDR is of a PDR of the session, two
 /// PDRs of the message have distinct SDF Filter IDs, the FAR IDs and URR IDs of a MAR are of
 /// rules of the session, and a PDI of a traffic endpoint without QFIs, or with no QFI itself, has

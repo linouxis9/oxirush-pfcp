@@ -86,6 +86,8 @@ If several of your dependencies use oxirush-utils, update them together. Types o
   vendor IE. They can report deviations that 0.1 did not.
 - `SessionRules::apply()` skips the rules that the UP function reported as failed (§5.2.9).
 - `SessionRules::apply()` removes the PDRs of a removed traffic endpoint.
+- `SessionRules::apply()` forgets the QFIs of a traffic endpoint that an update removes with a QFI
+  of length 0.
 - `SessionRules::apply()` forgets the SDF Filter IDs of a PDR and the QFIs of a traffic endpoint
   that one request creates and removes.
 - `check_with()` checks the FAR IDs of an Update MAR, and the URR IDs of every MAR.
