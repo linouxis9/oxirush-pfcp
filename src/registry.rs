@@ -857,6 +857,7 @@ pfcp_table! {
         s_nssai: "S-NSSAI" O SNssai [N4 N4MB],
         hplmn_s_nssai: "HPLMN S-NSSAI" C HplmnSNssai [N4],
         dnn: "DNN" C ApnDnn<'a> [N4],
+        rat_type: "RAT Type" C RatType [SXA SXB N4],
         group_id: "Group Id" C GroupId<'a> [SXB N4],
         mbs_session_n4_control_information: "MBS Session N4 Control Information" C* MbsSessionN4ControlInformation<'a> [N4],
         dscp_to_ppi_control_information: "DSCP to PPI Control Information" Cb DscpToPpiControlInformation<'a> [N4],

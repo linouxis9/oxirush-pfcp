@@ -12,7 +12,8 @@ script:
     ie-types.tsv        Table 8.1.2-1: the IE types, their references and their lengths
     tables.tsv          the tables of clause 7, one row each, and whether the comment of a
                         row says that several IEs of it may be there, and how many when it
-                        says
+                        says. A row without M, C or O is an error, unless errata.tsv gives
+                        its presence
     row-conditions.tsv  the rows of those tables whose comment makes the IE there by what
                         the IEs beside it show: "a flag" for an IE of flags that "shall be
                         included if at least one of the flags is set", and "with X" or
@@ -106,8 +107,16 @@ def interfaces(cells):
     return ' '.join(name for name, cell in zip(INTERFACES, cells) if 'X' in cell.upper())
 
 
+def given_presences():
+    """The rows whose presence errata.tsv gives, as the cell of the document has none."""
+    with open(os.path.join(HERE, 'errata.tsv'), encoding='utf-8') as lines:
+        cells = [line.rstrip('\n').split('\t') for line in lines if not line.startswith('#')]
+    return {place for _, kind, place, *_ in cells if kind == 'row-presence'}
+
+
 def main():
     body = archive()
+    given = given_presences()
     heading, caption = '', None
     message_types, ie_types, tables, layouts, values, clause6 = [], [], [], [], [], []
     read = []
@@ -162,7 +171,10 @@ def main():
                     entry[4] = ie_type = found.group(1)
                 elif re.match(r'Same IEs', row[0]):
                     tables.append(['same', number, re.search(r'Table (7\.[\d.]+-\d+)', row[0]).group(1)])
-                elif len(row) >= 9 and row[1] in ('M', 'C', 'O'):
+                elif len(row) >= 9 and row[1] != 'P':
+                    place = f'{number}/{without_notes(row[0])}'
+                    if row[1] not in ('M', 'C', 'O') and place not in given:
+                        sys.exit(f'{place}: a row of presence {row[1]!r}, which errata.tsv does not give (row-presence)')
                     several = repetition(row[2])
                     tables.append(['row', number, without_notes(row[0]), row[1], interfaces(row[3:8]), without_notes(row[8]), several])
                     beside.extend([number, without_notes(row[0]), condition] for condition in row_conditions(row[2]))

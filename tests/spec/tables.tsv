@@ -684,6 +684,7 @@ row	7.5.4.1-1	Query Packet Rate Status	C	Sxb N4	Query Packet Rate Status	several
 row	7.5.4.1-1	S-NSSAI	O	N4 N4mb	S-NSSAI	once
 row	7.5.4.1-1	HPLMN S-NSSAI	C	N4	HPLMN S-NSSAI	once
 row	7.5.4.1-1	DNN	C	N4	DNN	once
+row	7.5.4.1-1	RAT Type		Sxa Sxb N4	RAT Type	once
 row	7.5.4.1-1	Group Id	C	Sxb N4	Group Id	once
 row	7.5.4.1-1	MBS Session N4 Control Information	C	N4	MBS Session N4 Control Information	several
 row	7.5.4.1-1	DSCP to PPI Control Information	C	N4	DSCP to PPI Control Information	once

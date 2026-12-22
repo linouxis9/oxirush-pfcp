@@ -139,6 +139,8 @@ Every crate of a program that takes oxirush-utils moves to its 0.6 at once: with
   octets, such as a vendor's IE or an IE of a later release. The same holds for a usage
   report and for what a response returns, such as a Created PDR. A message can have
   deviations that 0.1 did not report.
+- `SessionModificationRequest` has the RAT Type, `rat_type`. `check()` reported the IE as
+  one that Table 7.5.4.1-1 does not have.
 - A `Node` forgets its old answers to a peer that restarts or sets up a new association.
   Before, a request with the sequence number and the octets of an old one got the old
   answer.

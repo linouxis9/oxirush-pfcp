@@ -26,6 +26,7 @@ redundant-transmission-detection-parameters	row-ie-type	7.5.2.2-2/Redundant Tran
 redundant-transmission-detection-parameters-create-traffic-endpoint	row-ie-type	7.5.2.7-1/Redundant Transmission Detection Parameters	Redundant Transmission Detection Parameters	Redundant Transmission Parameters
 redundant-transmission-detection-parameters-update-pdr	row-ie-type	7.5.4.13-1/Redundant Transmission Detection Parameters	Redundant Transmission Detection Parameters	Redundant Transmission Parameters
 dnn	row-ie-type	7.5.4.1-1/DNN	DNN	APN/DNN
+rat-type-presence	row-presence	7.5.4.1-1/RAT Type		C
 mac-addressed-detected	row-ie-type	7.5.4.21-1/MAC Addresses Detected	MAC Addressed Detected	MAC Addresses Detected
 cp-pfcp-entity-ip-address-type	figure-type	8.2.135	135	185
 event-quota-field	figure-field	8.2.112	Subsequent Event Quota	Event Quota

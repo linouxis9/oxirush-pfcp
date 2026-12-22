@@ -394,7 +394,8 @@ fn tables() {
                 );
                 let interfaces = errata.apply("row-interfaces", &place, cells[4]);
                 let several = errata.apply("row-repeat", &place, cells[6]);
-                rows.push((name, cells[3], interfaces, ie_type, several));
+                let presence = errata.apply("row-presence", &place, cells[3]);
+                rows.push((name, presence, interfaces, ie_type, several));
             }
         }
     }
@@ -525,6 +526,7 @@ fn tables() {
         "row-ie-type",
         "row-interfaces",
         "row-repeat",
+        "row-presence",
     ]));
     report(problems);
 }
