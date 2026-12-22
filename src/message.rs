@@ -408,7 +408,7 @@ impl<'a> Message<'a> {
     /// | In `known` | Reports |
     /// |------------|---------|
     /// | The request | A response with another type or Sequence Number than the request needs, and an establishment response with another SEID. If the Cause is "Request accepted", also an F-TEID, a UE IP address or a bridge port that the response should return and does not |
-    /// | The rules of the session ([`SessionRules`](crate::SessionRules)) | A request that creates a rule that exists, or changes or names one that does not. An SDF Filter ID that another PDR has (§8.2.5). A usage report for a URR that does not exist |
+    /// | The rules of the session ([`SessionRules`](crate::SessionRules)) | A request that creates a rule that exists, or changes or names one that does not. An SDF Filter that another PDR defines with the same ID (§8.2.5). A usage report for a URR that does not exist |
     /// | The features of both sides | An IE that needs a feature which was not announced |
     ///
     /// It does not report predefined rules, which are configured in the UP function. It does not

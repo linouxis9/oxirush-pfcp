@@ -495,6 +495,11 @@ fn pdr_with(id: u16, pdi: tree::Value) -> tree::Value {
     pdr
 }
 
+/// An SDF Filter with a definition and an ID, which other PDRs can name.
+fn sdf_filter(id: u32) -> tree::Value {
+    tree!({"FD": true, "Flow Description": "permit out ip from any to assigned", "BID": true, "SDF Filter ID": id})
+}
+
 fn far_with(id: u32) -> tree::Value {
     tree!({"FAR ID": id, "Apply Action": {"FORW": true}})
 }
@@ -605,12 +610,12 @@ fn an_id_that_a_rule_names_exists() {
 /// the session, unless the message removes that PDR or replaces its PDI.
 #[test]
 fn an_sdf_filter_id_is_unique_in_its_session() {
-    let filter = tree!({"SDF Filter": [{"BID": true, "SDF Filter ID": 9}]});
+    let filter = tree!({"SDF Filter": [sdf_filter(9)]});
     let rules = established(
         tree!({"Create PDR": [pdr_with(1, filter.clone())], "Create FAR": [far_with(1)]}),
     );
     let other = modification_of(tree!({"Create PDR": [pdr_with(2, filter.clone())]}));
-    let text = "another PDR of the session has this SDF Filter ID";
+    let text = "another PDR of the session defines this SDF Filter ID";
     assert_eq!(
         with_rules(&other, &rules),
         [deviation(
@@ -623,7 +628,7 @@ fn an_sdf_filter_id_is_unique_in_its_session() {
     );
     assert_eq!(with_rules(&removed, &rules), []);
     let same = modification_of(
-        tree!({"Update PDR": [{"PDR ID": 1, "PDI": {"Source Interface": "Access", "SDF Filter": [{"BID": true, "SDF Filter ID": 9}]}}]}),
+        tree!({"Update PDR": [{"PDR ID": 1, "PDI": {"Source Interface": "Access", "SDF Filter": [sdf_filter(9)]}}]}),
     );
     assert_eq!(with_rules(&same, &rules), []);
 }
@@ -747,7 +752,7 @@ fn kept_ies() -> [Vec<u8>; 4] {
 /// refers to nothing, an SDF Filter ID of another PDR, a QFI beside a traffic endpoint that
 /// has QFIs, and an NW-TT Port Number of a bridge above 16 bits.
 fn session_and_broken_modification() -> (Message<'static>, Message<'static>) {
-    let filter = |id: u32| tree!([{"BID": true, "SDF Filter ID": id}]);
+    let filter = |id: u32| tree!([sdf_filter(id)]);
     let mar = |id: u16, far: u32| {
         tree!({
             "MAR ID": id,
@@ -853,7 +858,7 @@ fn a_rule_that_a_partial_acceptance_names_is_as_before() {
         let failures = tree!({"Partial Failure Information": [failure]});
         response_with(name, "Request partially accepted", failures)
     };
-    let filter = |id: u32| tree!({"SDF Filter": [{"BID": true, "SDF Filter ID": id}]});
+    let filter = |id: u32| tree!({"SDF Filter": [sdf_filter(id)]});
     let pdr = |id: u16| pdr_with(id, filter(u32::from(id) + 10));
     for (kind, id, row, both, one) in [
         (
@@ -1015,8 +1020,8 @@ fn an_id_after_one_kept_as_octets() {
     let id = |ie_type: u16, id: u32| super::ie(ie_type, &id.to_be_bytes());
     let short = |ie_type: u16| super::ie(ie_type, &[]);
     let (one, two) = (super::ie(131, &[1]), super::ie(131, &[2]));
-    // The PDI has two Traffic Endpoint IDs and two SDF Filters; the BID flag has the ID
-    let filter = super::ie(23, &[0x10, 0, 0, 0, 0, 9]);
+    // The PDI has two Traffic Endpoint IDs and two SDF Filters: TTC and BID, a ToS and the ID
+    let filter = super::ie(23, &[0x12, 0, 0x10, 0xfc, 0, 0, 0, 9]);
     let pdi = [super::ie(20, &[0]), short(131), one, two, short(23), filter];
     let pdr = |number: u8, pdi: &[Vec<u8>]| {
         let own = [super::ie(56, &[0, number]), super::ie(29, &[0, 0, 0, 1])];
@@ -1048,7 +1053,7 @@ fn an_id_after_one_kept_as_octets() {
     );
     let message = Message::decode(&octets).unwrap();
     let rules = established(tree!({
-        "Create PDR": [pdr_with(1, tree!({"SDF Filter": [{"BID": true, "SDF Filter ID": 9}]}))],
+        "Create PDR": [pdr_with(1, tree!({"SDF Filter": [sdf_filter(9)]}))],
         "Create FAR": [far_with(1)],
         "Create BAR": {"BAR ID": 1},
         "Create Traffic Endpoint": [{"Traffic Endpoint ID": 1}],
@@ -1103,9 +1108,9 @@ fn usage_report(urr: u32) -> tree::Value {
 /// traffic endpoint that goes, or that is created or updated without QFIs, has none.
 #[test]
 fn the_state_of_a_session_follows_its_accepted_requests() {
-    let filter = |id: u32| tree!({"SDF Filter": [{"BID": true, "SDF Filter ID": id}]});
+    let filter = |id: u32| tree!({"SDF Filter": [sdf_filter(id)]});
     let accepted = response_with(MODIFIED, ACCEPTED, tree!({}));
-    let text = "another PDR of the session has this SDF Filter ID";
+    let text = "another PDR of the session defines this SDF Filter ID";
     // PDR 1 goes: its SDF Filter ID is free for PDR 2
     let mut rules = established(
         tree!({"Create PDR": [pdr_with(1, filter(9)), pdr_with(3, filter(8))], "Create FAR": [far_with(1)]}),
@@ -1129,7 +1134,8 @@ fn the_state_of_a_session_follows_its_accepted_requests() {
     let mut rules = established(
         tree!({"Create PDR": [pdr_with(1, filter(9)), pdr_with(3, filter(8))], "Create FAR": [far_with(1)]}),
     );
-    let replaced = tree!({"PDR ID": 1, "PDI": {"Source Interface": "Access", "SDF Filter": [{"BID": true, "SDF Filter ID": 7}]}});
+    let replaced =
+        tree!({"PDR ID": 1, "PDI": {"Source Interface": "Access", "SDF Filter": [sdf_filter(7)]}});
     rules.apply(
         &modification_of(tree!({"Update PDR": [replaced]})),
         &accepted,
@@ -1186,7 +1192,7 @@ fn the_state_of_a_session_follows_its_accepted_requests() {
 /// endpoint too.
 #[test]
 fn a_rule_that_a_request_creates_and_removes_is_gone() {
-    let filter = tree!({"SDF Filter": [{"BID": true, "SDF Filter ID": 9}]});
+    let filter = tree!({"SDF Filter": [sdf_filter(9)]});
     let mut rules =
         established(tree!({"Create PDR": [pdr_with(1, tree!({}))], "Create FAR": [far_with(1)]}));
     let before = rules.clone();
@@ -1212,7 +1218,7 @@ fn a_rule_that_a_request_creates_and_removes_is_gone() {
 #[test]
 fn a_rule_that_does_not_fit_the_session_has_a_cause() {
     let rules = established(tree!({
-        "Create PDR": [pdr_with(1, tree!({"SDF Filter": [{"BID": true, "SDF Filter ID": 8}]}))],
+        "Create PDR": [pdr_with(1, tree!({"SDF Filter": [sdf_filter(8)]}))],
         "Create FAR": [far_with(1)], "Create Traffic Endpoint": [{"Traffic Endpoint ID": 4}],
     }));
     let failure = Some(CauseValue::RuleCreationModificationFailure);
@@ -1232,7 +1238,7 @@ fn a_rule_that_does_not_fit_the_session_has_a_cause() {
     };
     let mut pdr = pdr_with(2, tree!({}));
     pdr["FAR ID"] = tree!(9);
-    let filter = tree!({"SDF Filter": [{"BID": true, "SDF Filter ID": 8}]});
+    let filter = tree!({"SDF Filter": [sdf_filter(8)]});
     let access = tree!({"FAR ID": 9});
     let cases = [
         (tree!({"Create PDR": [pdr]}), FailedRuleId::pdr(2)),
@@ -1290,12 +1296,52 @@ fn a_rule_that_does_not_fit_the_session_has_a_cause() {
     assert_eq!(causes, [(incorrect, Some(197))]);
 }
 
+/// "the CP function may then provision a PDR for the same PFCP/N4 session but the opposite
+/// direction, by provisioning the SDF Filter ID [...] without provisioning again the SDF filter
+/// definition" (§5.2.1A.3): with the first PDR or in a later request. A second definition with the
+/// ID is an error in both.
+#[test]
+fn a_pdr_names_the_sdf_filter_of_another() {
+    let define = |pdr| pdr_with(pdr, tree!({"SDF Filter": [sdf_filter(9)]}));
+    let name = pdr_with(
+        2,
+        tree!({"SDF Filter": [{"BID": true, "SDF Filter ID": 9}]}),
+    );
+    let establishment = |second: &tree::Value| {
+        let rules = tree!({"Create PDR": [define(1), second.clone()], "Create FAR": [far_with(1)]});
+        establishment_with(rules)
+    };
+    let none = SessionRules::new();
+    assert_eq!(with_rules(&establishment(&name), &none), []);
+    let rules = established(tree!({"Create PDR": [define(1)], "Create FAR": [far_with(1)]}));
+    let later = |second: &tree::Value| modification_of(tree!({"Create PDR": [second.clone()]}));
+    assert_eq!(with_rules(&later(&name), &rules), []);
+    let again = define(2);
+    for (request, rules, path) in [
+        (establishment(&again), &none, "/pfcp/Create PDR/1"),
+        (later(&again), &rules, "/pfcp/Create PDR/0"),
+    ] {
+        let plain = request.check(Interfaces::N4);
+        let known = Known::default().with_session(rules);
+        let mut found = request.check_with(Interfaces::N4, &known);
+        found.retain(|deviation| !plain.contains(deviation));
+        let cause = CauseValue::RuleCreationModificationFailure;
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert_eq!(
+            found[0].path,
+            format!("{path}/PDI/SDF Filter/0/SDF Filter ID")
+        );
+        assert_eq!(found[0].cause, Some(cause));
+        assert_eq!(found[0].failed_rule_id(), Some(FailedRuleId::pdr(2)));
+    }
+}
+
 /// "All the PDRs that refer to the removed Traffic Endpoint shall be deleted" (Table
 /// 7.5.4.1-1): their IDs and their SDF Filter IDs are free again, in the same message for the
 /// second. A PDR that moved to another traffic endpoint stays.
 #[test]
 fn a_removed_traffic_endpoint_takes_its_pdrs_with_it() {
-    let filter = |endpoint: u8, id: u32| tree!({"Traffic Endpoint ID": [endpoint], "SDF Filter": [{"BID": true, "SDF Filter ID": id}]});
+    let filter = |endpoint: u8, id: u32| tree!({"Traffic Endpoint ID": [endpoint], "SDF Filter": [sdf_filter(id)]});
     let start = established(tree!({
         "Create PDR": [pdr_with(1, filter(5, 8)), pdr_with(2, filter(5, 9)), pdr_with(3, tree!({}))],
         "Create FAR": [far_with(1)],
@@ -1359,7 +1405,7 @@ fn a_traffic_endpoint_whose_qfis_are_removed() {
 /// nothing excluded.
 #[test]
 fn the_rules_of_one_message_hold_together() {
-    let filter = |id: u32| tree!({"SDF Filter": [{"BID": true, "SDF Filter ID": id}]});
+    let filter = |id: u32| tree!({"SDF Filter": [sdf_filter(id)]});
     let rules = established(tree!({
         "Create PDR": [pdr_with(1, tree!({}))], "Create FAR": [far_with(1)],
         "Create Traffic Endpoint": [{"Traffic Endpoint ID": 4, "QFI": [5]}],
@@ -1380,7 +1426,7 @@ fn the_rules_of_one_message_hold_together() {
         with_rules(&twice, &rules),
         [deviation(
             "/pfcp/Create PDR/1/PDI/SDF Filter/0/SDF Filter ID",
-            "another PDR of the session has this SDF Filter ID"
+            "another PDR of the session defines this SDF Filter ID"
         )]
     );
     let mar = modification_of(tree!({"Create MAR": [{

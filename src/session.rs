@@ -99,7 +99,7 @@ impl Kind {
 pub struct SessionRules {
     /// The rules and traffic endpoints of the session, by kind and ID.
     rules: BTreeSet<(Kind, u32)>,
-    /// The SDF Filter IDs of the PDRs, with the PDR ID of each.
+    /// The IDs of the SDF Filters that the PDRs define, with the PDR ID of each.
     filters: BTreeMap<u32, u16>,
     /// The traffic endpoints that each PDR refers to. A PDR without one is not in the map.
     pdr_endpoints: BTreeMap<u16, Vec<u8>>,
@@ -194,7 +194,7 @@ struct Ref {
 /// The IDs that a created or updated PDI sets.
 struct PdiIds {
     pdr: u16,
-    /// The SDF Filter IDs, with the path of each.
+    /// The IDs of the SDF Filters that it defines, with the path of each.
     filters: Vec<(u32, At)>,
     endpoints: Vec<u8>,
 }
@@ -255,7 +255,9 @@ impl Request {
             self.pdi_qfis.push((endpoints.clone(), at));
         }
         let ids = entries(pdi, &pdi.sdf_filter).filter_map(|(nth, filter)| {
-            let id = filter.sdf_filter_id?;
+            // One with only its ID names the filter that another PDR defines (§5.2.1A.3)
+            let defines = filter.fd || filter.ttc || filter.spi || filter.fl || filter.smmii;
+            let id = filter.sdf_filter_id.filter(|_| defines)?;
             Some((id, at.entry("SDF Filter", nth).step("SDF Filter ID", None)))
         });
         if let Some(pdr) = pdr {
@@ -765,7 +767,7 @@ pub(crate) fn check(
             let mut endpoints = endpoints.map(|id| (Kind::TrafficEndpoint, u32::from(*id)));
             removed((Kind::Pdr, u32::from(pdr))) || endpoints.any(removed)
         };
-        // The first PDR of the message that has each ID, and whether another has it too.
+        // The first PDR of the message that defines each ID, and whether another does too.
         let mut first: BTreeMap<u32, (u16, bool)> = BTreeMap::new();
         for PdiIds { pdr, filters, .. } in &changes.pdis {
             for (id, at) in filters {
@@ -778,7 +780,7 @@ pub(crate) fn check(
                     found.push(Deviation::of_rule(
                         at,
                         "8.2.5",
-                        Rule("another PDR of the session has this SDF Filter ID"),
+                        Rule("another PDR of the session defines this SDF Filter ID"),
                         Kind::Pdr.failed((*pdr).into()),
                     ));
                 }

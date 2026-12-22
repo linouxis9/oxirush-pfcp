@@ -94,6 +94,7 @@ If several of your dependencies use oxirush-utils, update them together. Types o
   vendor IE. They can report deviations that 0.1 did not.
 - `check_with()` gives a Cause for a request with a rule that does not fit the session, such as a
   PDR whose FAR does not exist. A UP function that answers with the first Cause accepted it.
+- `check_with()` accepts an SDF Filter with only an ID that another PDR defines (§5.2.1A.3).
 - `check()` gives a Cause for a rule that a request changes twice, and for a request to SEID 0.
   `check_with()` gives one for an NW-TT Port Number of a bridge with more than 16 bits.
 - `SessionRules::apply()` skips the rules that the UP function reported as failed (§5.2.9).
