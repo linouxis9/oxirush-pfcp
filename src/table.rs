@@ -19,9 +19,9 @@
 //! with its presence, how many times it may be there and the interfaces that have it;
 //! and what a typed scope does with them, written once for every table.
 
-#[cfg(test)]
 use alloc::vec::Vec;
 
+use crate::ie::IeType;
 #[cfg(test)]
 use oxirush_utils::tables::{Entry, each_entry};
 pub use oxirush_utils::tables::{On, Presence, Repeat};
@@ -75,26 +75,54 @@ pub(crate) trait Scope<'s>: oxirush_utils::tables::Scope<'s, P = crate::Pfcp> {}
 
 impl<'s, S: oxirush_utils::tables::Scope<'s, P = crate::Pfcp>> Scope<'s> for S {}
 
-/// The path of the value `nth` of the row of `ie_type` of `scope`, at `path`: with its
-/// position where the row is a list, or where the scope keeps IEs of the row as octets,
-/// which the tree lists with the values.
+/// The path of the first value of the row of `ie_type` of `scope`, at `path`.
 pub(crate) fn value_path<'a, 's, S: Scope<'s>>(
     scope: &S,
     path: &'a crate::check::Path<'a>,
     ie_type: u16,
-    nth: usize,
+) -> crate::check::Path<'a> {
+    path_at(scope, path, ie_type, place(scope, ie_type, 0))
+}
+
+/// The path of the value of `ie_type` at `position` in the tree of `scope`.
+///
+/// It has the position if the row is a list, or if the scope keeps an IE of the row as
+/// octets, which the tree lists too.
+pub(crate) fn path_at<'a, 's, S: Scope<'s>>(
+    scope: &S,
+    path: &'a crate::check::Path<'a>,
+    ie_type: u16,
+    position: usize,
 ) -> crate::check::Path<'a> {
     let row = S::TABLE.row_of(ie_type).expect("a row of the table");
-    let kept = scope.raw().iter().any(|ie| ie.ie_type == ie_type);
-    let nth = match kept {
-        true => Some(value_positions(scope, row)[nth]),
-        false => row.is_list().then_some(nth),
-    };
+    let listed = row.is_list() || keeps(scope, ie_type);
     crate::check::Path::Row {
         parent: path,
         row: row.name,
-        nth,
+        nth: listed.then_some(position),
     }
+}
+
+/// Whether `scope` keeps an IE of `ie_type` as octets.
+pub(crate) fn keeps<'s, S: Scope<'s>>(scope: &S, ie_type: u16) -> bool {
+    scope.raw().iter().any(|ie| ie.ie_type == ie_type)
+}
+
+/// The values of `list`, with their positions in the tree of `scope`.
+///
+/// The tree also lists the IEs of the row that `scope` keeps as octets.
+pub(crate) fn entries<'a, 's, S: Scope<'s>, T: IeType>(
+    scope: &S,
+    list: &'a [T],
+) -> impl Iterator<Item = (usize, &'a T)> {
+    let row = S::TABLE.row_of(T::IE_TYPE);
+    let positions = row
+        .filter(|_| keeps(scope, T::IE_TYPE))
+        .map_or(Vec::new(), |row| value_positions(scope, row));
+    let position = move |nth| positions.get(nth).copied().unwrap_or(nth);
+    list.iter()
+        .enumerate()
+        .map(move |(nth, entry)| (position(nth), entry))
 }
 
 #[cfg(test)]

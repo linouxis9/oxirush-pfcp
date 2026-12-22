@@ -421,10 +421,12 @@ fn the_bridge_information_that_a_request_asks_for() {
     );
     let whole = created(tree!({"Port Number": 7, "5GS User Plane Node ID": node.clone()}));
     assert_eq!(more(&whole, &known), []);
-    // One that keeps an IE as octets is taken as complete: its paths are not those of
-    // its tree
+    // A 5GS User Plane Node ID that does not decode is there, and the Port Number is not
     let kept = created(tree!({"5GS User Plane Node ID": {"octets": "00"}}));
-    assert_eq!(more(&kept, &known), []);
+    assert_eq!(
+        more(&kept, &known),
+        [missing(&format!("{info}/Port Number"), "7.5.3.6-1", 196)]
+    );
     let wide = created(tree!({"Port Number": 0x1_0000, "5GS User Plane Node ID": node}));
     let rule = DeviationKind::Rule("the Port Number of a bridge is more than 16 bits");
     assert_eq!(
@@ -686,6 +688,278 @@ fn a_rule_after_an_entry_kept_as_octets() {
         [deviation(path, "the session has no FAR with this ID")]
     );
     assert_eq!(paths::select(&message.to_tree(), path).unwrap().len(), 1);
+}
+
+/// `ies` with `kept` at the end of the content of each grouped IE, at any depth.
+fn ies_with(mut ies: &[u8], kept: &[u8]) -> Vec<u8> {
+    let mut all = Vec::new();
+    while let [t0, t1, l0, l1, rest @ ..] = ies {
+        let ie_type = u16::from_be_bytes([*t0, *t1]);
+        let (content, after) = rest.split_at(u16::from_be_bytes([*l0, *l1]).into());
+        let grouped = ie_type_info(ie_type).is_some_and(|info| !info.tables.is_empty());
+        all.extend(match grouped {
+            true => super::ie(ie_type, &[&ies_with(content, kept)[..], kept].concat()),
+            false => super::ie(ie_type, content),
+        });
+        ies = after;
+    }
+    all
+}
+
+/// `message`, a session related one, with `kept` at the end of each of its grouped IEs, as
+/// its receiver decodes it.
+fn message_with(message: &Message, kept: &[u8]) -> Message<'static> {
+    let octets = message.encode().unwrap();
+    let seid = message.header.seid.unwrap();
+    let octets = super::session_message(octets[1], seid, &[ies_with(&octets[16..], kept)]);
+    Message::decode_owned(&octets).unwrap()
+}
+
+/// The IEs that a rule keeps as octets, and with which its receiver takes it: a vendor's,
+/// one of a later release (§7.6.1), one of no length, which removes a parameter of a rule
+/// that an update changes (§5.6.3), and one that its table does not have (§7.6.9).
+fn kept_ies() -> [Vec<u8>; 4] {
+    [
+        super::ie(0x8001, &[0x16, 0x8b, 1]),
+        super::ie(500, &[1]),
+        super::ie(73, &[]),
+        super::ie(96, &super::RTS),
+    ]
+}
+
+/// A session with one rule of each type, and a modification that breaks it in each way: a
+/// rule that it creates again, that it updates or removes and that is not there, an ID that
+/// refers to nothing, an SDF Filter ID of another PDR, a QFI beside a traffic endpoint that
+/// has QFIs, and an NW-TT Port Number of a bridge above 16 bits.
+fn session_and_broken_modification() -> (Message<'static>, Message<'static>) {
+    let filter = |id: u32| tree!([{"BID": true, "SDF Filter ID": id}]);
+    let mar = |id: u16, far: u32| {
+        tree!({
+            "MAR ID": id,
+            "3GPP Access Forwarding Action Information": {"FAR ID": far},
+            "Non-3GPP Access Forwarding Action Information": {"FAR ID": far},
+        })
+    };
+    let session = establishment_with(tree!({
+        "Create PDR": [pdr_with(1, tree!({"SDF Filter": filter(9)}))],
+        "Create FAR": [far_with(1)],
+        "Create URR": [urr_with(1)],
+        "Create QER": [{"QER ID": 1}],
+        "Create BAR": {"BAR ID": 1},
+        "Create Traffic Endpoint": [{"Traffic Endpoint ID": 1, "QFI": [5]}],
+        "Create MAR": [mar(1, 1)],
+        "Create SRR": [{"SRR ID": 1}],
+        "Create Bridge/Router Info": {"BII": true},
+    }));
+    let mut pdr = pdr_with(
+        1,
+        tree!({"Traffic Endpoint ID": [7, 1], "QFI": [5], "SDF Filter": filter(8)}),
+    );
+    pdr["FAR ID"] = tree!(7);
+    pdr["URR ID"] = tree!([1, 7]);
+    pdr["QER ID"] = tree!([7]);
+    pdr["MAR ID"] = tree!(7);
+    let mut far = far_with(1);
+    far["BAR ID"] = tree!(7);
+    let mut urr = urr_with(1);
+    urr["Linked URR ID"] = tree!([7]);
+    urr["FAR ID for Quota Action"] = tree!(7);
+    let modification = modification_of(tree!({
+        "Create PDR": [pdr, pdr_with(2, tree!({"SDF Filter": filter(9)}))],
+        "Create FAR": [far],
+        "Create URR": [urr],
+        "Create QER": [{"QER ID": 1}],
+        "Create BAR": {"BAR ID": 1},
+        "Create Traffic Endpoint": [{"Traffic Endpoint ID": 1, "QFI": [5]}, {"Traffic Endpoint ID": 2}],
+        "Create MAR": [mar(1, 7)],
+        "Create SRR": [{"SRR ID": 1}],
+        "Update PDR": [{
+            "PDR ID": 7, "FAR ID": 7, "URR ID": [7], "QER ID": [7],
+            "PDI": {"Source Interface": "Core", "Traffic Endpoint ID": [7], "SDF Filter": filter(8)},
+        }],
+        "Update FAR": [{"FAR ID": 7, "BAR ID": 7}],
+        "Update URR": [{"URR ID": 7, "Linked URR ID": [7], "FAR ID for Quota Action": 7}],
+        "Update QER": [{"QER ID": 7}],
+        "Update BAR": {"BAR ID": 7},
+        "Update Traffic Endpoint": [{"Traffic Endpoint ID": 7}],
+        "Update MAR": [{"MAR ID": 7}],
+        "Update SRR": [{"SRR ID": 7}],
+        "Remove PDR": [{"PDR ID": 8}],
+        "Remove FAR": [{"FAR ID": 8}],
+        "Remove URR": [{"URR ID": 8}],
+        "Remove QER": [{"QER ID": 8}],
+        "Remove BAR": {"BAR ID": 8},
+        "Remove Traffic Endpoint": [{"Traffic Endpoint ID": 8}],
+        "Remove MAR": [{"MAR ID": 8}],
+        "Remove SRR": [{"SRR ID": 8}],
+        "TSC Management Information": [{"NW-TT Port Number": 0x1_0000}],
+    }));
+    (session, modification)
+}
+
+/// A rule that keeps an IE as octets is a rule as any other, as its receiver takes it: the
+/// session has it, and what breaks the state of the session is reported at the same paths,
+/// which `paths::select` takes, as with the rules that keep nothing.
+#[test]
+fn a_rule_that_keeps_an_ie_is_a_rule_of_the_session() {
+    let (session, broken) = session_and_broken_modification();
+    let accepted = response_with(ESTABLISHED, ACCEPTED, tree!({}));
+    let mut rules = SessionRules::new();
+    rules.apply(&session, &accepted);
+    let found = with_rules(&broken, &rules);
+    assert_eq!(found.len(), 43, "{found:#?}");
+    for kept in kept_ies() {
+        let session = message_with(&session, &kept);
+        assert_eq!(with_rules(&session, &SessionRules::new()), [], "{kept:?}");
+        let mut of_kept = SessionRules::new();
+        of_kept.apply(&session, &accepted);
+        assert_eq!(of_kept, rules, "{kept:?}");
+        let broken = message_with(&broken, &kept);
+        assert_eq!(with_rules(&broken, &rules), found, "{kept:?}");
+        let tree = broken.to_tree();
+        for (path, _) in &found {
+            assert_eq!(paths::select(&tree, path).unwrap().len(), 1, "{path}");
+        }
+    }
+}
+
+/// So is a usage report, and a TSC Management Information, of each message that has them,
+/// and a Created PDR, a Created Traffic Endpoint and an Updated PDR of a response, which
+/// lacks what its request asked for whatever else it keeps.
+#[test]
+fn a_report_that_keeps_an_ie_is_checked_as_any_other() {
+    let (session, _) = session_and_broken_modification();
+    let accepted = response_with(ESTABLISHED, ACCEPTED, tree!({}));
+    let mut rules = SessionRules::new();
+    rules.apply(&session, &accepted);
+    let ies = tree!({
+        "Usage Report": [usage_report(1), usage_report(7)],
+        "TSC Management Information": [{"NW-TT Port Number": 0x1_0000}],
+    });
+    let mut report = ies.clone();
+    report["Report Type"] = tree!({"USAR": true, "TMIR": true});
+    let header = tree!({"SEID": 0x1001, "Sequence Number": 3});
+    let reports = tree!({"Usage Report": ies["Usage Report"].clone()});
+    let messages = [
+        (response_with(MODIFIED, ACCEPTED, ies), 2),
+        (message_of("PFCP Session Report Request", header, report), 2),
+        (
+            response_with("PFCP Session Deletion Response", ACCEPTED, reports),
+            1,
+        ),
+    ];
+    for (message, count) in &messages {
+        let found = with_rules(message, &rules);
+        assert_eq!(found.len(), *count, "{found:?}");
+        for kept in kept_ies() {
+            let message = message_with(message, &kept);
+            assert_eq!(with_rules(&message, &rules), found, "{kept:?}");
+        }
+    }
+    let choose = tree!({"CH": true, "V4": true});
+    let address = tree!([{"CHV4": true, "V4": true}]);
+    let asked = tree!({"Local F-TEID": choose.clone(), "UE IP address": address.clone()});
+    let endpoint =
+        tree!({"Traffic Endpoint ID": 2, "Local F-TEID": choose, "UE IP address": address.clone()});
+    let creates = establishment_with(tree!({
+        "Create PDR": [pdr_with(1, asked)],
+        "Create Traffic Endpoint": [endpoint.clone()],
+        "Create Bridge/Router Info": {"BII": true},
+    }));
+    let updates = message_of(
+        MODIFICATION,
+        tree!({"SEID": 0x2001, "Sequence Number": 7}),
+        tree!({
+            "Update Traffic Endpoint": [endpoint],
+            "Update PDR": [{"PDR ID": 1, "PDI": {"Source Interface": "Core", "UE IP address": address}}],
+        }),
+    );
+    let created = tree!({
+        "Created PDR": [{"PDR ID": 1}], "Created Traffic Endpoint": [{"Traffic Endpoint ID": 2}],
+        "Created Bridge/Router Info": {"Port Number": 1},
+    });
+    let updated = tree!({
+        "Updated PDR": [{"PDR ID": 1}],
+        "Created/Updated Traffic Endpoint": [{"Traffic Endpoint ID": 2}],
+    });
+    for (request, response, count) in [
+        (&creates, response_with(ESTABLISHED, ACCEPTED, created), 5),
+        (&updates, response_with(MODIFIED, ACCEPTED, updated), 3),
+    ] {
+        let known = Known::default().with_request(request);
+        let found = more(&response, &known);
+        assert_eq!(found.len(), count, "{found:?}");
+        for kept in kept_ies() {
+            let response = message_with(&response, &kept);
+            assert_eq!(more(&response, &known), found, "{kept:?}");
+        }
+    }
+}
+
+/// An ID after one that its rule keeps as octets, as its value does not decode, is at its
+/// position in the tree of the rule: that of a list, and that of a row that is there once
+/// and that the message has again.
+#[test]
+fn an_id_after_one_kept_as_octets() {
+    let id = |ie_type: u16, id: u32| super::ie(ie_type, &id.to_be_bytes());
+    let short = |ie_type: u16| super::ie(ie_type, &[]);
+    let (one, two) = (super::ie(131, &[1]), super::ie(131, &[2]));
+    // The PDI has two Traffic Endpoint IDs and two SDF Filters; the BID flag has the ID
+    let filter = super::ie(23, &[0x10, 0, 0, 0, 0, 9]);
+    let pdi = [super::ie(20, &[0]), short(131), one, two, short(23), filter];
+    let pdr = |number: u8, pdi: &[Vec<u8>]| {
+        let own = [super::ie(56, &[0, number]), super::ie(29, &[0, 0, 0, 1])];
+        let ids = [
+            short(81),
+            id(81, 7),
+            short(109),
+            id(109, 7),
+            id(108, 7),
+            id(108, 1),
+        ];
+        super::ie(
+            1,
+            &[own.concat(), super::ie(2, &pdi.concat()), ids.concat()].concat(),
+        )
+    };
+    let urr = [
+        id(81, 1),
+        super::ie(62, &[2]),
+        super::ie(37, &[1, 0]),
+        short(82),
+        id(82, 7),
+    ];
+    let bar = |id: u8| super::ie(85, &super::ie(88, &[id]));
+    let octets = super::session_message(
+        52,
+        0x2001,
+        &[pdr(3, &pdi), super::ie(6, &urr.concat()), bar(1), bar(2)],
+    );
+    let message = Message::decode(&octets).unwrap();
+    let rules = established(tree!({
+        "Create PDR": [pdr_with(1, tree!({"SDF Filter": [{"BID": true, "SDF Filter ID": 9}]}))],
+        "Create FAR": [far_with(1)],
+        "Create BAR": {"BAR ID": 1},
+        "Create Traffic Endpoint": [{"Traffic Endpoint ID": 1}],
+    }));
+    let found = with_rules(&message, &rules);
+    let paths: Vec<&str> = found.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "/pfcp/Create BAR/0/BAR ID",
+            "/pfcp/Create PDR/0/FAR ID/0",
+            "/pfcp/Create PDR/0/URR ID/1",
+            "/pfcp/Create PDR/0/QER ID/1",
+            "/pfcp/Create PDR/0/PDI/Traffic Endpoint ID/2",
+            "/pfcp/Create URR/0/Linked URR ID/1",
+            "/pfcp/Create PDR/0/PDI/SDF Filter/1/SDF Filter ID",
+        ]
+    );
+    let tree = message.to_tree();
+    for path in paths {
+        assert_eq!(paths::select(&tree, path).unwrap().len(), 1, "{path}");
+    }
 }
 
 /// What `check_with()` reports with `rules` and the request that `message` answers.

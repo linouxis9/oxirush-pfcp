@@ -19,12 +19,13 @@
 //! the receiver of a message know and the message does not carry. The request that a
 //! response answers, and the features that the two functions announced.
 
+use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 
 use crate::check::{Deviation, DeviationKind, Path};
 use crate::ie::IeType;
 use crate::message::{Body, Message, is_request};
-use crate::table::{Interfaces, Row};
+use crate::table::{Interfaces, Row, Scope, entries, keeps, value_path};
 use crate::{
     CpFunctionFeatures, CreatePdr, CreateTrafficEndpoint, CreatedBridgeRouterInfo, CreatedPdr,
     CreatedTrafficEndpoint, FTeid, FiveGsUserPlaneNodeId, MappedN6IpAddress, Pdi, PortNumber,
@@ -240,6 +241,10 @@ pub(crate) fn check_row(
 /// N6 IP address.
 type Allocated = [bool; 3];
 
+/// What the entries of a response return, by ID: the position in the tree, and what is
+/// there.
+type Returned = BTreeMap<Option<u32>, (usize, Allocated)>;
+
 /// The rows of a Created PDR, a Created Traffic Endpoint and an Updated PDR that return
 /// an allocation, in the order of [`Allocated`]: the name and the IE type of each.
 const ALLOCATED: [(&str, u16); 3] = [
@@ -287,35 +292,39 @@ fn asked_endpoints(endpoints: &[CreateTrafficEndpoint]) -> Vec<(Option<u32>, All
     endpoints.iter().map(asked).collect()
 }
 
-/// What each Created PDR returns, with its PDR ID.
-fn returned_pdrs(pdrs: &[CreatedPdr]) -> Vec<(Option<u32>, Allocated)> {
-    let returned = |pdr: &CreatedPdr| {
-        // An entry that keeps IEs as octets is taken as complete: its paths would not
-        // be those of its tree.
-        let kept = !oxirush_utils::tables::Scope::raw(pdr).is_empty();
-        let has = [
-            kept || !pdr.f_teid.is_empty(),
-            kept || !pdr.ue_ip_address.is_empty(),
-            kept || pdr.mapped_n6_ip_address.is_some(),
-        ];
-        (pdr.pdr_id.as_ref().map(|id| id.value.into()), has)
-    };
-    pdrs.iter().map(returned).collect()
+/// What the first entry of each ID in `list` returns, as `of` reads it.
+fn returns<'a, 's, S: Scope<'s>, T: IeType + 'a>(
+    response: &S,
+    list: &'a [T],
+    of: impl Fn(&'a T) -> (Option<u32>, Allocated),
+) -> Returned {
+    let mut returned = Returned::new();
+    for (nth, entry) in entries(response, list) {
+        let (id, has) = of(entry);
+        returned.entry(id).or_insert((nth, has));
+    }
+    returned
 }
 
-/// What each Created Traffic Endpoint returns, with its Traffic Endpoint ID.
-fn returned_endpoints(endpoints: &[CreatedTrafficEndpoint]) -> Vec<(Option<u32>, Allocated)> {
-    let returned = |endpoint: &CreatedTrafficEndpoint| {
-        let kept = !oxirush_utils::tables::Scope::raw(endpoint).is_empty();
-        let has = [
-            kept || !endpoint.f_teid.is_empty(),
-            kept || !endpoint.ue_ip_address.is_empty(),
-            kept || endpoint.mapped_n6_ip_address.is_some(),
-        ];
-        let id = endpoint.traffic_endpoint_id.as_ref();
-        (id.map(|id| id.value.into()), has)
-    };
-    endpoints.iter().map(returned).collect()
+/// What a Created PDR returns, with its PDR ID. An IE that does not decode counts as there.
+fn returned_pdr(pdr: &CreatedPdr) -> (Option<u32>, Allocated) {
+    let has = [
+        !pdr.f_teid.is_empty() || keeps(pdr, FTeid::IE_TYPE),
+        !pdr.ue_ip_address.is_empty() || keeps(pdr, UeIpAddress::IE_TYPE),
+        pdr.mapped_n6_ip_address.is_some() || keeps(pdr, MappedN6IpAddress::IE_TYPE),
+    ];
+    (pdr.pdr_id.as_ref().map(|id| id.value.into()), has)
+}
+
+/// What a Created Traffic Endpoint returns, with its Traffic Endpoint ID.
+fn returned_endpoint(endpoint: &CreatedTrafficEndpoint) -> (Option<u32>, Allocated) {
+    let has = [
+        !endpoint.f_teid.is_empty() || keeps(endpoint, FTeid::IE_TYPE),
+        !endpoint.ue_ip_address.is_empty() || keeps(endpoint, UeIpAddress::IE_TYPE),
+        endpoint.mapped_n6_ip_address.is_some() || keeps(endpoint, MappedN6IpAddress::IE_TYPE),
+    ];
+    let id = endpoint.traffic_endpoint_id.as_ref();
+    (id.map(|id| id.value.into()), has)
 }
 
 fn at<'a>(parent: &'a Path<'a>, row: &'static str, nth: Option<usize>) -> Path<'a> {
@@ -331,8 +340,7 @@ fn at<'a>(parent: &'a Path<'a>, row: &'static str, nth: Option<usize>) -> Path<'
 /// and 7.5.5.5-1).
 fn allocated(
     asked: &[(Option<u32>, Allocated)],
-    returned: &[(Option<u32>, Allocated)],
-    positions: impl Fn(usize) -> usize,
+    returned: &Returned,
     row: &Row,
     table: &'static str,
     found: &mut Vec<Deviation>,
@@ -341,15 +349,15 @@ fn allocated(
     let root = Path::Root("/pfcp");
     let missing = |ie_type| DeviationKind::ConditionalMissing { ie_type };
     for (id, asked) in asked.iter().filter(|(_, asked)| asked.contains(&true)) {
-        let Some(nth) = returned.iter().position(|returned| returned.0 == *id) else {
+        let Some((nth, has)) = returned.get(id) else {
             let here = at(&root, row.name, None);
             found.push(Deviation::new(here, table, missing(row.ie_type)));
             continue;
         };
-        let here = at(&root, row.name, Some(positions(nth)));
-        let rows = asked.iter().zip(returned[nth].1).zip(ALLOCATED);
+        let here = at(&root, row.name, Some(*nth));
+        let rows = asked.iter().zip(has).zip(ALLOCATED);
         for ((asked, returned), (name, ie_type)) in rows {
-            if *asked && !returned {
+            if *asked && !*returned {
                 found.push(Deviation::new(
                     at(&here, name, None),
                     inside,
@@ -409,19 +417,15 @@ pub(crate) fn against(
             }
             let table = "7.5.3.1-1";
             if let Some(row) = row(CreatedPdr::IE_TYPE) {
-                let (asked, returned) = (
-                    asked_pdrs(&request.create_pdr),
-                    returned_pdrs(&answer.created_pdr),
-                );
-                let positions = |nth| crate::table::place(&**answer, CreatedPdr::IE_TYPE, nth);
-                allocated(&asked, &returned, positions, row, table, found);
+                let asked = asked_pdrs(&request.create_pdr);
+                let returned = returns(&**answer, &answer.created_pdr, returned_pdr);
+                allocated(&asked, &returned, row, table, found);
             }
             if let Some(row) = row(CreatedTrafficEndpoint::IE_TYPE) {
                 let asked = asked_endpoints(&request.create_traffic_endpoint);
-                let returned = returned_endpoints(&answer.created_traffic_endpoint);
-                let positions =
-                    |nth| crate::table::place(&**answer, CreatedTrafficEndpoint::IE_TYPE, nth);
-                allocated(&asked, &returned, positions, row, table, found);
+                let endpoints = &answer.created_traffic_endpoint;
+                let returned = returns(&**answer, endpoints, returned_endpoint);
+                allocated(&asked, &returned, row, table, found);
             }
             // A Created Bridge/Router Info "shall be present if the UPF was requested to
             // provide Bridge/Router information", and its two IEs "If the BII bit or the
@@ -440,21 +444,17 @@ pub(crate) fn against(
                     found.push(Deviation::new(here, table, missing(row.ie_type)));
                     return;
                 };
-                // One that keeps IEs as octets is taken as complete.
-                if !oxirush_utils::tables::Scope::raw(info).is_empty() {
-                    return;
-                }
                 // The first of the row, which the tree lists with those kept as octets.
-                let first = crate::table::value_path(&**answer, &root, row.ie_type, 0);
-                let port = at(&first, "Port Number", None);
-                if info.port_number.is_none() {
+                let first = value_path(&**answer, &root, row.ie_type);
+                let port = value_path(info, &first, PortNumber::IE_TYPE);
+                if info.port_number.is_none() && !keeps(info, PortNumber::IE_TYPE) {
                     let kind = missing(PortNumber::IE_TYPE);
                     found.push(Deviation::new(port, "7.5.3.6-1", kind));
                 }
-                if info.n5gs_user_plane_node_id.is_none() {
+                let node_id = FiveGsUserPlaneNodeId::IE_TYPE;
+                if info.n5gs_user_plane_node_id.is_none() && !keeps(info, node_id) {
                     let node = at(&first, "5GS User Plane Node ID", None);
-                    let kind = missing(FiveGsUserPlaneNodeId::IE_TYPE);
-                    found.push(Deviation::new(node, "7.5.3.6-1", kind));
+                    found.push(Deviation::new(node, "7.5.3.6-1", missing(node_id)));
                 }
                 // "if the BII flag was set to 1 in the Create Bridge/Router Info IE ... it
                 // shall be encoded as an Unsigned16 binary integer value in octets 7 and
@@ -471,12 +471,9 @@ pub(crate) fn against(
         {
             let table = "7.5.5.1-1";
             if let Some(row) = row(CreatedPdr::IE_TYPE) {
-                let (asked, returned) = (
-                    asked_pdrs(&request.create_pdr),
-                    returned_pdrs(&answer.created_pdr),
-                );
-                let positions = |nth| crate::table::place(&**answer, CreatedPdr::IE_TYPE, nth);
-                allocated(&asked, &returned, positions, row, table, found);
+                let asked = asked_pdrs(&request.create_pdr);
+                let returned = returns(&**answer, &answer.created_pdr, returned_pdr);
+                allocated(&asked, &returned, row, table, found);
             }
             if let Some(row) = row(CreatedTrafficEndpoint::IE_TYPE) {
                 let mut asked = asked_endpoints(&request.create_traffic_endpoint);
@@ -485,10 +482,9 @@ pub(crate) fn against(
                     let asked = asks(&endpoint.local_f_teid, &endpoint.ue_ip_address, None);
                     (id.map(|id| u32::from(id.value)), asked)
                 }));
-                let returned = returned_endpoints(&answer.created_updated_traffic_endpoint);
-                let positions =
-                    |nth| crate::table::place(&**answer, CreatedTrafficEndpoint::IE_TYPE, nth);
-                allocated(&asked, &returned, positions, row, table, found);
+                let endpoints = &answer.created_updated_traffic_endpoint;
+                let returned = returns(&**answer, endpoints, returned_endpoint);
+                allocated(&asked, &returned, row, table, found);
             }
             // An Updated PDR "shall be present if a Update PDR is present in the
             // corresponding PFCP Session Modification Request and UP function is
@@ -501,15 +497,13 @@ pub(crate) fn against(
                     let pdi = pdr.pdi.as_deref().map(asked_pdi).unwrap_or_default();
                     (pdr.pdr_id.as_ref().map(|id| id.value.into()), pdi)
                 };
-                let returned = |pdr: &UpdatedPdr| {
-                    let kept = !oxirush_utils::tables::Scope::raw(pdr).is_empty();
-                    let has = [true, kept || !pdr.ue_ip_address.is_empty(), true];
-                    (pdr.pdr_id.as_ref().map(|id| id.value.into()), has)
-                };
                 let asked: Vec<_> = request.update_pdr.iter().map(asked).collect();
-                let returned: Vec<_> = answer.updated_pdr.iter().map(returned).collect();
-                let positions = |nth| crate::table::place(&**answer, UpdatedPdr::IE_TYPE, nth);
-                allocated(&asked, &returned, positions, row, table, found);
+                let returned = returns(&**answer, &answer.updated_pdr, |pdr: &UpdatedPdr| {
+                    let address = !pdr.ue_ip_address.is_empty() || keeps(pdr, UeIpAddress::IE_TYPE);
+                    let id = pdr.pdr_id.as_ref().map(|id| id.value.into());
+                    (id, [true, address, true])
+                });
+                allocated(&asked, &returned, row, table, found);
             }
         }
         _ => {}

@@ -19,16 +19,14 @@
 //! messages created, the SDF Filter IDs of its PDRs, and whether it is a bridge.
 
 use alloc::collections::{BTreeMap, BTreeSet};
-use alloc::format;
-use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt;
 
 use crate::check::{Deviation, DeviationKind};
 use crate::ie::IeType;
 use crate::message::{Body, Message};
-use crate::table::{Scope, place};
+use crate::table::{Scope, entries, keeps, place};
 use crate::{CreatePdr, Pdi, UpdatePdr};
-use oxirush_utils::tables::Scope as _;
 
 /// The kinds of rules and other objects that a session creates by ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -44,16 +42,17 @@ enum Kind {
 }
 
 impl Kind {
-    fn name(self) -> &'static str {
+    /// The row of its ID in the table of its rule.
+    fn id_row(self) -> &'static str {
         match self {
-            Self::Pdr => "PDR",
-            Self::Far => "FAR",
-            Self::Urr => "URR",
-            Self::Qer => "QER",
-            Self::Bar => "BAR",
-            Self::TrafficEndpoint => "Traffic Endpoint",
-            Self::Mar => "MAR",
-            Self::Srr => "SRR",
+            Self::Pdr => "PDR ID",
+            Self::Far => "FAR ID",
+            Self::Urr => "URR ID",
+            Self::Qer => "QER ID",
+            Self::Bar => "BAR ID",
+            Self::TrafficEndpoint => "Traffic Endpoint ID",
+            Self::Mar => "MAR ID",
+            Self::Srr => "SRR ID",
         }
     }
 
@@ -97,13 +96,66 @@ pub struct SessionRules {
     bridge: bool,
 }
 
+/// The path of a value below `/pfcp`, which is written out only for a deviation.
+#[derive(Clone, Copy)]
+struct At {
+    /// The names down to the value, with the position in a list. The SDF Filter ID in the
+    /// PDI of a PDR has the most.
+    steps: [(&'static str, Option<usize>); 4],
+    depth: usize,
+}
+
+impl At {
+    const PFCP: Self = Self {
+        steps: [("", None); 4],
+        depth: 0,
+    };
+
+    fn step(mut self, name: &'static str, position: Option<usize>) -> Self {
+        self.steps[self.depth] = (name, position);
+        self.depth += 1;
+        self
+    }
+
+    /// The entry at `position` of the row `name`.
+    fn entry(self, name: &'static str, position: usize) -> Self {
+        self.step(name, Some(position))
+    }
+
+    /// The value of the row `name` of `scope`, which is no list.
+    ///
+    /// It has a position if `scope` keeps another IE of the row as octets.
+    fn row<'s, S: Scope<'s>, T: IeType>(
+        self,
+        scope: &S,
+        name: &'static str,
+        _value: Option<&T>,
+    ) -> Self {
+        let kept = keeps(scope, T::IE_TYPE);
+        self.step(name, kept.then(|| place(scope, T::IE_TYPE, 0)))
+    }
+}
+
+impl fmt::Display for At {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "/pfcp")?;
+        for (name, position) in &self.steps[..self.depth] {
+            write!(f, "/{name}")?;
+            if let Some(position) = position {
+                write!(f, "/{position}")?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// One rule of a request that creates, updates or removes it.
 struct Op {
     kind: Kind,
     id: u32,
     change: Change,
     /// The path of its ID, and the clause of its table.
-    at: String,
+    at: At,
     clause: &'static str,
 }
 
@@ -118,7 +170,7 @@ enum Change {
 struct Ref {
     kind: Kind,
     id: u32,
-    at: String,
+    at: At,
     clause: &'static str,
 }
 
@@ -129,25 +181,18 @@ struct Request {
     refs: Vec<Ref>,
     /// The SDF Filter IDs that each created or updated PDI sets, by PDR ID, with the path
     /// of each.
-    filters: Vec<(u16, Vec<(u32, String)>)>,
+    filters: Vec<(u16, Vec<(u32, At)>)>,
     /// The traffic endpoints that the request creates or updates, and whether they have
     /// QFIs.
     qfis: Vec<(u8, bool)>,
     /// The PDIs that have QFIs and name traffic endpoints: the traffic endpoint IDs, and
     /// the path of the PDI.
-    pdi_qfis: Vec<(Vec<u8>, String)>,
+    pdi_qfis: Vec<(Vec<u8>, At)>,
     bridge: bool,
 }
 
 impl Request {
-    fn op(
-        &mut self,
-        kind: Kind,
-        id: Option<u32>,
-        change: Change,
-        at: String,
-        clause: &'static str,
-    ) {
+    fn op(&mut self, kind: Kind, id: Option<u32>, change: Change, at: At, clause: &'static str) {
         if let Some(id) = id {
             self.ops.push(Op {
                 kind,
@@ -159,8 +204,8 @@ impl Request {
         }
     }
 
-    fn reference(&mut self, kind: Kind, id: Option<u32>, at: String, clause: &'static str) {
-        if let Some(id) = id.filter(|id| !kind.predefined(*id)) {
+    fn reference(&mut self, kind: Kind, id: u32, at: At, clause: &'static str) {
+        if !kind.predefined(id) {
             self.refs.push(Ref {
                 kind,
                 id,
@@ -171,110 +216,80 @@ impl Request {
     }
 
     /// The SDF Filter IDs and the QFIs of the PDI of PDR `pdr`, at `at`.
-    fn pdi(&mut self, pdr: Option<u16>, pdi: &Pdi, at: &str) {
-        if !pdi.raw().is_empty() {
-            return;
-        }
+    fn pdi(&mut self, pdr: Option<u16>, pdi: &Pdi, at: At) {
         let clause = Pdi::table().id;
-        for (nth, endpoint) in pdi.traffic_endpoint_id.iter().enumerate() {
-            let here = format!("{at}/Traffic Endpoint ID/{nth}");
-            self.reference(
-                Kind::TrafficEndpoint,
-                Some(endpoint.value.into()),
-                here,
-                clause,
-            );
+        for (nth, endpoint) in entries(pdi, &pdi.traffic_endpoint_id) {
+            let here = at.entry("Traffic Endpoint ID", nth);
+            self.reference(Kind::TrafficEndpoint, endpoint.value.into(), here, clause);
         }
         if !pdi.qfi.is_empty() && !pdi.traffic_endpoint_id.is_empty() {
             let endpoints = pdi.traffic_endpoint_id.iter().map(|id| id.value).collect();
-            self.pdi_qfis.push((endpoints, String::from(at)));
+            self.pdi_qfis.push((endpoints, at));
         }
-        let ids = pdi
-            .sdf_filter
-            .iter()
-            .enumerate()
-            .filter_map(|(nth, filter)| {
-                let id = filter.sdf_filter_id?;
-                Some((id, format!("{at}/SDF Filter/{nth}/SDF Filter ID")))
-            });
+        let ids = entries(pdi, &pdi.sdf_filter).filter_map(|(nth, filter)| {
+            let id = filter.sdf_filter_id?;
+            Some((id, at.entry("SDF Filter", nth).step("SDF Filter ID", None)))
+        });
         if let Some(pdr) = pdr {
             self.filters.push((pdr, ids.collect()));
         }
     }
 
     fn create_pdr(&mut self, nth: usize, pdr: &CreatePdr) {
-        let at = format!("/pfcp/Create PDR/{nth}");
+        let at = At::PFCP.entry("Create PDR", nth);
         let id = pdr.pdr_id.as_ref().map(|id| id.value);
         self.op(
             Kind::Pdr,
             id.map(u32::from),
             Change::Create,
-            format!("{at}/PDR ID"),
+            at.row(pdr, "PDR ID", pdr.pdr_id.as_ref()),
             "5.2.1",
         );
-        let clause = CreatePdr::table().id;
-        self.rule_refs(
-            &at,
-            clause,
-            pdr.far_id.as_ref().map(|id| id.value),
-            pdr.urr_id.iter(),
-            pdr.qer_id.iter(),
-        );
-        let mar = pdr.mar_id.as_ref().map(|id| u32::from(id.value));
-        self.reference(Kind::Mar, mar, format!("{at}/MAR ID"), clause);
+        self.rule_refs(pdr, at, pdr.far_id.as_ref(), &pdr.urr_id, &pdr.qer_id);
+        if let Some(mar) = &pdr.mar_id {
+            let here = at.row(pdr, "MAR ID", Some(mar));
+            self.reference(Kind::Mar, mar.value.into(), here, CreatePdr::table().id);
+        }
         if let Some(pdi) = &pdr.pdi {
-            self.pdi(id, pdi, &format!("{at}/PDI"));
+            self.pdi(id, pdi, at.row(pdr, "PDI", Some(pdi)));
         }
     }
 
     fn update_pdr(&mut self, nth: usize, pdr: &UpdatePdr) {
-        let at = format!("/pfcp/Update PDR/{nth}");
+        let at = At::PFCP.entry("Update PDR", nth);
         let id = pdr.pdr_id.as_ref().map(|id| id.value);
-        let clause = UpdatePdr::table().id;
         self.op(
             Kind::Pdr,
             id.map(u32::from),
             Change::Update,
-            format!("{at}/PDR ID"),
-            clause,
+            at.row(pdr, "PDR ID", pdr.pdr_id.as_ref()),
+            UpdatePdr::table().id,
         );
-        self.rule_refs(
-            &at,
-            clause,
-            pdr.far_id.as_ref().map(|id| id.value),
-            pdr.urr_id.iter(),
-            pdr.qer_id.iter(),
-        );
-        if let Some(pdi) = &pdr.pdi {
-            self.pdi(id, pdi, &format!("{at}/PDI"));
+        self.rule_refs(pdr, at, pdr.far_id.as_ref(), &pdr.urr_id, &pdr.qer_id);
+        if let Some(pdi) = pdr.pdi.as_deref() {
+            self.pdi(id, pdi, at.row(pdr, "PDI", Some(pdi)));
         }
     }
 
-    /// The FAR ID, URR IDs and QER IDs of a PDR at `at`.
-    fn rule_refs<'a>(
+    /// The FAR ID, the URR IDs and the QER IDs of the PDR `pdr`, at `at`.
+    fn rule_refs<'s, S: Scope<'s>>(
         &mut self,
-        at: &str,
-        clause: &'static str,
-        far: Option<u32>,
-        urrs: impl Iterator<Item = &'a crate::UrrId>,
-        qers: impl Iterator<Item = &'a crate::QerId>,
+        pdr: &S,
+        at: At,
+        far: Option<&crate::FarId>,
+        urrs: &[crate::UrrId],
+        qers: &[crate::QerId],
     ) {
-        self.reference(Kind::Far, far, format!("{at}/FAR ID"), clause);
-        for (nth, urr) in urrs.enumerate() {
-            self.reference(
-                Kind::Urr,
-                Some(urr.value),
-                format!("{at}/URR ID/{nth}"),
-                clause,
-            );
+        let clause = S::TABLE.id;
+        if let Some(far) = far {
+            let here = at.row(pdr, "FAR ID", Some(far));
+            self.reference(Kind::Far, far.value, here, clause);
         }
-        for (nth, qer) in qers.enumerate() {
-            self.reference(
-                Kind::Qer,
-                Some(qer.value),
-                format!("{at}/QER ID/{nth}"),
-                clause,
-            );
+        for (nth, urr) in entries(pdr, urrs) {
+            self.reference(Kind::Urr, urr.value, at.entry("URR ID", nth), clause);
+        }
+        for (nth, qer) in entries(pdr, qers) {
+            self.reference(Kind::Qer, qer.value, at.entry("QER ID", nth), clause);
         }
     }
 }
@@ -286,8 +301,9 @@ fn request_of(body: &Body) -> Option<Request> {
     macro_rules! ops {
         ($body:ident, $change:expr, $( $list:ident $row:literal $kind:ident $id:ident ),* $(,)?) => {$(
             for (nth, rule) in entries(&**$body, &$body.$list) {
+                let at = At::PFCP.entry($row, nth);
+                let at = at.row(rule, Kind::$kind.id_row(), rule.$id.as_ref());
                 let id = rule.$id.as_ref().map(|id| u32::from(id.value));
-                let at = format!("/pfcp/{}/{nth}/{} ID", $row, Kind::$kind.name());
                 let clause = match $change {
                     Change::Create => "5.2.1",
                     _ => rule_table(rule),
@@ -298,25 +314,15 @@ fn request_of(body: &Body) -> Option<Request> {
     }
     macro_rules! bar {
         ($body:ident, $field:ident, $row:literal, $change:expr) => {
-            // A BAR kept as octets, or one beside another kept as octets, has no path
-            let whole = $body.$field.as_ref().filter(|rule| {
-                let ie_type = rule_ie_type(&***rule);
-                rule.raw().is_empty() && !$body.raw().iter().any(|ie| ie.ie_type == ie_type)
-            });
-            if let Some(rule) = whole {
+            if let Some(rule) = $body.$field.as_deref() {
                 let id = rule.bar_id.as_ref().map(|id| u32::from(id.value));
-                let clause = if $change == Change::Create {
-                    "5.2.1"
-                } else {
-                    rule_table(&**rule)
+                let at = At::PFCP.row(&**$body, $row, Some(rule));
+                let at = at.row(rule, "BAR ID", rule.bar_id.as_ref());
+                let clause = match $change {
+                    Change::Create => "5.2.1",
+                    _ => rule_table(rule),
                 };
-                request.op(
-                    Kind::Bar,
-                    id,
-                    $change,
-                    format!("/pfcp/{}/BAR ID", $row),
-                    clause,
-                );
+                request.op(Kind::Bar, id, $change, at, clause);
             }
         };
     }
@@ -419,55 +425,42 @@ fn request_of(body: &Body) -> Option<Request> {
     Some(request)
 }
 
-/// The entries of `list`, a list of the scope `scope`, with the position of each in the
-/// tree of the scope. An entry that keeps IEs as octets is left out: the paths below it
-/// would not be those of its tree.
-fn entries<'a, 's, 't, S: Scope<'s>, T: Scope<'t> + IeType>(
-    scope: &'a S,
-    list: &'a [T],
-) -> impl Iterator<Item = (usize, &'a T)> + 'a {
-    let whole = list
-        .iter()
-        .enumerate()
-        .filter(|(_, entry)| entry.raw().is_empty());
-    whole.map(move |(nth, entry)| (place(scope, T::IE_TYPE, nth), entry))
-}
-
-/// The IE type of a rule's group.
-fn rule_ie_type<T: IeType>(_: &T) -> u16 {
-    T::IE_TYPE
-}
-
 /// The clause of the table of a rule's group.
 fn rule_table<'t, T: crate::table::Scope<'t>>(_: &T) -> &'static str {
     T::TABLE.id
 }
 
 /// The BAR ID of each FAR of a list.
-fn far_refs<'a, T: FarLike + 'a>(
+fn far_refs<'a, 's, T: FarLike + Scope<'s> + 'a>(
     request: &mut Request,
     fars: impl Iterator<Item = (usize, &'a T)>,
-    row: &str,
+    row: &'static str,
 ) {
     for (nth, far) in fars {
-        let at = format!("/pfcp/{row}/{nth}/BAR ID");
-        request.reference(Kind::Bar, far.bar(), at, T::clause());
+        if let Some(bar) = far.bar() {
+            let at = At::PFCP.entry(row, nth);
+            let at = at.row(far, "BAR ID", Some(bar));
+            request.reference(Kind::Bar, bar.value.into(), at, T::TABLE.id);
+        }
     }
 }
 
 /// The Linked URR IDs and the FAR ID for Quota Action of each URR of a list.
-fn urr_refs<'a, T: UrrLike + 'a>(
+fn urr_refs<'a, 's, T: UrrLike + Scope<'s> + 'a>(
     request: &mut Request,
     urrs: impl Iterator<Item = (usize, &'a T)>,
-    row: &str,
+    row: &'static str,
 ) {
     for (nth, urr) in urrs {
-        for (inner, linked) in urr.linked().iter().enumerate() {
-            let at = format!("/pfcp/{row}/{nth}/Linked URR ID/{inner}");
-            request.reference(Kind::Urr, Some(linked.value), at, T::clause());
+        let at = At::PFCP.entry(row, nth);
+        for (inner, linked) in entries(urr, urr.linked()) {
+            let here = at.entry("Linked URR ID", inner);
+            request.reference(Kind::Urr, linked.value, here, T::TABLE.id);
         }
-        let at = format!("/pfcp/{row}/{nth}/FAR ID for Quota Action");
-        request.reference(Kind::Far, urr.quota_far(), at, T::clause());
+        if let Some(far) = urr.quota_far() {
+            let here = at.row(urr, "FAR ID for Quota Action", Some(far));
+            request.reference(Kind::Far, far.value, here, T::TABLE.id);
+        }
     }
 }
 
@@ -478,26 +471,22 @@ fn mar_refs<'a>(
 ) {
     let clause = crate::CreateMar::table().id;
     for (nth, mar) in mars {
-        let accesses = [
-            (
-                "3GPP Access Forwarding Action Information",
-                mar.n3gpp_access_forwarding_action_information
-                    .as_deref()
-                    .filter(|access| access.raw().is_empty())
-                    .and_then(|access| access.far_id.as_ref()),
-            ),
-            (
-                "Non-3GPP Access Forwarding Action Information",
-                mar.non_3gpp_access_forwarding_action_information
-                    .as_deref()
-                    .filter(|access| access.raw().is_empty())
-                    .and_then(|access| access.far_id.as_ref()),
-            ),
-        ];
-        for (row, far) in accesses {
-            let at = format!("/pfcp/Create MAR/{nth}/{row}/FAR ID");
-            request.reference(Kind::Far, far.map(|id| id.value), at, clause);
+        // The FAR ID of the access `$field`, of the row `$row`
+        macro_rules! access {
+            ($field:ident $row:literal) => {
+                if let Some(access) = mar.$field.as_deref()
+                    && let Some(far) = &access.far_id
+                {
+                    let at = At::PFCP
+                        .entry("Create MAR", nth)
+                        .row(mar, $row, Some(access));
+                    let at = at.row(access, "FAR ID", Some(far));
+                    request.reference(Kind::Far, far.value, at, clause);
+                }
+            };
         }
+        access!(n3gpp_access_forwarding_action_information "3GPP Access Forwarding Action Information");
+        access!(non_3gpp_access_forwarding_action_information "Non-3GPP Access Forwarding Action Information");
     }
 }
 
@@ -514,27 +503,23 @@ fn endpoints<'a>(
 
 /// A Create FAR or an Update FAR.
 trait FarLike {
-    fn bar(&self) -> Option<u32>;
-    fn clause() -> &'static str;
+    fn bar(&self) -> Option<&crate::BarId>;
 }
 
 /// A Create URR or an Update URR.
 trait UrrLike {
     fn linked(&self) -> &[crate::LinkedUrrId];
-    fn quota_far(&self) -> Option<u32>;
-    fn clause() -> &'static str;
+    fn quota_far(&self) -> Option<&crate::FarId>;
 }
 
 macro_rules! rule_like {
     ($($far:ident)*; $($urr:ident)*) => {
         $(impl FarLike for crate::$far<'_> {
-            fn bar(&self) -> Option<u32> { self.bar_id.as_ref().map(|id| id.value.into()) }
-            fn clause() -> &'static str { crate::$far::table().id }
+            fn bar(&self) -> Option<&crate::BarId> { self.bar_id.as_ref() }
         })*
         $(impl UrrLike for crate::$urr<'_> {
             fn linked(&self) -> &[crate::LinkedUrrId] { &self.linked_urr_id }
-            fn quota_far(&self) -> Option<u32> { self.far_id_for_quota_action.as_ref().map(|id| id.value) }
-            fn clause() -> &'static str { crate::$urr::table().id }
+            fn quota_far(&self) -> Option<&crate::FarId> { self.far_id_for_quota_action.as_ref() }
         })*
     };
 }
@@ -570,18 +555,25 @@ impl SessionRules {
                 }
                 Change::Remove => {
                     self.rules.remove(&(op.kind, op.id));
-                    if op.kind == Kind::Pdr {
-                        self.filters.retain(|_, pdr| u32::from(*pdr) != op.id);
-                    }
                     if op.kind == Kind::TrafficEndpoint {
                         self.with_qfis.remove(&(op.id as u8));
                     }
                 }
             }
         }
-        for (pdr, ids) in &changes.filters {
-            self.filters.retain(|_, of| of != pdr);
-            self.filters.extend(ids.iter().map(|(id, _)| (*id, *pdr)));
+        // A PDR that goes takes its SDF Filter IDs with it, and a PDI those of the one that
+        // it replaces.
+        let filters: BTreeMap<u16, &Vec<(u32, At)>> = changes
+            .filters
+            .iter()
+            .map(|(pdr, ids)| (*pdr, ids))
+            .collect();
+        let rules = &self.rules;
+        self.filters.retain(|_, pdr| {
+            rules.contains(&(Kind::Pdr, (*pdr).into())) && !filters.contains_key(pdr)
+        });
+        for (pdr, ids) in filters {
+            self.filters.extend(ids.iter().map(|(id, _)| (*id, pdr)));
         }
         for (endpoint, qfis) in &changes.qfis {
             match qfis {
@@ -605,35 +597,33 @@ pub(crate) fn check(
 ) {
     use DeviationKind::Rule;
     if let Some(changes) = request_of(&message.body) {
-        let removed = |kind, id| {
-            changes
-                .ops
-                .iter()
-                .any(|op| op.change == Change::Remove && op.kind == kind && op.id == id)
+        // Sorted, for a binary search
+        let rules_that = |change: Change| {
+            let ops = changes.ops.iter().filter(|op| op.change == change);
+            let mut rules: Vec<(Kind, u32)> = ops.map(|op| (op.kind, op.id)).collect();
+            rules.sort_unstable();
+            rules
         };
-        let created = |kind, id| {
-            changes
-                .ops
-                .iter()
-                .any(|op| op.change == Change::Create && op.kind == kind && op.id == id)
-        };
+        let (created, removed) = (rules_that(Change::Create), rules_that(Change::Remove));
+        let created = |rule: (Kind, u32)| created.binary_search(&rule).is_ok();
+        let removed = |rule: (Kind, u32)| removed.binary_search(&rule).is_ok();
         for op in &changes.ops {
             let (broken, text) = match op.change {
                 Change::Create => (rules.has(op.kind, op.id), existing(op.kind)),
                 _ => (!rules.has(op.kind, op.id), missing(op.kind)),
             };
             if broken && !op.kind.predefined(op.id) {
-                found.push(Deviation::new(&op.at, op.clause, Rule(text)));
+                found.push(Deviation::new(op.at, op.clause, Rule(text)));
             }
         }
         // An ID refers to a rule of the session that the message does not remove, or to
         // one that the message creates.
         for reference in &changes.refs {
             let (kind, id) = (reference.kind, reference.id);
-            let there = rules.has(kind, id) && !removed(kind, id) || created(kind, id);
-            if !there {
+            let stays = rules.has(kind, id) && !removed((kind, id));
+            if !stays && !created((kind, id)) {
                 found.push(Deviation::new(
-                    &reference.at,
+                    reference.at,
                     reference.clause,
                     Rule(refers_to_nothing(kind)),
                 ));
@@ -641,15 +631,17 @@ pub(crate) fn check(
         }
         // "It shall uniquely identify an SDF Filter among all the SDF Filters provisioned
         // for a given PFCP Session" (§8.2.5).
-        let set: Vec<u16> = changes.filters.iter().map(|(pdr, _)| *pdr).collect();
-        for (nth, (pdr, ids)) in changes.filters.iter().enumerate() {
+        let set: BTreeSet<u16> = changes.filters.iter().map(|(pdr, _)| *pdr).collect();
+        // The first PDR of the message that has each ID, and whether another has it too.
+        let mut first: BTreeMap<u32, (u16, bool)> = BTreeMap::new();
+        for (pdr, ids) in &changes.filters {
             for (id, at) in ids {
                 let earlier = rules.filters.get(id).is_some_and(|of| {
-                    of != pdr && !set.contains(of) && !removed(Kind::Pdr, u32::from(*of))
+                    of != pdr && !set.contains(of) && !removed((Kind::Pdr, u32::from(*of)))
                 });
-                let here = changes.filters[..nth]
-                    .iter()
-                    .any(|(other, ids)| other != pdr && ids.iter().any(|(other, _)| other == id));
+                let (of, several) = first.entry(*id).or_insert((*pdr, false));
+                let here = *of != *pdr || *several;
+                *several = here;
                 if earlier || here {
                     found.push(Deviation::new(
                         at,
@@ -660,138 +652,92 @@ pub(crate) fn check(
             }
         }
         // A PDI has no QFI when its traffic endpoint has QFIs (Table 7.5.2.2-2).
+        let last: BTreeMap<u8, bool> = changes.qfis.iter().copied().collect();
+        let of_message = changes.qfis.iter().filter(|(_, qfis)| *qfis);
+        let of_message: BTreeSet<u8> = of_message.map(|(endpoint, _)| *endpoint).collect();
         for (endpoints, at) in &changes.pdi_qfis {
-            let with_qfis = |id: &u8| match changes
-                .qfis
-                .iter()
-                .rev()
-                .find(|(endpoint, _)| endpoint == id)
-            {
-                Some((_, qfis)) => *qfis,
+            let with_qfis = |id: &u8| match last.get(id) {
+                Some(qfis) => *qfis,
                 None => rules.with_qfis.contains(id),
             };
-            let in_message = changes
-                .qfis
-                .iter()
-                .any(|(endpoint, qfis)| *qfis && endpoints.contains(endpoint));
-            if endpoints.iter().any(with_qfis) && !in_message {
+            // One that the message gives QFIs is told without the session.
+            let in_message = |id: &u8| of_message.contains(id);
+            if endpoints.iter().any(with_qfis) && !endpoints.iter().any(in_message) {
                 let kind = DeviationKind::Excluded {
-                    ie_type: <crate::Qfi as crate::ie::IeType>::IE_TYPE,
+                    ie_type: crate::Qfi::IE_TYPE,
                 };
-                found.push(Deviation::new(format!("{at}/QFI"), Pdi::table().id, kind));
+                found.push(Deviation::new(at.step("QFI", None), Pdi::table().id, kind));
             }
         }
     }
     // "if the BII flag was set to 1 in the Create Bridge/Router Info IE ... Octets 5 and
-    // 6 shall be set to all zeros" (§8.2.142).
-    let ports: Vec<(usize, Option<u32>)> = match &message.body {
-        Body::SessionModificationRequest(body) => body
-            .tsc_management_information
-            .iter()
-            .enumerate()
-            .filter(|(_, tsc)| tsc.raw().is_empty())
-            .map(|(nth, tsc)| {
-                let nth = place(&**body, rule_ie_type(tsc), nth);
-                (nth, tsc.nw_tt_port_number.as_ref().map(|port| port.value))
-            })
-            .collect(),
-        Body::SessionModificationResponse(body) => body
-            .tsc_management_information
-            .iter()
-            .enumerate()
-            .filter(|(_, tsc)| tsc.raw().is_empty())
-            .map(|(nth, tsc)| {
-                let nth = place(&**body, rule_ie_type(tsc), nth);
-                (nth, tsc.nw_tt_port_number.as_ref().map(|port| port.value))
-            })
-            .collect(),
-        Body::SessionReportRequest(body) => body
-            .tsc_management_information
-            .iter()
-            .enumerate()
-            .filter(|(_, tsc)| tsc.raw().is_empty())
-            .map(|(nth, tsc)| {
-                let nth = place(&**body, rule_ie_type(tsc), nth);
-                (nth, tsc.nw_tt_port_number.as_ref().map(|port| port.value))
-            })
-            .collect(),
+    // 6 shall be set to all zeros" (§8.2.142): the path of each port that is wider.
+    macro_rules! wide {
+        ($body:ident) => {
+            entries(&**$body, &$body.tsc_management_information)
+                .filter_map(|(nth, tsc)| {
+                    let port = tsc.nw_tt_port_number.as_ref()?;
+                    let at = At::PFCP.entry("TSC Management Information", nth);
+                    let wide = port.value > 0xffff;
+                    wide.then(|| at.row(tsc, "NW-TT Port Number", Some(port)))
+                })
+                .collect()
+        };
+    }
+    let wide: Vec<At> = match &message.body {
+        _ if !rules.bridge => Vec::new(),
+        Body::SessionModificationRequest(body) => wide!(body),
+        Body::SessionModificationResponse(body) => wide!(body),
+        Body::SessionReportRequest(body) => wide!(body),
         _ => Vec::new(),
     };
-    for (nth, port) in ports {
-        if rules.bridge && port.is_some_and(|port| port > 0xffff) {
-            let at = format!("/pfcp/TSC Management Information/{nth}/NW-TT Port Number");
-            found.push(Deviation::new(
-                at,
-                "8.2.142",
-                Rule("the NW-TT Port Number of a bridge is more than 16 bits"),
-            ));
-        }
+    for at in wide {
+        found.push(Deviation::new(
+            at,
+            "8.2.142",
+            Rule("the NW-TT Port Number of a bridge is more than 16 bits"),
+        ));
     }
     // A usage report is for a URR of the session. A modification response may report on
     // a URR that its request removes or creates.
-    let created: Vec<u32> = request
-        .and_then(|request| request_of(&request.body))
-        .map(|changes| {
-            changes
-                .ops
-                .iter()
-                .filter(|op| op.kind == Kind::Urr && op.change == Change::Create)
-                .map(|op| op.id)
+    macro_rules! reports {
+        ($body:ident) => {
+            entries(&**$body, &$body.usage_report)
+                .filter_map(|(nth, report)| {
+                    let urr = report.urr_id.as_ref()?;
+                    let there = rules.has(Kind::Urr, urr.value) || Kind::Urr.predefined(urr.value);
+                    let at = At::PFCP.entry("Usage Report", nth);
+                    let at = at.row(report, "URR ID", Some(urr));
+                    (!there).then_some((urr.value, at, rule_table(report)))
+                })
                 .collect()
-        })
-        .unwrap_or_default();
-    let reports: Vec<(usize, Option<u32>, &'static str)> = match &message.body {
-        Body::SessionModificationResponse(body) => body
-            .usage_report
-            .iter()
-            .enumerate()
-            .filter(|(_, report)| report.raw().is_empty())
-            .map(|(nth, report)| {
-                (
-                    place(&**body, rule_ie_type(report), nth),
-                    report.urr_id.as_ref().map(|id| id.value),
-                    crate::UsageReportModification::table().id,
-                )
-            })
-            .collect(),
-        Body::SessionDeletionResponse(body) => body
-            .usage_report
-            .iter()
-            .enumerate()
-            .filter(|(_, report)| report.raw().is_empty())
-            .map(|(nth, report)| {
-                (
-                    place(&**body, rule_ie_type(report), nth),
-                    report.urr_id.as_ref().map(|id| id.value),
-                    crate::UsageReportDeletion::table().id,
-                )
-            })
-            .collect(),
-        Body::SessionReportRequest(body) => body
-            .usage_report
-            .iter()
-            .enumerate()
-            .filter(|(_, report)| report.raw().is_empty())
-            .map(|(nth, report)| {
-                (
-                    place(&**body, rule_ie_type(report), nth),
-                    report.urr_id.as_ref().map(|id| id.value),
-                    crate::UsageReport::table().id,
-                )
-            })
-            .collect(),
+        };
+    }
+    // The reports for no URR of the session: the URR ID of each, its path and its clause
+    let reports: Vec<(u32, At, &'static str)> = match &message.body {
+        Body::SessionModificationResponse(body) => reports!(body),
+        Body::SessionDeletionResponse(body) => reports!(body),
+        Body::SessionReportRequest(body) => reports!(body),
         _ => Vec::new(),
     };
-    for (nth, urr, clause) in reports {
-        let Some(urr) = urr else { continue };
-        if !rules.has(Kind::Urr, urr) && !created.contains(&urr) && !Kind::Urr.predefined(urr) {
-            let at = format!("/pfcp/Usage Report/{nth}/URR ID");
-            found.push(Deviation::new(
-                at,
-                clause,
-                Rule("the usage report is for no URR of the session"),
-            ));
-        }
+    if reports.is_empty() {
+        return;
+    }
+    let changes = request.and_then(|request| request_of(&request.body));
+    let ops = changes.iter().flat_map(|changes| &changes.ops);
+    let created: BTreeSet<u32> = ops
+        .filter(|op| op.kind == Kind::Urr && op.change == Change::Create)
+        .map(|op| op.id)
+        .collect();
+    for (_, at, clause) in reports
+        .into_iter()
+        .filter(|(urr, ..)| !created.contains(urr))
+    {
+        found.push(Deviation::new(
+            at,
+            clause,
+            Rule("the usage report is for no URR of the session"),
+        ));
     }
 }
 

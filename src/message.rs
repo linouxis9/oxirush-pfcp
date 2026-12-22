@@ -504,7 +504,7 @@ impl<'a> Message<'a> {
                 .is_some_and(|flags| flags.aoci)
         {
             let root = crate::check::Path::Root("/pfcp");
-            let overload = crate::table::value_path(&**response, &root, 54, 0);
+            let overload = crate::table::value_path(&**response, &root, 54);
             let flags = crate::check::Path::Row {
                 parent: &overload,
                 row: "Overload Control Information Flags",

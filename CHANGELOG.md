@@ -121,6 +121,13 @@ Every crate of a program that takes oxirush-utils moves to its 0.6 at once: with
   Bridge/Router Info, beside another of its row that the crate keeps as octets, in the
   path of a deviation inside it: the tree lists the two, and `paths::select` refused the
   path without the position.
+- `check_with()` and `SessionRules::apply()` no longer skip a rule that keeps an IE as
+  octets, such as a vendor's IE or an IE of a later release. The same holds for a usage
+  report and for what a response returns, such as a Created PDR. A message can have
+  deviations that 0.1 did not report.
+- The path of an ID has its position if another ID of the same row is kept as octets:
+  `/pfcp/Create PDR/0/URR ID/1`.
+- `check_with()` no longer takes a time that grows with the square of the number of rules.
 
 ## 0.1.0 - 2026-11-16
 

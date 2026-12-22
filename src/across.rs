@@ -19,13 +19,14 @@
 //! above it does: the tables of clause 7 that name an IE of the grouped IE or of the
 //! message that holds theirs. Each is checked from the scope that holds both.
 
+use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
 use crate::check::{Context, Deviation, DeviationKind, Path};
 use crate::enums::{PriorityValue, SteeringModeValue};
 use crate::ie::IeType;
 use crate::registry::*;
-use crate::table::{Presence, Scope, value_path};
+use crate::table::{Presence, Scope, entries, path_at, value_path};
 use crate::values::{MeasurementMethod, SubsequentTimeThreshold, SubsequentVolumeThreshold};
 use crate::values_figures::{
     EventQuota, EventThreshold, SubsequentTimeQuota, SubsequentVolumeQuota,
@@ -95,8 +96,8 @@ fn additional_monitoring_time<'s, S: Scope<'s>>(
     context: Context,
     found: &mut Vec<Deviation>,
 ) {
-    for (nth, time) in times.iter().enumerate() {
-        let here = value_path(urr, path, AdditionalMonitoringTime::IE_TYPE, nth);
+    for (nth, time) in entries(urr, times) {
+        let here = path_at(urr, path, AdditionalMonitoringTime::IE_TYPE, nth);
         let context = context.within(Presence::Optional);
         type Time<'t> = AdditionalMonitoringTime<'t>;
         if !method.volum && time.subsequent_volume_threshold.is_some() {
@@ -220,7 +221,7 @@ pub(crate) fn create_mar(
         priority.as_ref().map(|priority| priority.priority_value)
     };
     if let Some(access_3gpp) = n3gpp {
-        let here = value_path(mar, path, Access3::IE_TYPE, 0);
+        let here = value_path(mar, path, Access3::IE_TYPE);
         access(
             here,
             access_3gpp.weight.is_some(),
@@ -229,7 +230,7 @@ pub(crate) fn create_mar(
         );
     }
     if let Some(access_non_3gpp) = non_3gpp {
-        let here = value_path(mar, path, AccessN::IE_TYPE, 0);
+        let here = value_path(mar, path, AccessN::IE_TYPE);
         access(
             here,
             access_non_3gpp.weight.is_some(),
@@ -259,21 +260,18 @@ fn pdi_qfis<'s, S: Scope<'s>>(
     context: Context,
     found: &mut Vec<Deviation>,
 ) {
-    let with_qfis = |id: &crate::TrafficEndpointId| {
-        let same =
-            |endpoint: &&CreateTrafficEndpoint| endpoint.traffic_endpoint_id.as_ref() == Some(id);
-        endpoints
-            .iter()
-            .find(same)
-            .is_some_and(|endpoint| !endpoint.qfi.is_empty())
-    };
-    for (nth, pdr) in pdrs.iter().enumerate() {
+    let with_qfis = endpoints.iter().filter(|endpoint| !endpoint.qfi.is_empty());
+    let with_qfis: BTreeSet<u8> = with_qfis
+        .filter_map(|endpoint| Some(endpoint.traffic_endpoint_id.as_ref()?.value))
+        .collect();
+    let with_qfis = |id: &crate::TrafficEndpointId| with_qfis.contains(&id.value);
+    for (nth, pdr) in entries(scope, pdrs) {
         let Some(pdi) = pdr.pdi.as_ref() else {
             continue;
         };
         if !pdi.qfi.is_empty() && pdi.traffic_endpoint_id.iter().any(with_qfis) {
-            let above = value_path(scope, path, CreatePdr::IE_TYPE, nth);
-            let here = value_path(pdr, &above, Pdi::IE_TYPE, 0);
+            let above = path_at(scope, path, CreatePdr::IE_TYPE, nth);
+            let here = value_path(pdr, &above, Pdi::IE_TYPE);
             excluded::<Pdi, crate::Qfi>(&here, context.within(Presence::Mandatory), found);
         }
     }
@@ -289,9 +287,9 @@ pub(crate) fn establishment(
     found: &mut Vec<Deviation>,
 ) {
     let tunnels = &request.l2tp_tunnel_information;
-    for (nth, tunnel) in tunnels.iter().enumerate() {
+    for (nth, tunnel) in entries(request, tunnels) {
         if tunnels.len() > 1 && tunnel.tunnel_preference.is_none() {
-            let here = value_path(request, path, L2tpTunnelInformation::IE_TYPE, nth);
+            let here = path_at(request, path, L2tpTunnelInformation::IE_TYPE, nth);
             let context = context.within(Presence::Conditional);
             missing::<L2tpTunnelInformation, crate::TunnelPreference>(&here, context, found);
         }
