@@ -121,6 +121,22 @@ fn an_fqdn_node_id_from_its_text() {
     }
 }
 
+/// The name of a Network Instance (§8.2.4) and of an APN/DNN (§8.2.117) as text, and `None` of
+/// octets that are no labels: a name without the length of its label.
+#[test]
+fn a_network_instance_and_an_apn_from_their_text() {
+    let instance = NetworkInstance::from_name("internet").unwrap();
+    assert_eq!(instance, NetworkInstance(b"\x08internet".to_vec().into()));
+    assert_eq!(instance.name().as_deref(), Some("internet"));
+    assert_eq!(NetworkInstance(b"internet".to_vec().into()).name(), None);
+    let name = "internet.mnc093.mcc208.gprs";
+    let apn = ApnDnn::from_name(name).unwrap();
+    assert_eq!(apn.0, NetworkInstance::from_name(name).unwrap().0);
+    assert_eq!(apn.name().as_deref(), Some(name));
+    assert_eq!(ApnDnn(b"internet".to_vec().into()).name(), None);
+    assert_eq!(ApnDnn::from_name("internet..gprs"), None);
+}
+
 /// §8.2.131: the FQDN of an SMF Set ID is labels as RFC 1035 writes them, as that of a
 /// Node ID: its tree is the name, and octets that are no labels are `{"octets": ...}`,
 /// each read back to its octets.

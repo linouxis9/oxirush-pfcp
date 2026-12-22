@@ -23,6 +23,8 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 - `cause()`, `node_id()` and `recovery_time_stamp()` on `Message`.
 - `request_of()`: the request that a response answers.
 - `Message::decode_owned()`: decodes a message that borrows nothing.
+- `NetworkInstance::name()`, `ApnDnn::from_name()` and `ApnDnn::name()` convert a name from and to
+  text.
 
 ### Changed
 

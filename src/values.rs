@@ -559,6 +559,32 @@ impl<'a> NetworkInstance<'a> {
     pub fn from_name(name: &str) -> Option<Self> {
         fqdn_of(name).map(|labels| Self(labels.into()))
     }
+
+    /// Returns the name as text, for example `internet`.
+    ///
+    /// Returns `None` if the octets are not the labels of a name in UTF-8. The octets are in the
+    /// field `0`.
+    pub fn name(&self) -> Option<String> {
+        fqdn_name(&self.0)
+    }
+}
+
+impl crate::ApnDnn<'_> {
+    /// Creates an APN/DNN from its name, for example `internet.mnc093.mcc208.gprs`.
+    ///
+    /// Returns `None` if a label is empty or longer than 63 octets, or if the name is longer than
+    /// 253 octets.
+    pub fn from_name(name: &str) -> Option<Self> {
+        fqdn_of(name).map(|labels| Self(labels.into()))
+    }
+
+    /// Returns the name as text.
+    ///
+    /// Returns `None` if the octets are not the labels of a name in UTF-8. The octets are in the
+    /// field `0`.
+    pub fn name(&self) -> Option<String> {
+        fqdn_name(&self.0)
+    }
 }
 
 impl<'a> Codec<'a> for NetworkInstance<'a> {
