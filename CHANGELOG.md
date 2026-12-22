@@ -110,6 +110,7 @@ If several of your dependencies use oxirush-utils, update them together. Types o
   with an old answer.
 - The path of a deviation has the position of an IE if its row has a second one:
   `/pfcp/Create PDR/0/URR ID/1`. `paths::select` rejected some paths without it.
+- The text of `Error::FieldLength` is also right for a number that is too large.
 - `check_with()` is faster for a message with many rules.
 
 ## 0.1.0 - 2026-11-16

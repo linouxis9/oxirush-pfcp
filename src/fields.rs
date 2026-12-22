@@ -551,10 +551,14 @@ mod tests {
         // Each kind of value
         let length = |ie, field| Err(Error::FieldLength { ie, field });
         let preference = TunnelPreference::new(U24(1 << 24));
+        let refused = preference.encode(out);
         assert_eq!(
-            preference.encode(out),
+            refused,
             length("Tunnel Preference", "Tunnel Preference value")
         );
+        // The number has no length field, so the text names none
+        let text = "Tunnel Preference value of Tunnel Preference is too large to encode";
+        assert_eq!(alloc::format!("{}", refused.unwrap_err()), text);
         let mbr = Mbr {
             ul_mbr: U40(1 << 40),
             ..Mbr::default()

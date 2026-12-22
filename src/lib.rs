@@ -229,7 +229,7 @@ pub enum Error {
         /// The value.
         value: u64,
     },
-    /// A field is too long for its own length or number.
+    /// A field is too long for its length field, or a number is too large for its bits.
     FieldLength {
         /// The name of the IE.
         ie: &'static str,
@@ -303,7 +303,7 @@ impl fmt::Display for Error {
                 "{length} octets of message type {message_type} do not fit the Message Length (TS 29.244 7.2.2.4.1)"
             ),
             Self::FieldLength { ie, field } => {
-                write!(f, "{field} of {ie} does not fit its length field")
+                write!(f, "{field} of {ie} is too large to encode")
             }
             Self::Inconsistent { ie, field, clause } => {
                 write!(
