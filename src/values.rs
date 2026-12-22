@@ -224,6 +224,100 @@ impl FTeid {
     }
 }
 
+impl UeIpAddress {
+    /// Creates the IE with an IPv4 address.
+    ///
+    /// For a PDR that matches the destination address of a packet, also set `sd`:
+    ///
+    /// ```
+    /// # use oxirush_pfcp::UeIpAddress;
+    /// let address = UeIpAddress { sd: true, ..UeIpAddress::ipv4([10, 60, 0, 1].into()) };
+    /// ```
+    pub fn ipv4(address: Ipv4Addr) -> Self {
+        Self {
+            v4: true,
+            ipv4: Some(address),
+            ..Self::default()
+        }
+    }
+
+    /// Creates the IE with an IPv6 address.
+    pub fn ipv6(address: Ipv6Addr) -> Self {
+        Self {
+            v6: true,
+            ipv6: Some(address),
+            ..Self::default()
+        }
+    }
+
+    /// Asks the UP function to choose an IPv4 address.
+    pub fn choose_ipv4() -> Self {
+        Self {
+            chv4: true,
+            ..Self::default()
+        }
+    }
+
+    /// Asks the UP function to choose an IPv6 address.
+    pub fn choose_ipv6() -> Self {
+        Self {
+            chv6: true,
+            ..Self::default()
+        }
+    }
+}
+
+impl OuterHeaderCreation {
+    /// Creates the IE for a GTP-U tunnel over IPv4: the TEID and the address of its other end.
+    pub fn gtpu_ipv4(teid: u32, address: Ipv4Addr) -> Self {
+        Self {
+            gtpu_udp_ipv4: true,
+            teid: Some(teid),
+            ipv4: Some(address),
+            ..Self::default()
+        }
+    }
+
+    /// Creates the IE for a GTP-U tunnel over IPv6: the TEID and the address of its other end.
+    pub fn gtpu_ipv6(teid: u32, address: Ipv6Addr) -> Self {
+        Self {
+            gtpu_udp_ipv6: true,
+            teid: Some(teid),
+            ipv6: Some(address),
+            ..Self::default()
+        }
+    }
+}
+
+impl VolumeThreshold {
+    /// Creates a threshold for the uplink and the downlink together, in octets.
+    pub fn total(octets: u64) -> Self {
+        Self {
+            tovol: true,
+            total_volume: Some(octets),
+            ..Self::default()
+        }
+    }
+
+    /// Creates a threshold for the uplink, in octets.
+    pub fn uplink(octets: u64) -> Self {
+        Self {
+            ulvol: true,
+            uplink_volume: Some(octets),
+            ..Self::default()
+        }
+    }
+
+    /// Creates a threshold for the downlink, in octets.
+    pub fn downlink(octets: u64) -> Self {
+        Self {
+            dlvol: true,
+            downlink_volume: Some(octets),
+            ..Self::default()
+        }
+    }
+}
+
 /// Node ID (§8.2.38): an IPv4 address, an IPv6 address or an FQDN.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NodeId<'a> {

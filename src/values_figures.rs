@@ -868,6 +868,21 @@ pfcp_layout! {
     }
 }
 
+impl VolumeMeasurement {
+    /// Creates a measurement of the uplink and the downlink, in octets. The total is their sum.
+    pub fn octets(uplink: u64, downlink: u64) -> Self {
+        Self {
+            tovol: true,
+            ulvol: true,
+            dlvol: true,
+            total_volume: Some(uplink.saturating_add(downlink)),
+            uplink_volume: Some(uplink),
+            downlink_volume: Some(downlink),
+            ..Self::default()
+        }
+    }
+}
+
 pfcp_layout! {
     /// Dropped DL Traffic Threshold (§8.2.49).
     pub struct DroppedDlTrafficThreshold "8.2.49" {

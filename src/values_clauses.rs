@@ -206,6 +206,9 @@ pfcp_layout! {
 
 pfcp_layout! {
     /// Failed Rule ID (§8.2.80): the rule that the UP function could not create or change.
+    ///
+    /// [`pdr`](Self::pdr) and the other functions create it. The length of the ID depends on the
+    /// type: 1 octet for a BAR or an SRR, 2 for a PDR or a MAR, and 4 for a FAR, a QER or a URR.
     pub struct FailedRuleId<'a> "8.2.80" {
         flags(u8) { rule_id_type "Rule ID Type": 1 / 5 as RuleIdType }
         rule_id_value "Rule ID value": Rest<'a> [rule_id_length(rule_id_type)],
@@ -214,6 +217,51 @@ pfcp_layout! {
         let length = rule_id_length(this.rule_id_type);
         let other = this.rule_id_value.0.len() != length;
         flag_rule(other, path, "8.2.80", "a Rule ID value of another length than the ID of its type", found);
+    }
+}
+
+impl FailedRuleId<'static> {
+    fn of(rule_id_type: RuleIdType, id: &[u8]) -> Self {
+        Self {
+            rule_id_type,
+            rule_id_value: Rest(id.to_vec().into()),
+            ..Self::default()
+        }
+    }
+
+    /// Names a PDR by its ID.
+    pub fn pdr(id: u16) -> Self {
+        Self::of(RuleIdType::Pdr, &id.to_be_bytes())
+    }
+
+    /// Names a FAR by its ID.
+    pub fn far(id: u32) -> Self {
+        Self::of(RuleIdType::Far, &id.to_be_bytes())
+    }
+
+    /// Names a URR by its ID.
+    pub fn urr(id: u32) -> Self {
+        Self::of(RuleIdType::Urr, &id.to_be_bytes())
+    }
+
+    /// Names a QER by its ID.
+    pub fn qer(id: u32) -> Self {
+        Self::of(RuleIdType::Qer, &id.to_be_bytes())
+    }
+
+    /// Names a BAR by its ID.
+    pub fn bar(id: u8) -> Self {
+        Self::of(RuleIdType::Bar, &id.to_be_bytes())
+    }
+
+    /// Names a MAR by its ID.
+    pub fn mar(id: u16) -> Self {
+        Self::of(RuleIdType::Mar, &id.to_be_bytes())
+    }
+
+    /// Names an SRR by its ID.
+    pub fn srr(id: u8) -> Self {
+        Self::of(RuleIdType::Srr, &id.to_be_bytes())
     }
 }
 

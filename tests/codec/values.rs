@@ -50,6 +50,49 @@ fn an_f_seid_of_each_family() {
     assert_eq!(encoded(FTeid::choose_ipv4()), "05");
 }
 
+/// The constructors of the IEs with a flag for each field set both, and those of a Failed Rule
+/// ID give the ID the length of its type (§8.2.80). None breaks a rule of its clause.
+#[test]
+fn constructors_that_set_the_flag_of_each_field() {
+    fn encoded<'a>(value: &(impl Codec<'a, P = Pfcp> + std::fmt::Debug)) -> String {
+        assert!(check_kinds(value).is_empty(), "{value:?}");
+        let mut out = Vec::new();
+        value.encode(&mut out).unwrap();
+        hex::encode(out)
+    }
+    let v4 = Ipv4Addr::new(10, 0, 0, 1);
+    let v6 = "2001:db8::1".parse().unwrap();
+    assert_eq!(encoded(&UeIpAddress::ipv4(v4)), "020a000001");
+    let address = encoded(&UeIpAddress::ipv6(v6));
+    assert_eq!(address, "0120010db8000000000000000000000001");
+    assert_eq!(encoded(&UeIpAddress::choose_ipv4()), "10");
+    assert_eq!(encoded(&UeIpAddress::choose_ipv6()), "20");
+    let tunnel = OuterHeaderCreation::gtpu_ipv4(7, v4);
+    assert_eq!(encoded(&tunnel), "0100000000070a000001");
+    let tunnel = encoded(&OuterHeaderCreation::gtpu_ipv6(7, v6));
+    assert_eq!(tunnel, "02000000000720010db8000000000000000000000001");
+    assert_eq!(encoded(&VolumeThreshold::total(5)), "010000000000000005");
+    assert_eq!(encoded(&VolumeThreshold::uplink(5)), "020000000000000005");
+    assert_eq!(encoded(&VolumeThreshold::downlink(5)), "040000000000000005");
+    let measurement = encoded(&VolumeMeasurement::octets(1, 2));
+    assert_eq!(
+        measurement,
+        "07000000000000000300000000000000010000000000000002"
+    );
+    let failed = [
+        (FailedRuleId::pdr(1), "000001"),
+        (FailedRuleId::far(1), "0100000001"),
+        (FailedRuleId::qer(1), "0200000001"),
+        (FailedRuleId::urr(1), "0300000001"),
+        (FailedRuleId::bar(1), "0401"),
+        (FailedRuleId::mar(1), "050001"),
+        (FailedRuleId::srr(1), "0601"),
+    ];
+    for (failed, octets) in failed {
+        assert_eq!(encoded(&failed), octets);
+    }
+}
+
 #[test]
 fn check_names_the_clause() {
     let mut message = establishment();
