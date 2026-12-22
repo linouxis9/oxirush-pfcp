@@ -118,6 +118,9 @@ If several of your dependencies use oxirush-utils, update them together. Types o
   a new local SEID once. Before the response they listed both SEIDs.
 - A session that moves to a new local SEID has its old one until the response. `Node::session()`,
   `Node::session_request()` and `Node::end_session()` do not accept the new one before.
+- `Node::session_request()` returns `NodeError::FSeidChanging` for a change of the CP F-SEID while
+  an earlier one has no response. If the first request was lost, the two sides ended with
+  different SEIDs.
 - `Node::respond()` does not decode its own answer again.
 - If you drop the future of `Handle::request` or `Handle::session_request` just when the response
   arrives, `Endpoint::event` returns the response. It was lost before.

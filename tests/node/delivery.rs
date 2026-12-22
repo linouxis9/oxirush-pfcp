@@ -132,6 +132,7 @@ fn a_failure_and_an_error_say_what_they_are() {
         NodeError::WrongResponse,
         NodeError::NoFSeid,
         NodeError::SeidInUse,
+        NodeError::FSeidChanging,
         NodeError::SeidZero,
         NodeError::NotAHandover,
         NodeError::Encode(codec.clone()),

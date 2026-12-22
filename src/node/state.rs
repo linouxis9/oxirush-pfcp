@@ -144,6 +144,8 @@ pub(crate) struct Sessions {
     /// The new local SEID of each outstanding move, which the UP function may send to
     /// before the response: the mark of the session that moves, if the node has it.
     moves: BTreeMap<u64, Option<u64>>,
+    /// The marks of the sessions with an outstanding change of the CP F-SEID.
+    changing: BTreeSet<u64>,
 }
 
 impl Sessions {
@@ -305,6 +307,18 @@ impl Sessions {
         if self.by_local.contains_key(&new) {
             self.moves.insert(new, mark);
         }
+    }
+
+    /// Whether a change of the CP F-SEID of the session of `mark` is outstanding.
+    pub(crate) fn is_changing(&self, mark: u64) -> bool {
+        self.changing.contains(&mark)
+    }
+
+    pub(crate) fn set_changing(&mut self, mark: u64, changing: bool) {
+        match changing {
+            true => self.changing.insert(mark),
+            false => self.changing.remove(&mark),
+        };
     }
 
     /// Whether `local` is only the new SEID of an outstanding move. The session has its old one

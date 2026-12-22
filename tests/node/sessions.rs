@@ -2275,8 +2275,8 @@ fn a_request_to_the_new_seid_of_a_move_before_its_response() {
 }
 
 /// A session that moves is one session, at its old SEID until the response accepts the move:
-/// sessions(), session(), end_session() and what ends its association count it once. A move of a session that
-/// the node does not have is none.
+/// sessions(), session(), end_session() and what ends its association count it once. A move of a
+/// session that the node does not have is none.
 #[test]
 fn a_session_that_moves_is_one_session() {
     let moving = || {
@@ -2322,6 +2322,59 @@ fn a_session_that_moves_is_one_session() {
     let modification = Message::session(up_seid + 1000, 0, modification);
     smf.request(at(1), UPF, modification).unwrap();
     assert_eq!(listed(&smf), [(cp_seid, Some(up_seid))]);
+}
+
+/// Table 7.5.4.1-1, CP F-SEID: the UP function uses the one that it received last. If the first
+/// of two changes is lost, its retransmission comes last, and the UP function would keep the
+/// first SEID or address, and the SMF the second. So a session has one change at a time, and both
+/// sides have the same F-SEID after each: with the first request delivered at once, and lost.
+#[test]
+fn a_session_changes_its_f_seid_once_at_a_time() {
+    for lost in [false, true] {
+        let (mut smf, mut upf) = associated(at(0));
+        let (cp_seid, up_seid) = established(&mut smf, &mut upf, at(0));
+        let (second, third) = (smf.new_session(), smf.new_session());
+        let to = |seid, last| {
+            let f_seid = FSeid::ipv4(seid, Ipv4Addr::new(10, 0, 0, last));
+            SessionModificationRequest::default().with_cp_f_seid(f_seid)
+        };
+        // To a new SEID, to another one, then to another address of the same SEID
+        let (mut from, mut now) = (cp_seid, at(1));
+        for (new, last, other) in [(second, 1, third), (third, 1, third), (third, 11, second)] {
+            now += at(1);
+            smf.session_request(now, from, to(new, last)).unwrap();
+            for refused in [to(other, 1), to(from, 12)] {
+                let refused = smf.session_request(now, from, refused);
+                assert_eq!(refused, Err(NodeError::FSeidChanging));
+            }
+            let mut requests = sent(&mut smf);
+            if lost {
+                now += at(3);
+                smf.handle_timeout(now);
+                requests = sent(&mut smf);
+            }
+            assert_eq!(requests.len(), 1);
+            upf.handle_datagram(now, SMF, &requests[0].octets);
+            let (received, _) = request(&mut upf);
+            let response = SessionModificationResponse::new(accepted());
+            upf.respond(now, &received, response).unwrap();
+            pass(&mut upf, &mut smf, SMF, now);
+            let of_upf = upf.session(up_seid).unwrap();
+            assert_eq!(of_upf.peer_seid, Some(new));
+            let of_smf = smf.session(new).unwrap();
+            assert_eq!(of_smf.local_address, Some(of_upf.peer.ip()));
+            from = new;
+        }
+    }
+    // A change that ends without a response does not prevent the next one
+    let (mut smf, mut upf) = associated(at(0));
+    let (cp_seid, _) = established(&mut smf, &mut upf, at(0));
+    for _ in 0..2 {
+        let f_seid = FSeid::ipv4(smf.new_session(), Ipv4Addr::new(10, 0, 0, 1));
+        let modification = SessionModificationRequest::default().with_cp_f_seid(f_seid);
+        let change = smf.session_request(at(1), cp_seid, modification).unwrap();
+        assert!(smf.cancel(at(1), change));
+    }
 }
 
 /// §7.2.2.4.2: the header of a session request has the SEID that the peer chose. A session

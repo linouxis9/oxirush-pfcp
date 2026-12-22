@@ -35,6 +35,17 @@ pub(crate) enum Change {
     Ends,
     /// The session moves to another local SEID: a modification of the CP F-SEID.
     Moves(u64),
+    /// The CP F-SEID of the session has another address, and the same SEID.
+    Readdresses,
+}
+
+impl Change {
+    /// Whether the request changes the CP F-SEID. A session has one such request at a time: if the
+    /// first of two is lost and sent again, the UP function processes it last, and keeps its
+    /// F-SEID.
+    fn of_f_seid(self) -> bool {
+        matches!(self, Self::Moves(_) | Self::Readdresses)
+    }
 }
 
 /// What the node keeps of a request that it sends, besides its message.
@@ -98,6 +109,8 @@ impl Node {
     /// - [`NodeError::Throttled`]: the peer is overloaded.
     /// - [`NodeError::SeidZero`] and [`NodeError::SeidInUse`]: the local SEID of an
     ///   establishment or modification cannot be used.
+    /// - [`NodeError::FSeidChanging`]: the modification changes the CP F-SEID, and an earlier one
+    ///   that does so has no response yet.
     /// - [`NodeError::NoSequence`]: no sequence number is free.
     /// - [`NodeError::Encode`]: the message cannot be encoded.
     pub fn request(
@@ -253,6 +266,7 @@ impl Node {
         let of_session = session.is_some_and(|session| {
             session.adopted || self.associations.contains_key(&session.node)
         });
+        let changing = session.is_some_and(|session| self.sessions.is_changing(session.mark));
         if !of_session && self.association_of(to).is_none() {
             return Err(NodeError::NoAssociation);
         }
@@ -275,13 +289,13 @@ impl Node {
             }
             Body::SessionModificationRequest(request) => {
                 match request.cp_f_seid.as_ref().map(|f_seid| f_seid.seid) {
+                    None => Change::Nothing,
                     Some(0) => return Err(NodeError::SeidZero),
+                    Some(_) if changing => return Err(NodeError::FSeidChanging),
+                    seid if seid == local_seid => Change::Readdresses,
                     // Not to the SEID of another session; to one of new_session, yes.
-                    Some(seid) if self.in_use(seid) && Some(seid) != local_seid => {
-                        return Err(NodeError::SeidInUse);
-                    }
-                    Some(seid) if Some(seid) != local_seid => Change::Moves(seid),
-                    _ => Change::Nothing,
+                    Some(seid) if self.in_use(seid) => return Err(NodeError::SeidInUse),
+                    Some(seid) => Change::Moves(seid),
                 }
             }
             _ => Change::Nothing,
@@ -456,6 +470,9 @@ impl Node {
         if heartbeat {
             self.beating.insert(to);
         }
+        if let Some(mark) = mark.filter(|_| change.of_f_seid()) {
+            self.sessions.set_changing(mark, true);
+        }
         self.outstanding.insert(
             sequence,
             Outstanding {
@@ -488,6 +505,9 @@ impl Node {
         self.ids.remove(&request.id);
         if request.heartbeat {
             self.beating.remove(&request.to);
+        }
+        if let Some(mark) = request.mark.filter(|_| request.change.of_f_seid()) {
+            self.sessions.set_changing(mark, false);
         }
         Some(request)
     }

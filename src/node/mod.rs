@@ -624,6 +624,9 @@ pub enum NodeError {
     NoFSeid,
     /// Another session or establishment has the local SEID.
     SeidInUse,
+    /// A modification that changes the CP F-SEID of the session has no response yet. Wait for it
+    /// before you change the F-SEID again: the UP function could process the two in the other order.
+    FSeidChanging,
     /// The local SEID is 0, which no session can have (§7.2.2.4.2).
     SeidZero,
     /// The request does not hand a session over. Only a Session Report Request with SEID 0 does
@@ -662,6 +665,10 @@ impl core::fmt::Display for NodeError {
                 "the answer accepts an establishment, but has no UP F-SEID (TS 29.244 Table 7.5.3.1-1)"
             ),
             Self::SeidInUse => write!(f, "another session has the local SEID"),
+            Self::FSeidChanging => write!(
+                f,
+                "an earlier change of the CP F-SEID of the session has no response yet"
+            ),
             Self::SeidZero => write!(f, "no session can have the SEID 0 (TS 29.244 7.2.2.4.2)"),
             Self::NotAHandover => write!(
                 f,
