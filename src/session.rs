@@ -162,7 +162,7 @@ impl fmt::Display for At {
     }
 }
 
-/// One rule of a request that creates, updates or removes it.
+/// One rule of a request that creates, updates, removes or queries it.
 struct Op {
     kind: Kind,
     id: u32,
@@ -177,6 +177,8 @@ enum Change {
     Create,
     Update,
     Remove,
+    /// Asks for a report of the rule, and does not change it.
+    Query,
 }
 
 /// The ID of a rule of the request, if the rule has it.
@@ -446,6 +448,9 @@ fn request_of(body: &Body) -> Option<Request> {
                 remove_traffic_endpoint "Remove Traffic Endpoint" TrafficEndpoint traffic_endpoint_id,
                 remove_mar "Remove MAR" Mar mar_id, remove_srr "Remove SRR" Srr srr_id,
             );
+            ops!(body, Change::Query,
+                query_urr "Query URR" Urr urr_id, query_packet_rate_status "Query Packet Rate Status" Qer qer_id,
+            );
             bar!(body, create_bar, "Create BAR", Change::Create);
             bar!(body, update_bar, "Update BAR", Change::Update);
             bar!(body, remove_bar, "Remove BAR", Change::Remove);
@@ -627,6 +632,7 @@ impl SessionRules {
                         removed_endpoints.insert(op.id as u8);
                     }
                 }
+                Change::Query => {}
             }
         }
         // A new PDI replaces the IDs of the old one
@@ -728,7 +734,11 @@ pub(crate) fn check(
         for op in &changes.ops {
             let (broken, text) = match op.change {
                 Change::Create => (rules.has(op.kind, op.id), existing(op.kind)),
-                _ => (!rules.has(op.kind, op.id), missing(op.kind)),
+                Change::Update | Change::Remove => (!rules.has(op.kind, op.id), missing(op.kind)),
+                Change::Query => {
+                    let there = rules.has(op.kind, op.id) || created((op.kind, op.id));
+                    (!there, missing(op.kind))
+                }
             };
             if broken && !op.kind.predefined(op.id) {
                 let failed = op.kind.failed(op.id);

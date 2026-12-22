@@ -1257,6 +1257,11 @@ fn a_rule_that_does_not_fit_the_session_has_a_cause() {
         ),
         (tree!({"Update URR": [{"URR ID": 5}]}), FailedRuleId::urr(5)),
         (tree!({"Remove QER": [{"QER ID": 6}]}), FailedRuleId::qer(6)),
+        (tree!({"Query URR": [{"URR ID": 9}]}), FailedRuleId::urr(9)),
+        (
+            tree!({"Query Packet Rate Status": [{"QER ID": 9}]}),
+            FailedRuleId::qer(9),
+        ),
         (tree!({"Remove BAR": {"BAR ID": 7}}), FailedRuleId::bar(7)),
         (tree!({"Remove SRR": [{"SRR ID": 7}]}), FailedRuleId::srr(7)),
         (
@@ -1272,6 +1277,8 @@ fn a_rule_that_does_not_fit_the_session_has_a_cause() {
         let message = modification_of(ies);
         assert_eq!(told(&message), (failure, None, Some(failed)), "{message:?}");
     }
+    let created = tree!({"Create URR": [urr_with(9)], "Query URR": [{"URR ID": 9}]});
+    assert_eq!(with_rules(&modification_of(created), &rules), []);
     let incorrect = Some(CauseValue::MandatoryIeIncorrect);
     for ies in [
         tree!({"Create Traffic Endpoint": [{"Traffic Endpoint ID": 4}]}),
