@@ -36,7 +36,7 @@ def fresh_copy():
             continue
         source, target = os.path.join(ROOT, name), os.path.join(COPY, name)
         os.makedirs(os.path.dirname(target), exist_ok=True)
-        shutil.copy2(source, target)
+        shutil.copy(source, target)
 
 
 def utils_source():
@@ -53,15 +53,29 @@ def utils_copy():
     shutil.copytree(utils_source(), UTILS_COPY, ignore=shutil.ignore_patterns('target', '.git'))
 
 
+def stale_lines(lines):
+    """What is wrong with each line whose old text is not exactly once in its file."""
+    stale, utils = [], utils_source()
+    for name, _, path, old, _, _ in lines:
+        source = os.path.join(utils, path[len(UTILS):]) if path.startswith(UTILS) else os.path.join(ROOT, path)
+        count = open(source, encoding='utf-8').read().count(unescape(old)) if os.path.exists(source) else 0
+        if count != 1:
+            stale.append(f'{name}: the text is in {path} {count} times, and must be once')
+    return stale
+
+
 def main():
     # A copy of an earlier run may have files that the crate no longer has.
     shutil.rmtree(COPY, ignore_errors=True)
     survivors = []
     lines = [line.rstrip('\n').split('\t') for line in open(os.path.join(ROOT, 'tests', 'spec', 'mutations.tsv'), encoding='utf-8')
              if line.strip() and not line.startswith('#')]
+    stale = stale_lines(lines)
+    if stale:
+        sys.exit('\n'.join(stale))
+    fresh_copy()
     for name, what, path, old, new, test in lines:
         old, new = unescape(old), unescape(new)
-        fresh_copy()
         command = ['cargo', 'test', '--features', 'spec', '--test', 'spec']
         if path.startswith(UTILS):
             utils_copy()
@@ -70,8 +84,6 @@ def main():
         else:
             target = os.path.join(COPY, path)
         text = open(target, encoding='utf-8').read()
-        if text.count(old) != 1:
-            sys.exit(f'{name}: the text is in {path} {text.count(old)} times, and must be once')
         open(target, 'w', encoding='utf-8').write(text.replace(old, new))
         run = subprocess.run(command + ['--', '--test-threads', '1'], cwd=COPY, capture_output=True, text=True,
                              env=dict(os.environ, CARGO_TARGET_DIR=TARGET))
@@ -81,9 +93,9 @@ def main():
         if not failed:
             survivors.append(name)
             print(output[-3000:])
-        # Every copied file is fresh for the next change
+        # With a new time, so that cargo builds the crate again without this change
         if not path.startswith(UTILS):
-            shutil.copy2(os.path.join(ROOT, path), target)
+            shutil.copy(os.path.join(ROOT, path), target)
     if survivors:
         sys.exit(f'the test spec passes with {", ".join(survivors)}')
     print(f'the test spec fails on each of the {len(lines)} changes')
