@@ -327,14 +327,17 @@ impl<'a> Message<'a> {
         // The IEs after room for the header, which their length then completes.
         let start = out.len();
         let header = self.header.encoded_len();
-        let expected = self.body.encoded_len();
-        out.reserve(header + expected);
+        // A buffer with room is one that the caller uses again: it grows if it must.
+        if out.capacity() == start {
+            out.reserve(header + self.body.encoded_len());
+        }
         out.resize(start + header, 0);
         let written = self.body.encode(out).and_then(|()| {
             let body = out.len() - start - header;
             debug_assert_eq!(
-                body, expected,
-                "the encoded length of the IEs is the one computed first"
+                body,
+                self.body.encoded_len(),
+                "the encoded length of the IEs is the one that is computed"
             );
             self.header
                 .encode_into(self.body.message_type(), body, &mut out[start..])

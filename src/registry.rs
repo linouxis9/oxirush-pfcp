@@ -131,10 +131,7 @@ pub type IeTypeInfo = oxirush_utils::tables::IeTypeInfo<crate::Pfcp>;
 
 /// Returns the entry of an IE type in Table 8.1.2-1.
 pub fn ie_type_info(ie_type: u16) -> Option<&'static IeTypeInfo> {
-    IE_TYPES
-        .binary_search_by_key(&ie_type, |info| info.ie_type)
-        .ok()
-        .map(|at| &IE_TYPES[at])
+    <crate::Pfcp as oxirush_utils::tables::Registry>::ie_type_info(ie_type)
 }
 
 pfcp_ies! {

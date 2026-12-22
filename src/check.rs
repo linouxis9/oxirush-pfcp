@@ -558,10 +558,10 @@ fn with_rejection(table: &str, row: &Row, cause: CauseValue) -> usize {
         .map_or(0, |(.., most)| *most)
 }
 
-/// The IEs of a row that a message needs on the interface ([`Row::on`]), in the context.
+/// The IEs of a row that a message needs on the interface ([`Row::needed`]), in the context.
 #[inline]
 fn mandatory(row: &Row, context: Context) -> usize {
-    let needed = row.on(context.interface).map_or(0, |on| on.needed);
+    let needed = row.needed(context.interface);
     match context.rejected {
         // The Cause and the Node ID follow their rows; the others may be missing.
         Some(_) => needed.min(usize::from(matches!(row.key, 19 | 60))),
