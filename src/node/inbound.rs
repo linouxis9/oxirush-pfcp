@@ -472,7 +472,9 @@ impl Node {
     ) {
         let sequence = message.header.sequence;
         let message_type = message.body.message_type();
-        self.note_recovery(from, &message.body);
+        if !self.note_recovery(from, octets, &message.body) {
+            return;
+        }
         let effect = self.effect_of(from, octets, &message.body);
         // The session's, also by the SEID that it had before it moved.
         let seid = message

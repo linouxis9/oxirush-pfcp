@@ -66,7 +66,7 @@ use controls::{Overloads, Scope};
 use delivery::{Change, Outstanding, Pending};
 use inbound::{Effect, Part, read_datagram};
 use peers::{Heartbeats, key_of, peer_key};
-use state::{Answers, Digest, Features, Sessions, SetOf};
+use state::{Answers, Digest, Features, Recovery, Sessions, SetOf};
 pub use state::{Association, Session};
 
 /// The function of the node: it sets up sessions, or it has them set up.
@@ -105,7 +105,7 @@ pub struct NodeConfig {
     /// The priorities, from 0 up to this one, of the requests that throttling spares
     /// while it can (§6.2.4.5.1): `None` for none.
     pub priority_up_to: Option<u8>,
-    /// How many requests of the peers, and Recovery Time Stamps of hosts without an
+    /// How many requests of the peers, and Recovery Time Stamps of addresses without an
     /// association, the node keeps: beyond, its own rejections go first, then the oldest
     /// answers, and a request that finds every place waiting is dropped
     /// ([`Node::counters`]).
@@ -339,6 +339,21 @@ pub enum ViolationKind {
     /// A peer's SEID of 0, which is of no session (§7.2.2.4.2): an establishment that gives
     /// it is answered "Mandatory IE incorrect", and nothing moves a session to it.
     SeidZero,
+    /// A heartbeat or an establishment has an earlier Recovery Time Stamp than the last one
+    /// of its PFCP entity. The node discards it, as TS 23.007 §19A says.
+    ///
+    /// One such message is an old one that came late. If they go on, the peer restarted and
+    /// its clock went back. The network is not lost, but the node discards every heartbeat of
+    /// the peer, and [`Event::PeerDown`] follows. The node takes the messages of the peer
+    /// again after a new association.
+    ///
+    /// Only a peer with an association or a session causes this.
+    EarlierRecoveryTimeStamp {
+        /// The stamp of the message.
+        received: u32,
+        /// The last stamp of the entity.
+        known: u32,
+    },
 }
 
 /// Whose load or overload control information the node keeps (§6.2.3.3.1, §6.2.4.3.1).
@@ -381,12 +396,17 @@ pub enum Event {
         failure: Failure,
     },
     /// An association, set up by a successful Association Setup.
+    ///
+    /// The node forgets the load, the overload and the Recovery Time Stamp that it knew of
+    /// the peer.
     Associated {
         /// The peer.
         peer: SocketAddr,
         /// Its Node ID.
         node_id: OwnedNodeId,
-        /// It replaces an association of the same Node ID (§6.2.6.2.2).
+        /// It replaces an association of the same Node ID (§6.2.6.2.2). The peer may have
+        /// restarted: on a CP function, the caller ends the old sessions
+        /// ([`Node::end_sessions_of`]).
         replaced: bool,
         /// The local SEIDs of the sessions of the association that it replaces, which
         /// end with it on a UP function: those that the PFCP Session Retention Information
@@ -407,16 +427,28 @@ pub enum Event {
         /// function remains.
         kept: Vec<u64>,
     },
-    /// A peer whose Recovery Time Stamp changed: it restarted, and what the node kept of
-    /// its load and overload is gone. Its sessions are the caller's to end
-    /// ([`Node::end_sessions_of`]).
+    /// A PFCP entity restarted: a heartbeat or an establishment has a later Recovery Time
+    /// Stamp than the last one (TS 23.007 §19A).
+    ///
+    /// The node forgets the load and the overload of the entity. The caller ends its
+    /// sessions ([`Node::end_sessions_of`]).
+    ///
+    /// An association setup does not cause this event, whatever its Recovery Time Stamp:
+    /// see `replaced` of [`Event::Associated`]. Nor does an earlier stamp, of a peer whose
+    /// clock went back: see [`ViolationKind::EarlierRecoveryTimeStamp`].
     PeerRestarted {
-        /// The peer.
+        /// The address of the entity: the Source IP Address of the heartbeat, the address
+        /// of the CP F-SEID of the establishment, or else the sender. It can differ from
+        /// the address of the association.
         peer: SocketAddr,
         /// Its new Recovery Time Stamp.
         recovery_time_stamp: u32,
     },
     /// A peer that answered none of N1 retransmissions of a Heartbeat Request.
+    ///
+    /// The peer can be alive. If it restarted and its clock went back, the node discards its
+    /// answers, and reports each as [`ViolationKind::EarlierRecoveryTimeStamp`] before this
+    /// event. A new association ends that.
     PeerDown {
         /// The peer.
         peer: SocketAddr,
@@ -621,10 +653,11 @@ pub struct Node {
     /// The association of each peer, as [`Node::same_peer`] tells them apart.
     by_peer: BTreeMap<SocketAddr, Vec<u8>>,
     sessions: Sessions,
-    /// The Recovery Time Stamp of each peer, as [`Node::same_peer`] tells them apart, and
-    /// the turn in which the node last had it; and the peers with neither an association
-    /// nor an adopted session by that turn, the first of which goes first.
-    recovery: BTreeMap<SocketAddr, (u32, u64)>,
+    /// The Recovery Time Stamp of each PFCP entity, by its address as [`Node::same_peer`]
+    /// tells peers apart.
+    ///
+    /// `aging` has the entities without an association by turn. The first goes first.
+    recovery: BTreeMap<SocketAddr, Recovery>,
     aging: BTreeMap<u64, SocketAddr>,
     next_turn: u64,
     heartbeats: Heartbeats,

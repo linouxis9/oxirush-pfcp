@@ -40,6 +40,17 @@ pub struct Association {
     pub(crate) own: Features,
 }
 
+/// The Recovery Time Stamp of a PFCP entity (TS 23.007 §19A).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Recovery {
+    pub(crate) stamp: u32,
+    /// The turn in which the node last had it.
+    pub(crate) turn: u64,
+    /// The peer, as the node tells peers apart, that speaks for the entity: the one of the
+    /// association that named it, or the entity itself.
+    pub(crate) by: SocketAddr,
+}
+
 /// The features of a function that the node keeps (§8.2.25, §8.2.58): MPAS of the SMF
 /// sets (§5.22.3), and BUNDL (§6.5).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

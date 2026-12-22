@@ -744,10 +744,6 @@ fn a_sequence_number_again_after_its_answer() {
     upf.handle_datagram(at(5), SMF, &again.encode().unwrap());
     let got = events(&mut upf);
     assert_eq!(requests_of(&got), 1, "{got:?}");
-    assert!(got.contains(&Event::PeerRestarted {
-        peer: SMF,
-        recovery_time_stamp: 2000
-    }));
     let heartbeat = Message::node(2, HeartbeatRequest::new(RecoveryTimeStamp::new(2000)));
     upf.handle_datagram(at(6), SMF, &heartbeat.encode().unwrap());
     assert_eq!(

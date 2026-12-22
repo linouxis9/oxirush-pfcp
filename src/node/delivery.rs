@@ -387,11 +387,14 @@ impl Node {
         octets: &[u8],
         message: OwnedMessage,
     ) {
+        // A discarded response leaves its request outstanding: it is sent again.
+        if !self.note_recovery(from, octets, &message.body) {
+            return;
+        }
         let sequence = message.header.sequence;
         let request = self.take(sequence).expect("outstanding");
         self.deadlines.remove(&(request.deadline, sequence));
         self.finish(now, sequence, from, false);
-        self.note_recovery(from, &message.body);
         self.note_controls(now, from, octets, &message.body, request.local_seid);
         self.response_effects(now, from, octets, &request, &message);
         if !request.heartbeat {

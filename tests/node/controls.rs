@@ -62,7 +62,8 @@ fn load_control_reset_on_peer_restart() {
     let (mut smf, mut upf) = associated(at(0));
     let (cp_seid, _) = established(&mut smf, &mut upf, at(0));
     modified(&mut smf, &mut upf, cp_seid, at(1), with_load(900, 30));
-    // The UPF restarts: its heartbeat says another Recovery Time Stamp
+    // The UPF restarts: its heartbeat has a later Recovery Time Stamp than the one before
+    smf.handle_datagram(at(2), UPF, &heartbeat().encode().unwrap());
     let restarted = Message::node(9, HeartbeatRequest::new(RecoveryTimeStamp::new(3000)));
     smf.handle_datagram(at(2), UPF, &restarted.encode().unwrap());
     assert!(events(&mut smf).contains(&Event::PeerRestarted {
@@ -223,6 +224,7 @@ fn overload_control_reset_on_peer_restart() {
         at(1),
         with_overload(500, 20, 10, false),
     );
+    smf.handle_datagram(at(2), UPF, &heartbeat().encode().unwrap());
     let restarted = Message::node(9, HeartbeatRequest::new(RecoveryTimeStamp::new(3000)));
     smf.handle_datagram(at(2), UPF, &restarted.encode().unwrap());
     assert_eq!(smf.overload_control(UPF), None);
@@ -292,6 +294,7 @@ fn a_restart_ends_the_overload_of_its_peer_alone() {
     }
     assert!(smf.overload_control(OTHER).is_some() && smf.overload_control(UPF).is_some());
     // The UPF restarts
+    smf.handle_datagram(at(2), UPF, &heartbeat().encode().unwrap());
     let restarted = Message::node(9, HeartbeatRequest::new(RecoveryTimeStamp::new(3000)));
     smf.handle_datagram(at(2), UPF, &restarted.encode().unwrap());
     assert_eq!(smf.overload_control(UPF), None);

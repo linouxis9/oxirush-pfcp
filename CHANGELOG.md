@@ -89,6 +89,19 @@ All notable changes to `oxirush-pfcp` are recorded here.
   (`OwnedLv8`, `OwnedTextLv16` and the others), `List`, `IntoOwned`, and `MakeOctets`,
   `Borrowing` and `Copying` of `Codec::decode_with` are re-exported from oxirush-utils,
   so a program that decodes and keeps parts of a message names them without it.
+- Breaking: `Event::PeerRestarted` needs a later Recovery Time Stamp, as TS 23.007 §19A
+  says. 0.1 sent it for every stamp that differed. The comparison is right after 7
+  February 2036 too, when the stamps start from 0 again.
+- Breaking: a `Node` discards a heartbeat or an establishment with an earlier stamp, and
+  reports the new `ViolationKind::EarlierRecoveryTimeStamp` with both stamps. If the clock
+  of a peer went back, `Event::PeerDown` follows, until a new association.
+- Breaking: an association setup no longer causes `Event::PeerRestarted`. If your CP
+  function ends the sessions of a restarted peer there, end them at
+  `Event::Associated { replaced: true, .. }` as well.
+- Breaking: `peer` of `Event::PeerRestarted` is the address of the PFCP entity that
+  restarted: the Source IP Address of a heartbeat, or the CP F-SEID of an establishment.
+  0.1 did not read the stamp of an establishment.
+- A new association resets the load and the overload of its peer.
 - The crate takes oxirush-utils 0.6.
 
 ### Migration from 0.1
@@ -104,6 +117,7 @@ All notable changes to `oxirush-pfcp` are recorded here.
 | `SessionEstablishmentRequest::new_n4(node, f_seid, pdr, far)` | `new_n4(node, f_seid, [pdr], [far])`, a list row as its values |
 | `NodeId::Fqdn(Octets::from(&labels[..]))`, kept after `labels` | `NodeId::Fqdn(Octets::from(labels.clone()))`, or `.into_owned()` of the Node ID |
 | `NodeConfig::node_id`, `Received::node_id`, `Event::Associated { node_id }`, `ViolationKind::Node` of type `NodeId` | `OwnedNodeId` |
+| on a CP function, `Event::PeerRestarted { peer, .. } => node.end_sessions_of(peer)` | the same, and `Event::Associated { peer, replaced: true, .. } => node.end_sessions_of(peer)` |
 | a part of a received message, kept: `request.create_pdr()?[0].clone()` | `request.create_pdr()?[0].clone().into_owned()`: the clone copies the lists and boxes of a borrowed value and no octets, and `into_owned()` keeps those lists |
 
 Every crate of a program that takes oxirush-utils moves to its 0.6 at once: with 0.5 and

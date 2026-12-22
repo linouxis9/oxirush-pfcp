@@ -29,6 +29,7 @@ mod associations;
 mod bundles;
 mod controls;
 mod delivery;
+mod restarts;
 mod sessions;
 
 const SMF: SocketAddr = SocketAddr::new(std::net::IpAddr::V4(Ipv4Addr::new(10, 0, 0, 1)), 8805);

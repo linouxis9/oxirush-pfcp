@@ -427,7 +427,7 @@ fn heartbeat_toward_associated_peers() {
         events(&mut smf).is_empty(),
         "an answered heartbeat is no event"
     );
-    // The UPF restarts: its answer has another Recovery Time Stamp
+    // The UPF restarts: its answer has a later Recovery Time Stamp
     smf.handle_timeout(at(120));
     let request = decoded(&sent(&mut smf)[0]);
     let restarted = Message::node(
@@ -792,6 +792,7 @@ fn the_stamps_that_a_flood_spares_follow_the_associations() {
             beat(smf, host, 1000);
         }
     };
+    assert!(!beat(&mut smf, UPF, 1000));
     assert!(!beat(&mut smf, OTHER, 1000));
     flood(&mut smf);
     assert!(beat(&mut smf, UPF, 2000));

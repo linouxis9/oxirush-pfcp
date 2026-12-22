@@ -22,7 +22,7 @@ use alloc::vec::Vec;
 use core::net::{IpAddr, SocketAddr};
 use core::time::Duration;
 
-use super::state::Whole;
+use super::state::{Recovery, Whole};
 use super::*;
 
 /// When each associated peer is due a heartbeat, and the peers by when.
@@ -186,28 +186,52 @@ impl Node {
         SetOf::new(self.features_of(cp, up), id)
     }
 
-    /// The Recovery Time Stamp that a message carries: a change is a restart (§6.2.2).
-    pub(super) fn note_recovery(&mut self, from: SocketAddr, body: &Body) {
-        let stamp = match body {
-            Body::HeartbeatRequest(message) => message.recovery_time_stamp.as_ref(),
-            Body::HeartbeatResponse(message) => message.recovery_time_stamp.as_ref(),
-            Body::AssociationSetupRequest(message) => message.recovery_time_stamp.as_ref(),
-            Body::AssociationSetupResponse(message) => message.recovery_time_stamp.as_ref(),
-            _ => None,
+    /// Notes the Recovery Time Stamp of a message of `from` (§6.2.2, TS 23.007 §19A). A stamp
+    /// later than the last one is a restart.
+    ///
+    /// Returns `false` if the stamp is earlier: a newer message overtook this one, which is
+    /// discarded.
+    pub(super) fn note_recovery(&mut self, from: SocketAddr, octets: &[u8], body: &Body) -> bool {
+        let Some((entity, stamp)) = recovery_of(from, body) else {
+            return true;
         };
-        let Some(stamp) = stamp.map(|stamp| stamp.value) else {
-            return;
+        let (key, sender) = (self.peer_key(entity), self.peer_key(from));
+        let associated = self.by_peer.contains_key(&sender);
+        // Only a peer with an association speaks for another entity, and for none that has
+        // an association of its own.
+        if key != sender && (!associated || self.by_peer.contains_key(&key)) {
+            return true;
+        }
+        let known = self.recovery.get(&key).copied();
+        let by = match known {
+            _ if associated => sender,
+            Some(known) => known.by,
+            None => key,
         };
+        // A stamp counts seconds in 32 bits, from 0 again on 7 February 2036 (§8.2.65): the
+        // later of two is less than half of them ahead of the other.
+        let ahead = known.map_or(0, |known| stamp.wrapping_sub(known.stamp) as i32);
+        // An entity without an association and without sessions is taken with any stamp: its
+        // clock may have gone back.
+        let lives = |peer| self.by_peer.contains_key(peer);
+        if let Some(Recovery { stamp: known, .. }) = known
+            && ahead < 0
+            && (lives(&key) || lives(&by) || self.sessions.has(key))
+        {
+            let received = stamp;
+            let kind = ViolationKind::EarlierRecoveryTimeStamp { received, known };
+            self.violation(from, kind, octets);
+            return false;
+        }
         // The stamps of peers without an association are bounded, the oldest first, which
         // their index gives at once.
-        let key = self.peer_key(from);
         let turn = self.next_turn;
         self.next_turn += 1;
         let full = self.recovery.len() >= self.config.capacity.max(1);
-        let known = self.recovery.insert(key, (stamp, turn));
+        let known = self.recovery.insert(key, Recovery { stamp, turn, by });
         match known {
-            Some((_, before)) => {
-                self.aging.remove(&before);
+            Some(before) => {
+                self.aging.remove(&before.turn);
             }
             None if full => {
                 if let Some((_, oldest)) = self.aging.pop_first() {
@@ -219,9 +243,7 @@ impl Node {
         if !self.by_peer.contains_key(&key) {
             self.aging.insert(turn, key);
         }
-        if let Some((known, _)) = known
-            && known != stamp
-        {
+        if ahead > 0 {
             // Load and overload of the peer start again (§6.2.3.3.2, §6.2.4.3.2).
             let node = self
                 .association_of(from)
@@ -229,26 +251,55 @@ impl Node {
             if let Some(node) = &node {
                 self.load.remove(node);
             }
-            let (peer, request_port) = (self.peer_key(from), self.config.request_port);
+            let request_port = self.config.request_port;
             self.overload.retain(|scope, overload| {
-                peer_key(request_port, overload.peer) != peer && Some(scope) != node.as_ref()
+                peer_key(request_port, overload.peer) != key && Some(scope) != node.as_ref()
             });
             self.events.push_back(Event::PeerRestarted {
-                peer: from,
+                peer: entity,
                 recovery_time_stamp: stamp,
             });
         }
+        true
     }
 
     /// Index the stamp of `peer`, as the node tells peers apart, among those that go first
     /// when the node is full, or not, as it has an association.
     pub(super) fn reage(&mut self, peer: SocketAddr) {
-        if let Some(&(_, turn)) = self.recovery.get(&peer) {
+        if let Some(&Recovery { turn, .. }) = self.recovery.get(&peer) {
             match self.by_peer.contains_key(&peer) {
                 true => self.aging.remove(&turn),
                 false => self.aging.insert(turn, peer),
             };
         }
+    }
+
+    /// Forgets the stamps, the load and the overload of a peer with a new association
+    /// (§6.2.3.3.2, §6.2.4.3.2). Its clock may have gone back.
+    ///
+    /// `peers` are the addresses of the new association and of the one that it replaces. The
+    /// addresses of the sessions of `key`, and the entities that the peer named, go too.
+    fn start_again(&mut self, peers: impl Iterator<Item = SocketAddr>, key: &[u8]) {
+        let of_it = self
+            .sessions
+            .iter()
+            .filter(|(_, session)| session.node == key);
+        let addresses = peers.chain(of_it.map(|(_, session)| session.peer));
+        let entities: BTreeSet<SocketAddr> = addresses.map(|peer| self.peer_key(peer)).collect();
+        let aging = &mut self.aging;
+        self.recovery.retain(|entity, known| {
+            let stays = !entities.contains(entity) && !entities.contains(&known.by);
+            if !stays {
+                aging.remove(&known.turn);
+            }
+            stays
+        });
+        let node = Scope::Node(key.to_vec());
+        self.load.remove(&node);
+        let request_port = self.config.request_port;
+        self.overload.retain(|scope, overload| {
+            !entities.contains(&peer_key(request_port, overload.peer)) && *scope != node
+        });
     }
 
     /// An association with `peer` of `node_id`. As a UP function, `retained` says which
@@ -291,6 +342,8 @@ impl Node {
             self.by_peer.remove(&self.peer_key(old.peer));
         }
         self.by_peer.insert(self.peer_key(peer), key.clone());
+        let old = replaced.as_ref().map(|old| old.peer);
+        self.start_again([peer].into_iter().chain(old), &key);
         let mut ended = Vec::new();
         if let Some(old) = &replaced {
             // The heartbeats go to the new address, also of the same peer on another port.
@@ -317,10 +370,6 @@ impl Node {
         }
         if let Some(interval) = self.config.heartbeat {
             self.heartbeats.insert(peer, now.saturating_add(interval));
-        }
-        self.reage(self.peer_key(peer));
-        if let Some(old) = &replaced {
-            self.reage(self.peer_key(old.peer));
         }
         self.events.push_back(Event::Associated {
             peer,
@@ -459,6 +508,46 @@ impl Node {
         self.prune_controls();
         ended
     }
+}
+
+/// The Recovery Time Stamp of `body`, a message of `from`, and the PFCP entity that has it
+/// (TS 23.007 §19A).
+///
+/// | Message | Entity |
+/// |---|---|
+/// | Heartbeat Request | its Source IP Address, or the sender |
+/// | Heartbeat Response | the sender |
+/// | Session Establishment Request | the address of its CP F-SEID |
+///
+/// "A PFCP function shall ignore the Recovery Timestamp received in PFCP Association Setup
+/// Request and PFCP Association Setup Response messages."
+fn recovery_of(from: SocketAddr, body: &Body) -> Option<(SocketAddr, u32)> {
+    let (address, stamp) = match body {
+        Body::HeartbeatRequest(message) => {
+            let source = message.source_ip_address.as_ref();
+            let (v4, v6) = (
+                source
+                    .and_then(|source| source.ipv4_address)
+                    .map(IpAddr::V4),
+                source
+                    .and_then(|source| source.ipv6_address)
+                    .map(IpAddr::V6),
+            );
+            let address = match from.ip() {
+                IpAddr::V4(_) => v4.or(v6),
+                IpAddr::V6(_) => v6.or(v4),
+            };
+            (address, &message.recovery_time_stamp)
+        }
+        Body::HeartbeatResponse(message) => (None, &message.recovery_time_stamp),
+        Body::SessionEstablishmentRequest(message) => {
+            let f_seid = message.cp_f_seid.as_ref()?;
+            (fseid_address(from, f_seid), &message.recovery_time_stamp)
+        }
+        _ => return None,
+    };
+    let entity = SocketAddr::new(address.unwrap_or(from.ip()), from.port());
+    Some((entity, stamp.as_ref()?.value))
 }
 
 /// The MPAS and BUNDL of the CP Function Features, or of the UP Function Features.
