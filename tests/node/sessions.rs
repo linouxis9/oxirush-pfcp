@@ -2274,6 +2274,56 @@ fn a_request_to_the_new_seid_of_a_move_before_its_response() {
     }
 }
 
+/// A session that moves is one session, at its old SEID until the response accepts the move:
+/// sessions(), session(), end_session() and what ends its association count it once. A move of a session that
+/// the node does not have is none.
+#[test]
+fn a_session_that_moves_is_one_session() {
+    let moving = || {
+        let (mut smf, mut upf) = associated(at(0));
+        let (cp_seid, up_seid) = established(&mut smf, &mut upf, at(0));
+        let new = smf.new_session();
+        let moved = FSeid::ipv4(new, Ipv4Addr::new(10, 0, 0, 1));
+        let modification = SessionModificationRequest::default().with_cp_f_seid(moved);
+        smf.session_request(at(1), cp_seid, modification).unwrap();
+        (smf, upf, cp_seid, up_seid, new)
+    };
+    let listed = |smf: &Node| -> Vec<(u64, Option<u64>)> {
+        let sessions = smf.sessions();
+        sessions
+            .map(|(seid, session)| (seid, session.peer_seid))
+            .collect()
+    };
+    let (mut smf, mut upf, cp_seid, up_seid, new) = moving();
+    assert_eq!(listed(&smf), [(cp_seid, Some(up_seid))]);
+    assert!(smf.session(new).is_none() && smf.end_session(new).is_none());
+    pass(&mut smf, &mut upf, UPF, at(1));
+    let (received, _) = request(&mut upf);
+    let response = SessionModificationResponse::new(accepted());
+    upf.respond(at(1), &received, response).unwrap();
+    pass(&mut upf, &mut smf, SMF, at(1));
+    assert_eq!(listed(&smf), [(new, Some(up_seid))]);
+
+    let (mut smf, _, cp_seid, ..) = moving();
+    assert_eq!(smf.end_sessions_of(UPF), [cp_seid]);
+    assert!(listed(&smf).is_empty());
+
+    let (mut smf, _, cp_seid, ..) = moving();
+    assert!(smf.end_association(UPF));
+    let released = events(&mut smf);
+    let [Event::Released { sessions, .. }] = &released[..] else {
+        panic!("{released:?}")
+    };
+    assert_eq!(sessions, &[cp_seid]);
+
+    let (mut smf, _, cp_seid, up_seid, _) = moving();
+    let moved = FSeid::ipv4(0x4242, Ipv4Addr::new(10, 0, 0, 1));
+    let modification = SessionModificationRequest::default().with_cp_f_seid(moved);
+    let modification = Message::session(up_seid + 1000, 0, modification);
+    smf.request(at(1), UPF, modification).unwrap();
+    assert_eq!(listed(&smf), [(cp_seid, Some(up_seid))]);
+}
+
 /// §7.2.2.4.2: the header of a session request has the SEID that the peer chose. A session
 /// without one, before the response to its establishment or at the new SEID of a move,
 /// sends no request.

@@ -99,6 +99,10 @@ If several of your dependencies use oxirush-utils, update them together. Types o
   no response yet. It sent a request with SEID 0.
 - `Node::respond()` returns `NodeError::NoFSeid` if you accept an establishment without the F-SEID
   of the node. It sent the answer, and the node did not have the session.
+- `Node::sessions()`, `Node::end_sessions_of()` and `Event::Released` list a session that moves to
+  a new local SEID once. Before the response they listed both SEIDs.
+- A session that moves to a new local SEID has its old one until the response. `Node::session()`,
+  `Node::session_request()` and `Node::end_session()` do not accept the new one before.
 - `Node::respond()` does not decode its own answer again.
 - If you drop the future of `Handle::request` or `Handle::session_request` just when the response
   arrives, `Endpoint::event` returns the response. It was lost before.

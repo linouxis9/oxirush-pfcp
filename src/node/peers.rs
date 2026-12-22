@@ -370,15 +370,13 @@ impl Node {
                         addresses.is_empty() || addresses.contains(&session.peer.ip())
                     }
                 };
-                ended = self
+                let of_it = self
                     .sessions
                     .iter()
                     .filter(|(_, session)| session.node == key && !keeps(session))
                     .map(|(seid, _)| *seid)
                     .collect();
-                for seid in &ended {
-                    self.sessions.remove(seid);
-                }
+                ended = self.sessions.end(of_it);
             }
         }
         if let Some(interval) = self.config.heartbeat {
@@ -437,18 +435,16 @@ impl Node {
             _ => None,
         };
         let keeps = heir.is_some() || (mpas && self.config.function == Function::Cp);
-        let (kept, ended) = match keeps {
+        let (mut kept, ended) = match keeps {
             true => (of_it, Vec::new()),
-            false => (Vec::new(), of_it),
+            false => (Vec::new(), self.sessions.end(of_it)),
         };
-        for seid in &ended {
-            self.sessions.remove(seid);
-        }
         if let Some(heir) = heir {
             for seid in &kept {
                 self.sessions.set_node(*seid, heir.clone());
             }
         }
+        kept.retain(|seid| !self.sessions.is_held(*seid));
         if self.association_of(peer).is_none() {
             self.heartbeats.remove(&peer);
         }
@@ -508,7 +504,7 @@ impl Node {
         let key = self
             .association_of(peer)
             .map(|association| association.key.clone());
-        let ended: Vec<u64> = self
+        let of_it = self
             .sessions
             .iter()
             .filter(|(_, session)| {
@@ -516,9 +512,7 @@ impl Node {
             })
             .map(|(seid, _)| *seid)
             .collect();
-        for seid in &ended {
-            self.sessions.remove(seid);
-        }
+        let ended = self.sessions.end(of_it);
         self.prune_controls();
         ended
     }

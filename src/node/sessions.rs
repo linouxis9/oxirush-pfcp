@@ -86,6 +86,9 @@ impl Node {
     ///
     /// Returns `None` if the node does not have the session.
     pub fn end_session(&mut self, local_seid: u64) -> Option<Session> {
+        if self.sessions.is_held(local_seid) {
+            return None;
+        }
         let session = self.sessions.remove(&local_seid);
         self.prune_controls();
         session

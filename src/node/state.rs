@@ -142,8 +142,8 @@ pub(crate) struct Sessions {
     /// ends them.
     ends: BTreeSet<(Duration, u64)>,
     /// The new local SEID of each outstanding move, which the UP function may send to
-    /// before the response: the mark of the session that moves.
-    moves: BTreeMap<u64, u64>,
+    /// before the response: the mark of the session that moves, if the node has it.
+    moves: BTreeMap<u64, Option<u64>>,
 }
 
 impl Sessions {
@@ -301,10 +301,26 @@ impl Sessions {
 
     /// Take `new`, which an outstanding move of the session of `mark` holds, for that
     /// session, until the move ends and the session or nothing is there.
-    pub(crate) fn hold_for(&mut self, new: u64, mark: u64) {
+    pub(crate) fn hold_for(&mut self, new: u64, mark: Option<u64>) {
         if self.by_local.contains_key(&new) {
             self.moves.insert(new, mark);
         }
+    }
+
+    /// Whether `local` is only the new SEID of an outstanding move. The session has its old one
+    /// until the response.
+    pub(crate) fn is_held(&self, local: u64) -> bool {
+        self.moves.contains_key(&local)
+    }
+
+    /// End the sessions of `seids`: their local SEIDs, without the new ones of moves.
+    pub(crate) fn end(&mut self, mut seids: Vec<u64>) -> Vec<u64> {
+        seids.retain(|seid| {
+            let held = self.is_held(*seid);
+            self.remove(seid);
+            !held
+        });
+        seids
     }
 
     /// The local SEIDs of the sessions whose peer's SEID is `peer_seid`.
@@ -331,7 +347,7 @@ impl Sessions {
     /// SEID of an outstanding move.
     pub(crate) fn resolve(&self, seid: u64) -> Option<u64> {
         if let Some(mark) = self.moves.get(&seid) {
-            return self.of_mark(*mark);
+            return mark.and_then(|mark| self.of_mark(mark));
         }
         match self.by_local.contains_key(&seid) {
             true => Some(seid),

@@ -233,7 +233,7 @@ impl Node {
         if let Some(seid) = held {
             self.sessions.reserve(seid, true);
         }
-        if let (Change::Moves(new), Some(mark)) = (change, mark) {
+        if let Change::Moves(new) = change {
             self.sessions.hold_for(new, mark);
         }
     }

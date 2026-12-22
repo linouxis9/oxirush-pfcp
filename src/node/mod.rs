@@ -927,12 +927,17 @@ impl Node {
 
     /// Returns the session with a local SEID.
     pub fn session(&self, local_seid: u64) -> Option<&Session> {
-        self.sessions.get(&local_seid)
+        self.sessions
+            .get(&local_seid)
+            .filter(|_| !self.sessions.is_held(local_seid))
     }
 
     /// Returns all sessions with their local SEIDs, in ascending order.
     pub fn sessions(&self) -> impl Iterator<Item = (u64, &Session)> + '_ {
-        self.sessions.iter().map(|(seid, session)| (*seid, session))
+        let sessions = self.sessions.iter();
+        sessions
+            .filter(|(seid, _)| !self.sessions.is_held(**seid))
+            .map(|(seid, session)| (*seid, session))
     }
 
     /// Returns all associations.
