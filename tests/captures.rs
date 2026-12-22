@@ -103,7 +103,7 @@ const EXPECTED: &[Found] = &[
         "43",
         "/header/SEID",
         "7.2.2.4.2",
-        DeviationKind::Rule("a Session Establishment Request of a SEID other than 0"),
+        DeviationKind::Rule("a Session Establishment Request with a SEID other than 0"),
         None,
     ),
     // Open5GS 157f611a: the SMF as PGW-C sends Create BAR on Sxb, which Table 7.5.2.1-1

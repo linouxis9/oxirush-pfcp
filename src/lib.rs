@@ -270,7 +270,7 @@ impl From<Missing> for Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            Self::TooShort { octets } => write!(f, "{octets} octets are fewer than a PFCP header"),
+            Self::TooShort { octets } => write!(f, "{octets} octets are too few for a PFCP header"),
             Self::MessageLength {
                 length, available, ..
             } => {
@@ -289,21 +289,21 @@ impl fmt::Display for Error {
             ),
             Self::HeaderField { field, value } => write!(
                 f,
-                "{value} is more than the bits of the {field} of the header hold (TS 29.244 7.2.2)"
+                "{value} does not fit the {field} of the header (TS 29.244 7.2.2)"
             ),
             Self::TooLong { ie_type, length } => write!(
                 f,
-                "{length} octets of IE type {ie_type} are more than a Length says"
+                "{length} octets of IE type {ie_type} do not fit the Length of the IE"
             ),
             Self::MessageTooLong {
                 message_type,
                 length,
             } => write!(
                 f,
-                "{length} octets of message type {message_type} are more than a Message Length says (TS 29.244 7.2.2.4.1)"
+                "{length} octets of message type {message_type} do not fit the Message Length (TS 29.244 7.2.2.4.1)"
             ),
             Self::FieldLength { ie, field } => {
-                write!(f, "{field} of {ie} is longer than its length can say")
+                write!(f, "{field} of {ie} does not fit its length field")
             }
             Self::Inconsistent { ie, field, clause } => {
                 write!(

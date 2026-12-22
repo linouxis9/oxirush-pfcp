@@ -583,14 +583,14 @@ impl<'a> Message<'a> {
             (node && header.priority.is_some(), "/header/Message Priority", "7.2.2.2", Rule("a node related message has the MP flag")),
             (node && header.follow_on, "/header/FO", "6.5", Rule("a node related message is bundled")),
             (establishment && seid.is_some_and(|seid| seid != 0), "/header/SEID", "7.2.2.4.2",
-                Rule("a Session Establishment Request of a SEID other than 0")),
+                Rule("a Session Establishment Request with a SEID other than 0")),
             (seid_zero_known, "/header/SEID", "7.2.2.4.2", Rule("SEID 0 where the peer's SEID is known")),
             (seid.is_some_and(|seid| seid != 0) && cause == Some(CauseValue::SessionContextNotFound), "/header/SEID", "7.2.2.4.2",
-                Rule("a response of the Cause Session context not found of a SEID other than 0")),
+                Rule("a response with the Cause Session context not found and a SEID other than 0")),
             (seid == Some(0) && old == Some(false), "/pfcp/Old CP F-SEID", "7.2.2.4.2",
-                Rule("a Session Report Request of SEID 0 without the Old CP F-SEID")),
+                Rule("a Session Report Request with SEID 0 and without the Old CP F-SEID")),
             (seid.is_some_and(|seid| seid != 0) && old == Some(true), "/pfcp/Old CP F-SEID", "7.2.2.4.2",
-                Rule("a Session Report Request of a SEID other than 0 with the Old CP F-SEID")),
+                Rule("a Session Report Request with the Old CP F-SEID and a SEID other than 0")),
         ];
         let broken = rules.into_iter().filter(|(broken, ..)| *broken);
         let mut found: Vec<Deviation> = broken

@@ -68,7 +68,7 @@ fn seid_0_only_where_the_peer_seid_is_not_known() {
         .map(|deviation| (deviation.path.as_str(), deviation.clause, &deviation.kind))
         .collect();
     let rule = DeviationKind::Rule(
-        "a response of the Cause Session context not found of a SEID other than 0",
+        "a response with the Cause Session context not found and a SEID other than 0",
     );
     assert_eq!(found, [("/header/SEID", "7.2.2.4.2", &rule)]);
     let response = SessionModificationResponse::new(Cause::new(CauseValue::MandatoryIeMissing))
@@ -120,7 +120,7 @@ fn a_report_of_seid_0_carries_the_old_cp_f_seid() {
         std::slice::from_ref(&off)
     );
     let without =
-        DeviationKind::Rule("a Session Report Request of SEID 0 without the Old CP F-SEID");
+        DeviationKind::Rule("a Session Report Request with SEID 0 and without the Old CP F-SEID");
     assert_eq!(kinds(&report(0, true), Interfaces::SXB), [without, off]);
 }
 
@@ -174,6 +174,6 @@ fn flags_and_seids_that_do_not_go_together() {
     // An establishment of SEID 5
     assert_eq!(
         rules(&establishment(5, source)),
-        ["a Session Establishment Request of a SEID other than 0"]
+        ["a Session Establishment Request with a SEID other than 0"]
     );
 }

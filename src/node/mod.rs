@@ -616,35 +616,29 @@ pub enum NodeError {
 impl core::fmt::Display for NodeError {
     fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         match self {
-            Self::NoAssociation => write!(
-                f,
-                "a session request to a peer without an association (TS 29.244 6.2.6.2.1)"
-            ),
-            Self::NoSession => write!(
-                f,
-                "a session request to a session that the node does not have"
-            ),
+            Self::NoAssociation => write!(f, "the peer has no association (TS 29.244 6.2.6.2.1)"),
+            Self::NoSession => write!(f, "the node does not have the session"),
             Self::Throttled => write!(
                 f,
-                "throttled for the overload of the peer (TS 29.244 6.2.4.4)"
+                "the peer is overloaded, and the node dropped the request (TS 29.244 6.2.4.4)"
             ),
-            Self::NotARequest => write!(f, "the message is no request"),
+            Self::NotARequest => write!(f, "the message is not a request"),
             Self::WrongDirection => write!(
                 f,
-                "a request that the function of the node does not send (TS 29.244 7.6.5)"
+                "a node of this function does not send this request (TS 29.244 7.6.5)"
             ),
             Self::NoSequence => write!(f, "no sequence number is free"),
-            Self::Answered => write!(f, "the request has its answer (TS 29.244 6.4)"),
+            Self::Answered => write!(f, "the request already has an answer (TS 29.244 6.4)"),
             Self::Forgotten => write!(
                 f,
                 "the request is no longer waiting for an answer (TS 29.244 6.4)"
             ),
-            Self::WrongResponse => write!(f, "the answer is not the response of the request"),
-            Self::SeidInUse => write!(f, "the local SEID is of another session"),
-            Self::SeidZero => write!(f, "a SEID of 0 is of no session (TS 29.244 7.2.2.4.2)"),
+            Self::WrongResponse => write!(f, "the answer is not a response to the request"),
+            Self::SeidInUse => write!(f, "another session has the local SEID"),
+            Self::SeidZero => write!(f, "no session can have the SEID 0 (TS 29.244 7.2.2.4.2)"),
             Self::NotAHandover => write!(
                 f,
-                "the request hands no session over, as one of SEID 0 does (TS 29.244 5.22.2)"
+                "the request does not hand a session over (TS 29.244 5.22.2)"
             ),
             Self::Encode(error) => write!(f, "the message does not encode: {error}"),
         }
