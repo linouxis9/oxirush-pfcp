@@ -809,7 +809,7 @@ pfcp_octets! {
     /// is that of a Network Instance: "the full APN/DNN with both the APN/DNN Network
     /// Identifier and APN/DNN Operator Identifier".
     ApnDnn "APN/DNN" "8.2.117" [name] check(this, path, found) {
-        flag_rule(!is_full_apn(&this.0), path, "8.2.117", "an APN/DNN without its Operator Identifier, three labels that end with gprs, after its Network Identifier", found);
+        flag_rule(!is_full_apn(&this.0), path, "8.2.117", "no Operator Identifier in the APN/DNN, such as mnc001.mcc001.gprs", found);
     };
     /// Port Management Information Container (§8.2.144).
     PortManagementInformationContainer "Port Management Information" "8.2.144";

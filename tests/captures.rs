@@ -38,9 +38,8 @@ type Found = (
 const START_TIME: DeviationKind = DeviationKind::ConditionalMissing { ie_type: 75 };
 
 /// The APN/DNN of a Network Identifier alone that the deviations below are of.
-const OPERATOR_IDENTIFIER: DeviationKind = DeviationKind::Rule(
-    "an APN/DNN without its Operator Identifier, three labels that end with gprs, after its Network Identifier",
-);
+const OPERATOR_IDENTIFIER: DeviationKind =
+    DeviationKind::Rule("no Operator Identifier in the APN/DNN, such as mnc001.mcc001.gprs");
 
 const EXPECTED: &[Found] = &[
     // Open5GS 157f611a: the UPF's first usage report of a URR without ISTM, here of the

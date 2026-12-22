@@ -28,7 +28,7 @@
 8.2.16	1	at least one	no bit is set	00	010000000000000400
 8.2.19	1	at least one	no bit is set	0000	0100
 8.2.21	1	at least one	no bit is set	00	02
-8.2.26	1	one and only one	none, or more than one, of DROP, FORW, BUFF, IPMA, IPMD, and FSSM or MBSU is set	00 03 0208	02 0018 0c 11
+8.2.26	1	one and only one	expected exactly one of DROP, FORW, BUFF, IPMA, IPMD, and FSSM or MBSU	00 03 0208	02 0018 0c 11
 8.2.26	2	may only be set	NOCP or BDPN is set and BUFF is not	0a 0202	0c 0402
 8.2.26	3	may only be set	DFRT is set and FORW is not	81	82
 8.2.31	1	shall not be set	SUMPC and RUMUC are both set	18	08 10

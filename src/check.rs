@@ -255,7 +255,7 @@ impl fmt::Display for Deviation {
                 write!(f, "the mandatory {} does not decode", name(*ie_type))
             }
             DeviationKind::ConditionalMissing { ie_type } => {
-                write!(f, "{} is missing where its condition holds", name(*ie_type))
+                write!(f, "the conditional {} is missing", name(*ie_type))
             }
             DeviationKind::ConditionalIncorrect { ie_type } => {
                 write!(f, "the conditional {} does not decode", name(*ie_type))
@@ -332,7 +332,7 @@ impl fmt::Display for Deviation {
             DeviationKind::Inconsistent { field } => {
                 write!(
                     f,
-                    "{field} disagrees with the flags or the other fields of its IE"
+                    "{field} does not match the flags or the other fields of its IE"
                 )
             }
             DeviationKind::Rule(rule) => write!(f, "{rule}"),

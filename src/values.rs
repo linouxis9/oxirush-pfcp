@@ -698,7 +698,7 @@ pfcp_bits! {
         // FSSM and MBSU, alone or together, are one.
         let actions = [action.drop, action.forw, action.buff, action.ipma, action.ipmd, action.fssm || action.mbsu];
         let one = actions.iter().filter(|set| **set).count() == 1;
-        flag_rule(!one, path, "8.2.26", "none, or more than one, of DROP, FORW, BUFF, IPMA, IPMD, and FSSM or MBSU is set", found);
+        flag_rule(!one, path, "8.2.26", "expected exactly one of DROP, FORW, BUFF, IPMA, IPMD, and FSSM or MBSU", found);
         flag_rule((action.nocp || action.bdpn) && !action.buff, path, "8.2.26", "NOCP or BDPN is set and BUFF is not", found);
         flag_rule(action.dfrt && !action.forw, path, "8.2.26", "DFRT is set and FORW is not", found);
     }

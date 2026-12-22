@@ -308,7 +308,7 @@ impl fmt::Display for Error {
             Self::Inconsistent { ie, field, clause } => {
                 write!(
                     f,
-                    "{field} of {ie} disagrees with its flags or its other fields (TS 29.244 {clause})"
+                    "invalid {ie}: {field} does not match the flags or the other fields (TS 29.244 {clause})"
                 )
             }
             Self::Missing(missing) => write!(f, "{missing}"),

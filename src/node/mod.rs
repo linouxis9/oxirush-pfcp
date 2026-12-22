@@ -340,7 +340,7 @@ pub enum Failure {
 impl core::fmt::Display for Failure {
     fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         match self {
-            Self::Timeout => write!(f, "no response after N1 retransmissions (TS 29.244 6.4)"),
+            Self::Timeout => write!(f, "no response from the peer (TS 29.244 6.4)"),
             Self::VersionNotSupported => write!(
                 f,
                 "the peer does not support version 1 of PFCP (TS 29.244 7.6.2)"

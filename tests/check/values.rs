@@ -597,7 +597,7 @@ fn the_flag_rules_of_clause_8_2_in_a_message() {
     for (action, rule) in [
         (
             ApplyAction::default(),
-            "none, or more than one, of DROP, FORW, BUFF, IPMA, IPMD, and FSSM or MBSU is set",
+            "expected exactly one of DROP, FORW, BUFF, IPMA, IPMD, and FSSM or MBSU",
         ),
         (
             ApplyAction {
@@ -605,7 +605,7 @@ fn the_flag_rules_of_clause_8_2_in_a_message() {
                 forw: true,
                 ..Default::default()
             },
-            "none, or more than one, of DROP, FORW, BUFF, IPMA, IPMD, and FSSM or MBSU is set",
+            "expected exactly one of DROP, FORW, BUFF, IPMA, IPMD, and FSSM or MBSU",
         ),
         (
             ApplyAction {
@@ -981,7 +981,7 @@ fn an_ie_of_an_address_has_an_address() {
 /// "at least one label". The case of the letters "is not significant".
 #[test]
 fn an_apn_dnn_has_its_operator_identifier() {
-    let rule = "an APN/DNN without its Operator Identifier, three labels that end with gprs, after its Network Identifier";
+    let rule = "no Operator Identifier in the APN/DNN, such as mnc001.mcc001.gprs";
     let found = |name: &str| {
         let labels = NetworkInstance::from_name(name).unwrap().0;
         value_found::<ApnDnn>(&hex::encode(&labels[..]))
