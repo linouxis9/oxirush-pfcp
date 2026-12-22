@@ -38,7 +38,7 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 - **Breaking:** a time is an `NtpTime`, not a `u32`. Write `NtpTime::from_unix(seconds)` for
   the seconds since 1970, and `NtpTime(seconds)` for those since 1900, as in PFCP.
 - **Breaking:** `Event::PeerRestarted` needs a later Recovery Time Stamp (TS 23.007 §19A).
-  Before, every other stamp caused it. Its `peer` is the address of the PFCP entity that
+  Before, a stamp with any other value caused it. Its `peer` is the address of the PFCP entity that
   restarted.
 - **Breaking:** an association setup no longer causes `Event::PeerRestarted`. In a CP
   function, also end the old sessions at `Event::Associated { replaced: true, .. }`.
@@ -73,10 +73,12 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 | 0.1 | 0.2 |
 |-----|-----|
 | `Message::decode(&octets)?`, kept after `octets` | `Message::decode_owned(&octets)?` |
-| `Message` or `CreatePdr` in a struct or a function | `OwnedMessage`, `OwnedCreatePdr`, or `Message<'_>` |
+| `Message` or `CreatePdr` in a struct, or passed to a function | Kept: `OwnedMessage`, `OwnedCreatePdr`. Only read: `Message<'_>`, `CreatePdr<'_>` |
 | `NodeId` in `NodeConfig`, `Received` or an event | `OwnedNodeId` |
 | `request.create_pdr[0].clone()`, kept after the message | `request.create_pdr[0].clone().into_owned()` |
 | `RecoveryTimeStamp::new(seconds)` | `RecoveryTimeStamp::new(NtpTime(seconds))` |
+| `println!("{recovery_time_stamp}")` | `println!("{}", recovery_time_stamp.unix())`, the seconds since 1970 |
+| `deviation.clause == "7.5.2.2-1"`, which still compiles | `deviation.clause == "Table 7.5.2.2-1"` |
 | `NodeConfig::new(id, function, seconds)` | `NodeConfig::new(id, function, NtpTime(seconds))` |
 | `SessionEstablishmentRequest::new_n4(node, f_seid, pdr, far)` | `new_n4(node, f_seid, [pdr], [far])` |
 | `pdi.ue_ip_address = vec![address]` | `pdi.ue_ip_address = [address].into()` |
@@ -93,6 +95,7 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 - `check_with()` gives a Cause for a request with a rule that does not fit the session, such as a
   PDR whose FAR does not exist. A UP function that answers with the first Cause accepted it.
 - `check()` gives a Cause for a rule that a request changes twice, and for a request to SEID 0.
+  `check_with()` gives one for an NW-TT Port Number of a bridge with more than 16 bits.
 - `SessionRules::apply()` skips the rules that the UP function reported as failed (§5.2.9).
 - `SessionRules::apply()` removes the PDRs of a removed traffic endpoint.
 - `SessionRules::apply()` forgets the QFIs of a traffic endpoint that an update removes with a QFI
@@ -120,6 +123,7 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 - The path of a deviation has the position of an IE if its row has a second one:
   `/pfcp/Create PDR/0/URR ID/1`. `paths::select` rejected some paths without it.
 - The text of `Error::FieldLength` is also right for a number that is too large.
+- The texts of some errors and deviations are clearer, such as "no response from the peer".
 - `check_with()` is faster for a message with many rules.
 
 ## 0.1.0 - 2026-11-16

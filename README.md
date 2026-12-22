@@ -82,7 +82,7 @@ Version 0.2 is not released yet. Until then, take it from Git:
 [dependencies]
 oxirush-pfcp = { git = "https://github.com/linouxis9/oxirush-pfcp", features = ["tree", "endpoint"] }
 hex = "0.4" # for the examples of this page
-tokio = { version = "1", features = ["rt"] }
+tokio = { version = "1", features = ["macros", "rt"] }
 ```
 
 The documentation on docs.rs is that of 0.1. For this version, run
@@ -107,8 +107,9 @@ at which to call it again.
 | The node does | You do |
 |---------------|--------|
 | Assigns sequence numbers, and sends a request again if no response comes | Send and receive the datagrams |
-| Answers heartbeats and retransmitted requests | Answer every other request with `respond()` |
-| Rejects a request that does not decode, or that names no association or session of the node | Decide what a valid request does |
+| Answers heartbeats, and repeats its answer to a retransmitted request | Answer the other requests with `respond()` |
+| Rejects a request that does not decode, or that names no association or session of the node | Check a request (`check()`), and decide what it does |
+| Sends any message that encodes | Check your own messages with `check()` in your tests |
 | Tracks associations, sessions, and the load and overload of its peers | Store the rules of each session |
 
 ```rust
@@ -173,9 +174,8 @@ An `Endpoint` runs a node on a UDP socket, in a task of its own. `incoming()`
 returns the requests of the peers, and `event()` the other events. A `Handle` can be
 cloned: use it in any task to send requests.
 
-The node sends the requests of a session to port 8805 of the peer, the port of PFCP.
-For tests on other ports, set `request_port: None` in the `NodeConfig`. The node then
-sends them to the port that the peer used.
+This SMF creates a session at a UPF. It first buffers the packets to the phone, and
+forwards them when the base station (gNB) has its tunnel.
 
 ```rust
 use std::net::Ipv4Addr;
@@ -184,30 +184,110 @@ use oxirush_pfcp::endpoint::Endpoint;
 use oxirush_pfcp::node::{Function, NodeConfig};
 use oxirush_pfcp::*;
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
-    runtime.block_on(async {
-        let node_id = NodeId::Ipv4(Ipv4Addr::LOCALHOST);
-        let started = NtpTime::from_unix(1_700_000_000);
-        let config = |function| NodeConfig::new(node_id.clone(), function, started);
-        let smf = Endpoint::bind("127.0.0.1:0".parse()?, config(Function::Cp)).await?;
-        let upf = Endpoint::bind("127.0.0.1:0".parse()?, config(Function::Up)).await?;
+type Error = Box<dyn std::error::Error + Send + Sync>;
 
-        // The node of the UPF answers a heartbeat for you
-        let heartbeat = HeartbeatRequest::new(RecoveryTimeStamp::new(started));
-        let message = Message::node(0, heartbeat);
-        let response = smf.handle().request(upf.handle().local_addr(), message).await?;
-        assert_eq!(response.to_string(), "PFCP Heartbeat Response (sequence 1)");
-        Ok(())
-    })
+const IP: Ipv4Addr = Ipv4Addr::LOCALHOST;
+const STARTED: NtpTime = NtpTime::from_unix(1_700_000_000);
+
+// The UPF answers the requests of the SMF
+async fn upf(mut endpoint: Endpoint) -> Result<(), Error> {
+    let accepted = || Cause::new(CauseValue::RequestAccepted);
+    let handle = endpoint.handle();
+    while let Some(incoming) = endpoint.incoming().await {
+        let answer: OwnedBody = match &incoming.message.body {
+            Body::AssociationSetupRequest(_) => {
+                let started = RecoveryTimeStamp::new(STARTED);
+                AssociationSetupResponse::new(NodeId::Ipv4(IP), accepted(), started).into()
+            }
+            Body::SessionEstablishmentRequest(_) => {
+                // The UPF chooses its SEID, and the tunnel of PDR 1
+                let seid = handle.with(|node, _| node.new_session()).await?;
+                let tunnel = CreatedPdr::new(PdrId::new(1)).with_f_teid(FTeid::ipv4(0x77, IP));
+                SessionEstablishmentResponse::new(NodeId::Ipv4(IP), accepted())
+                    .with_up_f_seid(FSeid::ipv4(seid, IP))
+                    .with_created_pdr(tunnel)
+                    .into()
+            }
+            Body::SessionModificationRequest(_) => {
+                SessionModificationResponse::new(accepted()).into()
+            }
+            Body::SessionDeletionRequest(_) => SessionDeletionResponse::new(accepted()).into(),
+            _ => continue, // No answer: the SMF sends the request again
+        };
+        incoming.respond(answer).await?;
+    }
+    Ok(())
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), Error> {
+    let config = |function| NodeConfig {
+        request_port: None, // For ports other than 8805
+        ..NodeConfig::new(NodeId::Ipv4(IP), function, STARTED)
+    };
+    let user_plane = Endpoint::bind("127.0.0.1:0".parse()?, config(Function::Up)).await?;
+    let address = user_plane.handle().local_addr();
+    tokio::spawn(upf(user_plane));
+    let endpoint = Endpoint::bind("127.0.0.1:0".parse()?, config(Function::Cp)).await?;
+    let smf = endpoint.handle();
+
+    // 1. The association
+    let started = RecoveryTimeStamp::new(STARTED);
+    let setup = AssociationSetupRequest::new(NodeId::Ipv4(IP), started);
+    smf.request(address, Message::node(0, setup)).await?;
+
+    // 2. The session. PDR 1 matches the packets from the gNB, on a tunnel that the UPF
+    // chooses. PDR 2 matches the packets to the phone. FAR 2 buffers them for now
+    let uplink = Pdi::new(SourceInterface::new(SourceInterfaceValue::Access))
+        .with_local_f_teid(FTeid::choose_ipv4());
+    let phone = UeIpAddress { sd: true, ..UeIpAddress::ipv4(Ipv4Addr::new(10, 60, 0, 1)) };
+    let downlink = Pdi::new(SourceInterface::new(SourceInterfaceValue::Core))
+        .with_ue_ip_address(phone);
+    let forward = ApplyAction { forw: true, ..Default::default() };
+    let buffer = ApplyAction { buff: true, ..Default::default() };
+    let core = DestinationInterface::new(DestinationInterfaceValue::Core);
+    let pdr = |id, pdi| CreatePdr::new_n4(PdrId::new(id), Precedence::new(255), pdi);
+    let far = |id, action| CreateFar::new(FarId::new(id), action);
+    let seid = smf.with(|node, _| node.new_session()).await?;
+    let request = SessionEstablishmentRequest::new_n4(
+        NodeId::Ipv4(IP),
+        FSeid::ipv4(seid, IP),
+        [pdr(1, uplink).with_far_id(FarId::new(1)), pdr(2, downlink).with_far_id(FarId::new(2))],
+        [
+            far(1, forward.clone()).with_forwarding_parameters(ForwardingParameters::new(core)),
+            far(2, buffer),
+        ],
+    )
+    .with_pdn_type(PdnType::new(PdnTypeValue::Ipv4));
+    let response = smf.request(address, Message::session(0, 0, request)).await?;
+    let created = response.as_session_establishment_response()?.created_pdr()?;
+    assert_eq!(created[0].f_teid()?[0].teid, Some(0x77)); // Give it to the gNB
+
+    // 3. The gNB has its tunnel: FAR 2 forwards the packets to it
+    let tunnel = OuterHeaderCreation::gtpu_ipv4(0x55, Ipv4Addr::new(192, 0, 2, 10));
+    let access = DestinationInterface::new(DestinationInterfaceValue::Access);
+    let to_gnb = UpdateForwardingParameters::new()
+        .with_destination_interface(access)
+        .with_outer_header_creation(tunnel);
+    let far = UpdateFar::new(FarId::new(2))
+        .with_apply_action(forward)
+        .with_update_forwarding_parameters(to_gnb);
+    let modification = SessionModificationRequest::default().with_update_far(far);
+    let response = smf.session_request(seid, modification).await?;
+    assert_eq!(response.cause(), Some(CauseValue::RequestAccepted));
+    Ok(())
 }
 ```
 
+The UPF sends its own requests, such as usage reports, to port 8805 of the SMF, the port
+of PFCP. For tests on other ports, set `request_port: None` in both nodes. Otherwise
+these requests get no response.
+
 ## Read and change the IEs of a message
 
-Each IE has a method of its name. It returns the value, or an error if the message
-lacks the IE. An optional IE is also a field, which is `None` if the IE is absent.
-`set_`, `push_` and `clear_` change a message in place.
+Each IE is a field: an `Option`, or a list if it can repeat. The method of the same
+name returns its value. It fails if the IE is absent, is empty or does not decode.
+`check()` says which. `set_`, `push_` and `clear_` change a message in place.
 
 ```rust
 use std::net::Ipv4Addr;
@@ -325,13 +405,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Check a message, and answer a faulty one
 
-`check()` compares a message with the specification, for one interface. Each
-deviation has the path of the IE, the clause, and the Cause to answer with.
-`check_with()` finds more, if you give it one of these:
+`check()` compares a message with the specification, for one interface. Each deviation
+has the path of the IE and the clause. In a request, it also has the Cause to answer
+with, unless the receiver ignores the deviation. `check_with()` finds more, if you give
+it one of these:
 
 - the request, to check a response;
 - the features that both functions announced (`Node::known()` returns them);
-- the rules of the session (`SessionRules`).
+- the rules of the session (`SessionRules`). Only these show a PDR whose FAR does not
+  exist.
 
 Some mandatory IEs differ between interfaces. The struct then has one constructor for
 each case, such as `CreatePdr::new_sxa()` and `CreatePdr::new_n4()`.
@@ -342,42 +424,50 @@ use std::net::Ipv4Addr;
 use oxirush_pfcp::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Two errors: the request creates and removes PDR 3, and a Create PDR has no PDR ID
-    let core = Pdi::new(SourceInterface::new(SourceInterfaceValue::Core));
-    let mut pdr = CreatePdr::new_n4(PdrId::new(3), Precedence::new(32), core)
-        .with_far_id(FarId::new(3));
-    let modification = SessionModificationRequest::default()
-        .with_create_pdr(pdr.clone())
-        .with_remove_pdr(RemovePdr::new(PdrId::new(3)));
-    pdr.clear_pdr_id();
-    let request = Message::session(0x2001, 8, modification.with_create_pdr(pdr));
-    let found: Vec<_> = request.check(Interfaces::N4).iter().map(ToString::to_string).collect();
-    assert_eq!(found, [
-        "the mandatory PDR ID is missing (TS 29.244 Table 7.5.2.2-1), at /pfcp/Create PDR/1/PDR ID: \
-         the answer is \"Conditional IE missing\"",
-        "the message changes PDR 3 more than once (TS 29.244 6.3.3.2), at /pfcp: \
-         the answer is \"Rule creation/modification Failure\"",
-    ]);
+    // The request creates FAR 1, but PDR 1 names FAR 9
+    let smf = Ipv4Addr::new(10, 0, 0, 1);
+    let access = Pdi::new(SourceInterface::new(SourceInterfaceValue::Access));
+    let pdr = CreatePdr::new_n4(PdrId::new(1), Precedence::new(32), access)
+        .with_far_id(FarId::new(9));
+    let far = CreateFar::new(FarId::new(1), ApplyAction { drop: true, ..Default::default() });
+    let cp_f_seid = FSeid::ipv4(0x1001, smf);
+    let request = SessionEstablishmentRequest::new_n4(NodeId::Ipv4(smf), cp_f_seid, [pdr], [far]);
+    let request = Message::session(0, 7, request);
 
-    // Answer with the first deviation that has a Cause and an IE to name
-    let checked = request.check(Interfaces::N4);
-    let first = checked.iter().find_map(|found| Some((found.cause?, found.offending_ie()?)));
-    let (cause, ie) = first.ok_or("none")?;
-    let response = SessionModificationResponse::new(Cause::new(cause))
-        .with_offending_ie(OffendingIe::new(ie));
-    let answer = Message::session(0x1001, request.header.sequence, response);
-    assert_eq!(answer.to_string(), "PFCP Session Modification Response (SEID 0x1001, sequence 8)");
-    let octets = "213500170000000000001001000008000013000143002800020038";
-    assert_eq!(hex::encode(answer.encode()?), octets);
+    // The UPF compares it with the rules of the session. A new session has none
+    let mut rules = SessionRules::new();
+    let found = request.check_with(Interfaces::N4, &Known::default().with_session(&rules));
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found[0].to_string(),
+        "the ID refers to no FAR of the session (TS 29.244 Table 7.5.2.2-1), at \
+         /pfcp/Create PDR/0/FAR ID: the answer is \"Rule creation/modification Failure\"",
+    );
+
+    // Answer with the first deviation that has a Cause, and with what it names
+    let accepted = Cause::new(CauseValue::RequestAccepted);
+    let upf = NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 2));
+    let mut answer = SessionEstablishmentResponse::new(upf, accepted);
+    if let Some((cause, first)) = found.iter().find_map(|found| Some((found.cause?, found))) {
+        answer.set_cause(Cause::new(cause));
+        answer.offending_ie = first.offending_ie().map(OffendingIe::new);
+        answer.failed_rule_id = first.failed_rule_id();
+    }
+    assert_eq!(answer.failed_rule_id, Some(FailedRuleId::pdr(1)));
+    let answer = Message::session(0x1001, request.header.sequence, answer);
     assert!(answer.check(Interfaces::N4).is_empty());
+
+    // Give the rules each request with its answer. This one rejects the request, so they stay
+    rules.apply(&request, &answer);
+    assert_eq!(rules, SessionRules::new());
     Ok(())
 }
 ```
 
-## Edit a message as JSON
+## Print and edit a message as JSON
 
-A tree is a JSON value with the names of the specification. This needs the `tree`
-feature.
+`println!("{:#}", message.to_tree())` prints a message with all its IEs. A tree is a
+JSON value with the names of the specification. This needs the `tree` feature.
 
 A tree contains the keys and passwords of a message, such as the Tunnel Password. Do
 not log it. `Debug` of a message and the errors do not show them.
@@ -414,13 +504,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-A tree has the IEs in the order of the tables of the specification. A message that you
-encode has the order in which it was received.
+A tree has the IEs in the order of the tables of the specification, and so has a message
+that you read from a tree. To keep the order in which a message was received, change it
+in place.
 
 ## Read and edit by path
 
 In a path, `/pfcp` is the list of IEs. Use a number for one of several IEs, such as
-`/pfcp/Create PDR/0`, and `*` for all of them. Upper and lower case do not matter.
+`/pfcp/Create PDR/0`, and `*` for all of them. Case, spaces and hyphens in a name do not
+matter.
 
 ```rust
 use oxirush_pfcp::*;
@@ -455,9 +547,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   error only if the octets would not decode to the same value.
 - A `Node` is one PFCP entity. If an SMF asks for the session of another SMF of its set
   (§5.22), you decide: the node sets `Received::stranger`.
-- A `Node` recognizes a retransmission by its sequence number, its length and a 64-bit
-  hash without a key. A sender can create two requests with the same hash. The node then
-  answers the second one with the first answer.
+- A `Node` recognizes a retransmission by its sequence number, its length and a hash. A
+  sender can make two requests that the node takes for one. The second then gets the
+  answer of the first.
 
 ## Performance
 
@@ -472,9 +564,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | `to_tree` | 49.4 µs | |
 | `from_tree` | 191 µs | |
 
-Measured on one core of an Intel Xeon E5-2680 v4 with Rust 1.100 and Go 1.27, at
-commit 4a06bbe, and `Node::handle_datagram` at 583d295. See
-[`benches/README.md`](benches/README.md) for all figures and the commands.
+Measured on one core of an Intel Xeon E5-2680 v4 with Rust 1.100 and Go 1.27.
+[`benches/README.md`](benches/README.md) has the commits, all figures and the commands.
 
 ## Tests
 

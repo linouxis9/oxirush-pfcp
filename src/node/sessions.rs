@@ -26,7 +26,9 @@ use super::*;
 impl Node {
     /// Returns a local SEID for a new session. It is not 0, and the node never returned it before.
     ///
-    /// Put it in the F-SEID that you send. The session exists after the establishment is accepted.
+    /// Put it in the F-SEID that you send. A CP function has the session after the response to its
+    /// establishment, and a UP function after its [`respond`](Self::respond). Send no request of the
+    /// session before.
     pub fn new_session(&mut self) -> u64 {
         while self.next_seid == 0
             || self.sessions.contains_key(&self.next_seid)

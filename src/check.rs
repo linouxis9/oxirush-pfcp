@@ -50,8 +50,9 @@ pub struct Deviation {
     pub kind: DeviationKind,
     /// The Cause to answer a request with (§7.6, Table 8.2.1-1).
     ///
-    /// It is `None` in a response, and if the receiver ignores the deviation. It is also `None` for
-    /// another version of PFCP, as its answer is a Version Not Supported Response.
+    /// It is `None` in a response, if the receiver ignores the deviation, and if the specification
+    /// has no Cause for it ([`DeviationKind::Excluded`]). It is also `None` for another version of
+    /// PFCP, as its answer is a Version Not Supported Response.
     pub cause: Option<CauseValue>,
     /// The IE type of the IE at `path`, if the deviation is in its value.
     pub(crate) ie_type: Option<u16>,
@@ -174,7 +175,7 @@ pub enum DeviationKind {
     VendorId,
     /// Bits that the sender must set to 0 are not 0. The receiver ignores them.
     ///
-    /// They are the spare bits of every IE (§8.1.2), and these:
+    /// They are the spare bits of the header (§7.2.2.1) and of every IE (§8.1.2), and these:
     ///
     /// - bit 3 of Reporting Frequency (§8.2.168)
     /// - the Number of Additional Usage Reports, if AURI is set (§8.2.91)
@@ -261,7 +262,7 @@ impl Deviation {
 
     /// Returns the rule to put in the Failed Rule ID of an answer with the Cause "Rule
     /// creation/modification Failure": the rule that the request cannot create or change
-    /// (Table 7.5.3.1-1).
+    /// (Table 7.5.3.1-1). It is `None` for any other Cause.
     pub fn failed_rule_id(&self) -> Option<OwnedFailedRuleId> {
         self.rule.clone()
     }

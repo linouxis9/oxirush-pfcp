@@ -725,8 +725,7 @@ pfcp_table! {
 }
 
 pfcp_table! {
-    /// PFCP Session Set Modification Response (Table 7.4.7.2-1, which V19.6.0 numbers
-    /// 7.4.2.2-1, as the table of Heartbeat Response).
+    /// PFCP Session Set Modification Response (Table 7.4.7.2-1).
     message SessionSetModificationResponse = 17, "PFCP Session Set Modification Response", "Table 7.4.7.2-1" {
         node_id: "Node ID" M NodeId<'a> [SXB N4],
         cause: "Cause" M Cause [SXB N4],
@@ -1490,11 +1489,10 @@ pfcp_table! {
 }
 
 pfcp_table! {
-    /// Additional Monitoring Time (Table 7.5.2.4-3). Its Subsequent Event Threshold and
-    /// Subsequent Event Quota are of the IE types of Event Threshold (149) and Event Quota
-    /// (148), as the table has them, V20.1.0 too, where Create URR and Update URR have rows
-    /// of those names of the types 151 and 150: a row is named by its role, and both types
-    /// are an Unsigned32.
+    /// Additional Monitoring Time (Table 7.5.2.4-3).
+    // Its Subsequent Event Threshold and Subsequent Event Quota have the IE types of Event
+    // Threshold (149) and Event Quota (148). In a Create URR or an Update URR, the IEs with these
+    // names have the types 151 and 150.
     group AdditionalMonitoringTime = 147, "Additional Monitoring Time", "Table 7.5.2.4-3" {
         monitoring_time: "Monitoring Time" M MonitoringTime [SXA SXB SXC N4],
         subsequent_volume_threshold: "Subsequent Volume Threshold" O SubsequentVolumeThreshold [SXA SXB SXC N4] absent(|s| s.monitoring_time.is_none()),

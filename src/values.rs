@@ -41,7 +41,7 @@ macro_rules! pfcp_field {
         }
 
         impl $ty {
-            /// The value.
+            /// Creates the IE from its value.
             pub fn new(value: $t) -> Self {
                 Self { value, extra: crate::fields::Extra::EMPTY }
             }
@@ -50,15 +50,18 @@ macro_rules! pfcp_field {
 }
 
 pfcp_field! {
-    /// PDR ID (§8.2.36): the Rule ID of a PDR.
+    /// PDR ID (§8.2.36): the number of a PDR in its session.
     PdrId(u16) "Rule ID" "8.2.36";
     /// Precedence (§8.2.11).
     Precedence(u32) "Precedence value" "8.2.11";
-    /// FAR ID (§8.2.74): bit 8 of its first octet says a predefined FAR.
+    /// FAR ID (§8.2.74): the number of a FAR in its session. An ID from 0x8000_0000 is a
+    /// predefined FAR.
     FarId(u32) "FAR ID value" "8.2.74";
-    /// URR ID (§8.2.54): bit 8 of its first octet says a predefined URR.
+    /// URR ID (§8.2.54): the number of a URR in its session. An ID from 0x8000_0000 is a
+    /// predefined URR.
     UrrId(u32) "URR ID value" "8.2.54";
-    /// QER ID (§8.2.75): bit 8 of its first octet says a predefined QER.
+    /// QER ID (§8.2.75): the number of a QER in its session. An ID from 0x8000_0000 is a
+    /// predefined QER.
     QerId(u32) "QER ID value" "8.2.75";
 }
 
@@ -120,7 +123,12 @@ pfcp_layout! {
 pfcp_layout! {
     /// UE IP Address (§8.2.62).
     ///
-    /// With `chv4` or `chv6`, it asks the UP function to choose the address.
+    /// `v4` and `v6` say which address is present, so set both the flag and the address. If they
+    /// differ, `encode()` returns [`Error::Inconsistent`]. `chv4` and `chv6` ask the UP function to
+    /// choose the address of that family, which is then not in the IE.
+    ///
+    /// In a PDI, `sd` is `false` for the source address of a packet, and `true` for the destination
+    /// address.
     pub struct UeIpAddress "8.2.62" {
         flags(u8) {
             ip6pl "IP6PL": 7, chv6 "CHV6": 6, chv4 "CHV4": 5, ipv6d "IPv6D": 4,
@@ -241,7 +249,9 @@ impl UeIpAddress {
         }
     }
 
-    /// Creates the IE with an IPv6 address.
+    /// Creates the IE with an IPv6 address. The UP function uses its /64 prefix.
+    ///
+    /// For another length, set `ip6pl` and `ipv6_prefix_length`.
     pub fn ipv6(address: Ipv6Addr) -> Self {
         Self {
             v6: true,
@@ -582,7 +592,10 @@ impl oxirush_utils::tree::Tree for NodeId<'_> {
 pfcp_field! {
     /// BAR ID (§8.2.57).
     BarId(u8) "BAR ID value" "8.2.57";
-    /// Transport Level Marking (§8.2.12): the ToS/Traffic Class, and its mask, of 0xFC.
+    /// Transport Level Marking (§8.2.12).
+    ///
+    /// The high octet is the ToS or Traffic Class, and the low octet is its mask, 0xFC. For
+    /// example, DSCP 46 is `0xb8fc`.
     TransportLevelMarking(u16) "ToS/Traffic Class" "8.2.12" check(this, path, found) {
         // The second octet is the mask, "which shall be set to "0xFC"".
         if this.value & 0xff != 0xfc {
@@ -614,7 +627,8 @@ pfcp_field! {
 
 /// Network Instance (§8.2.4): the name of a network, as octets.
 ///
-/// The name can be a domain name or an APN. Use [`from_name`](Self::from_name) for that.
+/// The name can be a domain name or an APN. Use [`from_name`](Self::from_name) and
+/// [`name`](Self::name) for text.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NetworkInstance<'a>(pub Octets<'a>);
 
@@ -737,6 +751,9 @@ pfcp_layout! {
 
 pfcp_layout! {
     /// Volume Threshold (§8.2.13), in octets.
+    ///
+    /// A flag says which volume is present, so set both the flag and the volume. If they differ,
+    /// `encode()` returns [`Error::Inconsistent`].
     pub struct VolumeThreshold "8.2.13" {
         flags(u8) { dlvol "DLVOL": 3, ulvol "ULVOL": 2, tovol "TOVOL": 1 }
         total_volume "Total Volume": u64 if tovol,
@@ -750,6 +767,9 @@ pfcp_layout! {
 
 pfcp_layout! {
     /// Volume Quota (§8.2.50), in octets.
+    ///
+    /// A flag says which volume is present, so set both the flag and the volume. If they differ,
+    /// `encode()` returns [`Error::Inconsistent`].
     pub struct VolumeQuota "8.2.50" {
         flags(u8) { dlvol "DLVOL": 3, ulvol "ULVOL": 2, tovol "TOVOL": 1 }
         total_volume "Total Volume": u64 if tovol,
@@ -763,6 +783,9 @@ pfcp_layout! {
 
 pfcp_layout! {
     /// Subsequent Volume Threshold (§8.2.16), in octets.
+    ///
+    /// A flag says which volume is present, so set both the flag and the volume. If they differ,
+    /// `encode()` returns [`Error::Inconsistent`].
     pub struct SubsequentVolumeThreshold "8.2.16" {
         flags(u8) { dlvol "DLVOL": 3, ulvol "ULVOL": 2, tovol "TOVOL": 1 }
         total_volume "Total Volume": u64 if tovol,
@@ -777,7 +800,9 @@ pfcp_layout! {
 pfcp_layout! {
     /// Outer Header Creation (§8.2.56): the outer headers to add to a packet.
     ///
-    /// The flags are the bits of Table 8.2.56-1.
+    /// [`gtpu_ipv4`](Self::gtpu_ipv4) and [`gtpu_ipv6`](Self::gtpu_ipv6) create the headers of a
+    /// GTP-U tunnel. For other headers, set the flags of Table 8.2.56-1 and the fields that they
+    /// need. If they differ, `encode()` returns [`Error::Inconsistent`].
     pub struct OuterHeaderCreation "8.2.56" {
         flags(u16) {
             gtpu_udp_ipv4 "GTP-U/UDP/IPv4": 9, gtpu_udp_ipv6 "GTP-U/UDP/IPv6": 10,

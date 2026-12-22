@@ -17,6 +17,7 @@ cargo test --all-features
 ## Fuzzing
 
 ```sh
+cargo install cargo-fuzz
 cargo run --example fuzz_dictionary > fuzz/pfcp.dict
 cargo +nightly fuzz run tree -- -max_total_time=60 -dict=fuzz/pfcp.dict
 ```

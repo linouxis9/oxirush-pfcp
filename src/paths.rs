@@ -50,7 +50,7 @@
 //!
 //! - `/pfcp` is short for the IEs of the message. The paths of [`Deviation`](crate::Deviation)
 //!   start with it.
-//! - Names match in upper and lower case.
+//! - Case, spaces and hyphens in a name do not matter.
 //! - A number selects an entry of a list, and `*` selects all entries.
 //! - An IE that its table does not have goes by the name or the number of its type.
 //! - A `/` in a name is written `~1`: `/pfcp/APN~1DNN`.

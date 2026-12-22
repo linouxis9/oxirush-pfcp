@@ -593,8 +593,8 @@ impl SessionRules {
     /// the UP function did not create or change them (§5.2.9).
     ///
     /// A request must not change one rule more than once (§6.3.3.2). [`check`](Message::check)
-    /// reports such a request. If it removes a rule and also creates or updates it, the rule is
-    /// removed (§6.3.3.3).
+    /// reports such a request. If it removes a rule and also creates or updates it, `apply` removes
+    /// the rule. The specification does not say what happens then.
     pub fn apply(&mut self, request: &Message, response: &Message) {
         let accepted = response.body.cause().is_some_and(|cause| cause.accepts());
         let answers =

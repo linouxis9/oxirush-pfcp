@@ -11,6 +11,7 @@ cargo test --all-features
 | `check` | The deviations that `check()` finds, with their clause and their Cause |
 | `codec` | Encoding, decoding, trees and paths |
 | `node` | The procedures of clause 6: one test for each requirement in `spec/requirements.tsv` |
+| `names` | A program needs no other crate to decode a message and keep its values |
 | `endpoint` | Two endpoints on the loopback, with full queues, timeouts and dropped requests |
 | `allocation` | The memory that a decoded message and a rejected message use |
 | `go_pfcp` | The crate against go-pfcp. It runs each week, see [below](#comparison-with-go-pfcp) |
@@ -57,7 +58,8 @@ python3 tests/spec/mutate.py
 ## The messages of a fuzz target
 
 `check()` must find the same before and after a message is encoded and decoded. To test this with
-the corpus of the fuzz target `decode`, `tree` or `check`:
+the corpus of the fuzz target `decode`, `tree` or `check`, first run the target. This makes
+`fuzz/corpus/`. Then run the test:
 
 ```sh
 PFCP_CORPUS=fuzz/corpus/decode cargo test --release --all-features --test captures -- --ignored
@@ -79,7 +81,8 @@ PFCP_VECTORS=/tmp/vectors.tsv cargo test --all-features --test codec other_vecto
 
 The test `go_pfcp` reads the same messages with the crate and with go-pfcp v0.0.24, and compares
 the IEs and the values. Each known difference is a row of `go-pfcp-differences.tsv`, with its
-clause and the side that is right. Any other difference fails the test.
+clause and the side that is right. Any other difference fails the test. Leave out
+`fuzz/corpus/decode` if you do not have it.
 
 ```sh
 python3 tests/go-pfcp-vectors.py "$(go mod download -json github.com/wmnsk/go-pfcp@v0.0.24 | jq -r .Dir)" /tmp/vectors.tsv
@@ -96,7 +99,7 @@ PFCP_GO_CORPUS=/tmp/corpus.tsv PFCP_GO_READINGS=/tmp/readings.jsonl \
 `wireshark/compare.py` compares how the crate and tshark 4.6.4 read the same messages: the
 header, the IEs, and the 437 fields in `wireshark/mapping.tsv`. Each known difference is a row of
 `wireshark/known.tsv`, with its clause and the side that is right. Any other difference fails the
-run.
+run. Leave out `fuzz/corpus/decode` if you do not have it.
 
 ```sh
 python3 tests/go-pfcp/corpus.py /tmp/corpus.tsv fuzz/seeds/messages /tmp/vectors.tsv fuzz/corpus/decode

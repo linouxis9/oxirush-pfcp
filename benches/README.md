@@ -1,7 +1,7 @@
 # Benchmarks of oxirush-pfcp
 
 `measure` runs a workload on a message, and prints the time of a round. With the feature `heap`,
-it prints the allocations of one round instead.
+it prints the allocations of one round instead. Run the commands in `benches/`.
 
 ```sh
 # Times: 100,000 rounds of a decode, on one core
@@ -25,8 +25,8 @@ target/release/measure decode ser-16 1
 
 Two messages need a file:
 
-- `go-pfcp-ser`: set `PFCP_VECTORS` to the output of `tests/go-pfcp-vectors.py`.
-- `captures`: set `PFCP_CAPTURES=tests/captures/messages.tsv`.
+- `go-pfcp-ser`: set `PFCP_VECTORS` to the output of `../tests/go-pfcp-vectors.py`.
+- `captures`: set `PFCP_CAPTURES=../tests/captures/messages.tsv`.
 
 ## Workloads
 

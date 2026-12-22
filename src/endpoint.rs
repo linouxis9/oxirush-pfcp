@@ -69,27 +69,24 @@ use crate::node::{Delivery, Event, Failure, Node, NodeConfig, NodeError, Receive
 /// The size of the largest datagram.
 const DATAGRAM: usize = 65_535;
 
-/// The size of each queue of an [`Endpoint`].
-///
-/// A size of 0 is taken as 1.
+/// The size of each queue of an [`Endpoint`]. 0 is taken as 1.
 #[derive(Debug, Clone, Copy)]
 pub struct Queues {
     /// Requests and other calls of the [`Handle`]s, before the node processes them.
+    /// Default: 1,024.
     pub commands: usize,
-    /// Requests of peers that wait for [`Endpoint::incoming`].
+    /// Requests of peers that wait for [`Endpoint::incoming`]. Default: 1,024.
     pub incoming: usize,
-    /// The memory that the waiting requests of peers may use, in octets.
+    /// The memory of the waiting requests, without their strings, in octets. Default: 64 MiB.
     ///
-    /// It counts the structs and lists of the decoded requests, but not their strings. These
-    /// can take up to 195 times the size of the datagram. A request that does not fit is
+    /// A request can take 196 times the size of its datagram. A request that does not fit is
     /// dropped, unless the queue is empty.
     pub incoming_octets: usize,
-    /// Events that wait for [`Endpoint::event`].
+    /// Events that wait for [`Endpoint::event`]. Default: 1,024.
     pub events: usize,
 }
 
 impl Default for Queues {
-    /// Room for 1,024 entries in each queue, and 64 MiB for the requests of peers.
     fn default() -> Self {
         Self {
             commands: 1024,
@@ -200,8 +197,9 @@ impl Incoming {
     ///
     /// # Errors
     ///
-    /// - [`EndpointError::Node`]: the body has the wrong type or cannot be encoded, or the node
-    ///   no longer waits for the answer. See [`Node::respond`].
+    /// - [`EndpointError::Node`]: the node refuses the answer, for example because it accepts an
+    ///   establishment without an F-SEID. See [`Node::respond`]. The node forgets the request, and
+    ///   the peer sends it again.
     /// - [`EndpointError::Closed`]: the endpoint has ended.
     pub async fn respond<'b>(mut self, body: impl Into<Body<'b>>) -> Result<(), EndpointError> {
         let request = self.request.clone();
@@ -527,7 +525,7 @@ impl Handle {
     /// # Errors
     ///
     /// Those of [`request`](Self::request), and [`NodeError::NoSession`] if the node does not have
-    /// the session, or its establishment has no response yet.
+    /// the session, or waits for the response that establishes it or moves it to this SEID.
     pub async fn session_request(
         &self,
         local_seid: u64,

@@ -211,12 +211,12 @@ impl<'a> Message<'a> {
     /// Decodes one message.
     ///
     /// An IE that is unknown or that does not decode is not an error. The message keeps its octets
-    /// in the field `raw`, and [`check`](Self::check) reports it.
+    /// in the field `raw`, and [`check`](Self::check) reports it. A message of another version of
+    /// PFCP decodes too. `check` reports the version, which is in the [`header`](Self::header).
     ///
     /// # Errors
     ///
     /// - [`Error::TooShort`]: the octets are shorter than a header.
-    /// - [`Error::Version`]: the version is not 1.
     /// - [`Error::MessageLength`]: the Message Length differs from the length of `octets`. Use
     ///   [`decode_datagram`](Self::decode_datagram) for several messages.
     /// - [`Error::Ies`]: the Length of an IE does not fit the message.
@@ -391,7 +391,8 @@ impl<'a> Message<'a> {
     /// - What only the sender knows, such as "if the UE supports" or "if the SMF wants to". It
     ///   does not check requirements with "should" either.
     /// - Whether the sender knows the SEID of its peer. It accepts SEID 0, except in a Session
-    ///   Modification or Deletion Request and in a response that accepts a request.
+    ///   Modification or Deletion Request, in a Session Report Request without an Old CP F-SEID,
+    ///   and in a response that accepts a request.
     /// - The content of containers and of a DNS Query/Response Filter, and names that are
     ///   configured in the UP function, such as a Network Instance.
     /// - IEs and messages of a later release. It reports them as unknown. It accepts unknown octets
@@ -406,7 +407,7 @@ impl<'a> Message<'a> {
     ///
     /// | In `known` | Reports |
     /// |------------|---------|
-    /// | The request | A response with another type, Sequence Number or SEID than the request needs. If the UP function accepted the request, also an F-TEID, a UE IP address or a bridge port that the response should return and does not |
+    /// | The request | A response with another type or Sequence Number than the request needs, and an establishment response with another SEID. If the Cause is "Request accepted", also an F-TEID, a UE IP address or a bridge port that the response should return and does not |
     /// | The rules of the session ([`SessionRules`](crate::SessionRules)) | A request that creates a rule that exists, or changes or names one that does not. An SDF Filter ID that another PDR has (§8.2.5). A usage report for a URR that does not exist |
     /// | The features of both sides | An IE that needs a feature which was not announced |
     ///

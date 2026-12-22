@@ -41,12 +41,7 @@ pub type Role = oxirush_utils::tables::Role<crate::Pfcp>;
 /// The table of a message or a grouped IE.
 pub type Table = oxirush_utils::tables::Table<crate::Pfcp>;
 oxirush_utils::interfaces! {
-    /// A set of interfaces: the Appl. columns of a row. Combine them with `|`.
-    ///
-    /// ```compile_fail
-    /// // The bits are private
-    /// let _ = oxirush_pfcp::Interfaces(0);
-    /// ```
+    /// One or more interfaces. Combine them with `|`.
     pub struct Interfaces(u8) {
         /// Sxa, between SGW-C and SGW-U.
         SXA,

@@ -80,11 +80,15 @@
 //! # What the node answers for you
 //!
 //! - A heartbeat.
-//! - A request that does not decode.
-//! - A session request from a peer without an association.
+//! - A request that does not decode, or of another version of PFCP.
+//! - A session request from a peer without an association, and an update or release of an
+//!   association that does not exist.
 //! - A request for a session that the node does not have.
+//! - An establishment with SEID 0 in its CP F-SEID.
 //!
-//! Every other request is an [`Event::Request`]. Answer it with [`Node::respond`].
+//! The node drops a request that a node of its [`Function`] does not receive, and requests over the
+//! limits of [`NodeConfig`]. Every other request is an [`Event::Request`]. Answer it with
+//! [`Node::respond`].
 
 mod controls;
 mod delivery;
@@ -160,12 +164,15 @@ pub struct NodeConfig {
     /// still wait for your answer, it drops the new one. [`Node::counters`] counts both. The
     /// node also remembers the Recovery Time Stamps of this many peers without an association.
     pub capacity: usize,
-    /// The port of the peers.
+    /// The port to which the node sends its requests to a peer that set up the association or the
+    /// session.
     ///
-    /// - `Some(8805)`, the default: heartbeats and session requests go to this port. The node
-    ///   identifies a peer by its IP address.
-    /// - `None`: they go to the port that the peer used. The node identifies a peer by its
-    ///   address and port. Use it for tests with several nodes on one address.
+    /// - `Some(8805)`, the default: this port. The node identifies a peer by its IP address.
+    /// - `None`: the port that the peer used. The node identifies a peer by its address and port.
+    ///   Use it for tests with other ports, or with several nodes on one address.
+    ///
+    /// If the node sets up the association or the session, it uses the port that you pass to
+    /// [`Node::request`].
     pub request_port: Option<u16>,
     /// How many requests from hosts without an association can wait for your answer at once.
     ///
@@ -277,7 +284,9 @@ pub struct Received {
     pub sequence: u32,
     /// The priority in the header, if any (§6.2.4.5.2). The response has the same one.
     pub priority: Option<u8>,
-    /// The SEID in the header: the local SEID of the session.
+    /// The local SEID of the session.
+    ///
+    /// It differs from the SEID in the header while the session moves to another SEID.
     pub seid: Option<u64>,
     /// The SEID that the peer chose, in an establishment.
     pub peer_seid: Option<u64>,
@@ -377,7 +386,8 @@ pub enum ViolationKind {
     /// A request that a node of this [`Function`] does not receive, such as an establishment
     /// at a CP function (§7.6.5).
     WrongDirection,
-    /// A session or node request from a host without an association (§6.2.6).
+    /// A session or node request from a host without an association, or an establishment with
+    /// the Node ID of another node (§6.2.6).
     ///
     /// The node answers "No established PFCP Association".
     SessionWithoutAssociation,
@@ -409,7 +419,9 @@ pub enum ViolationKind {
     BundlingNotAgreed,
     /// The peer chose SEID 0, which no session can have (§7.2.2.4.2).
     ///
-    /// The node answers such an establishment with "Mandatory IE incorrect".
+    /// The node answers such an establishment with "Mandatory IE incorrect". You get any other
+    /// message. After such a response to an establishment, the node has no session. After any
+    /// other message, the session keeps the SEID that it had.
     SeidZero,
     /// A heartbeat or an establishment has an earlier Recovery Time Stamp than the last one
     /// from the same PFCP entity (TS 23.007 §19A).
@@ -487,7 +499,8 @@ pub enum Event {
     },
     /// An association ended, with its sessions.
     ///
-    /// The reason is an Association Release, or [`Node::end_association`].
+    /// The reason is an Association Release, [`Node::end_association`], or a new association of
+    /// another Node ID from the same address.
     Released {
         /// The Node ID of the peer.
         node_id: OwnedNodeId,
@@ -521,6 +534,9 @@ pub enum Event {
         recovery_time_stamp: NtpTime,
     },
     /// A peer did not answer a heartbeat, although it was sent again N1 times.
+    ///
+    /// The association and its sessions stay, and the node goes on with heartbeats. To give the
+    /// peer up, call [`Node::end_association`].
     ///
     /// Check for a [`ViolationKind::EarlierRecoveryTimeStamp`] of the peer before this event. If
     /// there is one, the peer answers, but its clock went back at a restart. A new association
@@ -582,7 +598,8 @@ pub enum Event {
 pub enum NodeError {
     /// A session request needs an association with the peer (§6.2.6.2.1).
     NoAssociation,
-    /// The node does not have the session, or not the SEID that the peer chose for it.
+    /// The node does not have the session, or waits for the response that establishes it or moves it
+    /// to this SEID.
     NoSession,
     /// The node dropped the request because the peer is overloaded (§6.2.4.4).
     Throttled,
@@ -622,7 +639,7 @@ impl core::fmt::Display for NodeError {
             Self::NoAssociation => write!(f, "the peer has no association (TS 29.244 6.2.6.2.1)"),
             Self::NoSession => write!(
                 f,
-                "the node does not have the session, or not the SEID of the peer for it"
+                "the node does not have the session, or waits for the response that establishes or moves it"
             ),
             Self::Throttled => write!(
                 f,
@@ -926,6 +943,9 @@ impl Node {
     }
 
     /// Returns the session with a local SEID.
+    ///
+    /// As a CP function, a session is there as soon as you send its establishment. Its `peer_seid`
+    /// is `None` until the response.
     pub fn session(&self, local_seid: u64) -> Option<&Session> {
         self.sessions
             .get(&local_seid)
@@ -933,6 +953,9 @@ impl Node {
     }
 
     /// Returns all sessions with their local SEIDs, in ascending order.
+    ///
+    /// This includes the sessions whose establishment has no response yet. Their `peer_seid` is
+    /// `None`.
     pub fn sessions(&self) -> impl Iterator<Item = (u64, &Session)> + '_ {
         let sessions = self.sessions.iter();
         sessions

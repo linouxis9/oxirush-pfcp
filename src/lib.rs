@@ -63,10 +63,16 @@
 //! | `with_far_id(..)` | Adds an IE, and returns the value |
 //! | `set_far_id(..)`, `clear_far_id()` | Changes or removes an IE |
 //! | `push_urr_id(..)` | Adds one more of an IE that can repeat |
-//! | `far_id()` | Returns an IE, or [`Error::Missing`] if it is absent |
+//! | `far_id()` | Returns an IE. It fails if the IE is absent, has length 0 or does not decode |
 //! | `into_owned()` | Copies the octets that it borrows, so that you can keep it |
 //!
 //! The field `far_id` is an `Option`. The field of an IE that can repeat is a list.
+//!
+//! An IE with one value returns the value: `far_id()` a `u32`, `cause()` a [`CauseValue`]. An
+//! IE that can repeat returns a slice, and any other IE a reference.
+//!
+//! [`Body`] lists the message types. For each type with a lifetime, `Owned...` is the form that
+//! you can keep, such as [`OwnedMessage`] and [`OwnedCreatePdr`].
 
 #![no_std]
 #![deny(unsafe_code)]
@@ -218,6 +224,9 @@ pub enum Error {
         length: usize,
     },
     /// The version of PFCP is not 1 (§7.6.2).
+    ///
+    /// Only an event of a [`Node`](crate::node::Node) has this error. [`Message::decode`] accepts
+    /// every version.
     Version {
         /// The version.
         version: u8,

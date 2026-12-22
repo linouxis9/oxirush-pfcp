@@ -449,7 +449,7 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// Traffic Parameter Threshold (§8.2.220).
+    /// Traffic Parameter Threshold (§8.2.220): a jitter in milliseconds.
     pub struct TrafficParameterThreshold "8.2.220" {
         flags(u8) { dl "DL": 1 }
         downlink_n6_jitter_threshold "Downlink N6 Jitter threshold": u32 if dl,
@@ -457,7 +457,7 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// N6 Jitter Measurement (§8.2.222).
+    /// N6 Jitter Measurement (§8.2.222), in milliseconds.
     pub struct N6JitterMeasurement "8.2.222" {
         flags(u8) { dl "DL": 1 }
         dl_periodicity "DL Periodicity": u32 if dl,
@@ -478,7 +478,9 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// Reporting Suggestion Info (§8.2.229). The time is there if the urgency is "Delay tolerant".
+    /// Reporting Suggestion Info (§8.2.229).
+    ///
+    /// The time is in seconds. It is there if the urgency is "Delay tolerant".
     pub struct ReportingSuggestionInfo "8.2.229" {
         flags(u8) { reporting_urgency "Reporting Urgency value": 1 / 4 as ReportingUrgencyValue }
         reporting_time_info "Reporting Time Info": u32 if reporting_urgency == ReportingUrgencyValue::DelayTolerant,
@@ -491,6 +493,8 @@ pfcp_layout! {
 
 pfcp_layout! {
     /// Reporting Thresholds (§8.2.240).
+    ///
+    /// The congestion information is in units of 0.01 %, and the data rates in kbit/s.
     pub struct ReportingThresholds "8.2.240" {
         flags(u8) { uldr "ULDR": 4, dldr "DLDR": 3, ulci "ULCI": 2, dlci "DLCI": 1 }
         dl_congestion_information_threshold "DL Congestion information threshold": u16 if dlci,

@@ -87,7 +87,8 @@ impl Node {
     ///
     /// For an establishment, the SEID in the CP F-SEID is the local SEID of the session. Take it
     /// from [`new_session`](Self::new_session), or choose your own. If a modification changes the
-    /// CP F-SEID, the session has its new local SEID as soon as the request is sent.
+    /// CP F-SEID, the session has its new local SEID after the response. Use the old one until
+    /// then. The node already accepts requests of the UP function to the new one.
     ///
     /// # Errors
     ///
@@ -326,7 +327,7 @@ impl Node {
     /// # Errors
     ///
     /// Those of [`request`](Self::request), and [`NodeError::NoSession`] if the node does not have
-    /// the session, or its establishment has no response yet.
+    /// the session, or waits for the response that establishes it or moves it to this SEID.
     pub fn session_request<'b>(
         &mut self,
         now: Duration,
@@ -344,7 +345,10 @@ impl Node {
         )
     }
 
-    /// Gives up a request. It is not sent again, and its response causes no
+    /// Gives up a request. The node does not send it again.
+    ///
+    /// The peer may still execute it. For an establishment, the UP function may create the
+    /// session. If a response comes, you get a [`ViolationKind::LateResponse`] instead of an
     /// [`Event::Response`].
     ///
     /// Returns `false` if the request has already ended.
@@ -582,6 +586,7 @@ impl Node {
             octets: octets.to_vec().into(),
         });
     }
+
     /// Answers a request.
     ///
     /// The sequence number, the SEID and the priority come from the request. The node keeps the

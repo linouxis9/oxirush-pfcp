@@ -33,13 +33,13 @@ pfcp_field! {
     Cause(CauseValue) "Cause value" "8.2.1";
     /// Offending IE (§8.2.22).
     OffendingIe(u16) "Type of the offending IE" "8.2.22";
-    /// Downlink Data Notification Delay (§8.2.28).
+    /// Downlink Data Notification Delay (§8.2.28), in units of 50 ms.
     DownlinkDataNotificationDelay(u8) "Delay Value in integer multiples of 50 millisecs, or zero" "8.2.28";
     /// Sequence Number (§8.2.33).
     SequenceNumber(u32) "Sequence Number" "8.2.33";
     /// Metric (§8.2.34): a percentage, the Load Metric or the Overload Reduction Metric.
     Metric(Percent) "Metric" "8.2.34";
-    /// Duration Measurement (§8.2.45).
+    /// Duration Measurement (§8.2.45), in seconds.
     DurationMeasurement(u32) "Duration value" "8.2.45";
     /// Time of First Packet (§8.2.46).
     TimeOfFirstPacket(NtpTime) "Time of First Packet" "8.2.46";
@@ -53,11 +53,11 @@ pfcp_field! {
     RecoveryTimeStamp(NtpTime) "Recovery Time Stamp value" "8.2.65";
     /// UR-SEQN (§8.2.71).
     UrSeqn(u32) "UR-SEQN" "8.2.71";
-    /// User Plane Inactivity Timer (§8.2.83).
+    /// User Plane Inactivity Timer (§8.2.83), in seconds.
     UserPlaneInactivityTimer(u32) "User Plane Inactivity Timer" "8.2.83";
     /// Aggregated URR ID (§8.2.85).
     AggregatedUrrId(u32) "URR ID value" "8.2.85";
-    /// Subsequent Time Quota (§8.2.87).
+    /// Subsequent Time Quota (§8.2.87), in seconds.
     SubsequentTimeQuota(u32) "Time Quota value" "8.2.87";
     /// Query URR Reference (§8.2.90).
     QueryUrrReference(u32) "Query URR Reference value" "8.2.90";
@@ -69,7 +69,7 @@ pfcp_field! {
     EthernetFilterId(u32) "Ethernet Filter ID value" "8.2.98";
     /// Suggested Buffering Packets Count (§8.2.100).
     SuggestedBufferingPacketsCount(u8) "Packet Count value" "8.2.100";
-    /// Ethernet Inactivity Timer (§8.2.105).
+    /// Ethernet Inactivity Timer (§8.2.105), in seconds.
     EthernetInactivityTimer(u32) "Ethernet Inactivity Timer" "8.2.105";
     /// Event Quota (§8.2.112).
     EventQuota(u32) "Event Quota" "8.2.112";
@@ -91,7 +91,7 @@ pfcp_field! {
     MarId(u16) "MAR ID value" "8.2.123";
     /// Weight (§8.2.126).
     Weight(Percent) "Weight Value" "8.2.126";
-    /// Quota Validity Time (§8.2.132).
+    /// Quota Validity Time (§8.2.132), in seconds.
     QuotaValidityTime(u32) "Validity Time value" "8.2.132";
     /// Number of Reports (§8.2.133).
     NumberOfReports(u16) "Number of Reports" "8.2.133";
@@ -101,32 +101,32 @@ pfcp_field! {
     NwTtPortNumber(u32) "Port Number value" "8.2.142";
     /// Time Domain Number (§8.2.146).
     TimeDomainNumber(u8) "Time Domain Number value" "8.2.146";
-    /// Time Offset Threshold (§8.2.147).
+    /// Time Offset Threshold (§8.2.147), in nanoseconds.
     TimeOffsetThreshold(i64) "Time Offset Threshold" "8.2.147";
     /// Cumulative rateRatio Threshold (§8.2.148).
     CumulativeRateRatioThreshold(i32) "Cumulative rateRatio Threshold" "8.2.148";
-    /// Time Offset Measurement (§8.2.149).
+    /// Time Offset Measurement (§8.2.149), in nanoseconds.
     TimeOffsetMeasurement(i64) "Time Offset Measurement" "8.2.149";
     /// Cumulative rateRatio Measurement (§8.2.150).
     CumulativeRateRatioMeasurement(i32) "Cumulative rateRatio Measurement" "8.2.150";
     /// SRR ID (§8.2.151).
     SrrId(u8) "SRR ID value" "8.2.151";
-    /// Average Packet Delay (§8.2.162).
+    /// Average Packet Delay (§8.2.162), in milliseconds.
     AveragePacketDelay(u32) "Delay Value in milliseconds" "8.2.162";
-    /// Minimum Packet Delay (§8.2.163).
+    /// Minimum Packet Delay (§8.2.163), in milliseconds.
     MinimumPacketDelay(u32) "Delay Value in milliseconds" "8.2.163";
-    /// Maximum Packet Delay (§8.2.164).
+    /// Maximum Packet Delay (§8.2.164), in milliseconds.
     MaximumPacketDelay(u32) "Delay Value in milliseconds" "8.2.164";
-    /// Minimum Wait Time (§8.2.170).
+    /// Minimum Wait Time (§8.2.170), in seconds.
     MinimumWaitTime(u32) "Minimum Wait Time" "8.2.170";
-    /// DL Data Packets Size (§8.2.173).
+    /// DL Data Packets Size (§8.2.173), in octets.
     DlDataPacketsSize(u16) "DL Data Packets Size" "8.2.173";
     /// NF Instance ID (§8.2.175): a UUID of version 4 (RFC 9562).
     NfInstanceId(OctetArray16) "NF Instance ID" "8.2.175" check(this, path, found) {
         let version_4 = this.value[6] >> 4 == 4 && this.value[8] >> 6 == 0b10;
         flag_rule(!version_4, path, "8.2.175", "an NF Instance ID that is no UUID of version 4", found);
     };
-    /// Validity Timer (§8.2.184).
+    /// Validity Timer (§8.2.184), in seconds.
     ValidityTimer(u16) "Validity Timer" "8.2.184";
     /// Tunnel Preference (§8.2.189).
     TunnelPreference(U24) "Tunnel Preference value" "8.2.189";
@@ -142,11 +142,11 @@ pfcp_field! {
     AreaSessionId(u16) "Area Session ID value" "8.2.213";
     /// RTP Header Extension Type (§8.2.234).
     RtpHeaderExtensionType(RtpHeaderExtensionTypeValue) "RTP Header Extension Type" "8.2.234";
-    /// RTP Header Extension ID (§8.2.235): "a decimal value in the range 1 to 255".
+    /// RTP Header Extension ID (§8.2.235), from 1 to 255.
     RtpHeaderExtensionId(u8) "RTP Header Extension ID" "8.2.235" check(this, path, found) {
         flag_rule(this.value == 0, path, "8.2.235", "an RTP Header Extension ID of 0", found);
     };
-    /// RTP Payload Type (§8.2.236): "an integer between (and including) 0 and 127".
+    /// RTP Payload Type (§8.2.236), from 0 to 127.
     RtpPayloadType(u8) "Payload Type" "8.2.236" check(this, path, found) {
         flag_rule(this.value > 127, path, "8.2.236", "a Payload Type above 127", found);
     };
@@ -175,11 +175,11 @@ pfcp_layout! {
     }
     /// S-NSSAI (§8.2.176).
     pub struct SNssai "8.2.176" { fields { sst "SST": u8, sd "SD": U24 } }
-    /// DL Periodicity (§8.2.221).
+    /// DL Periodicity (§8.2.221), in milliseconds.
     pub struct DlPeriodicity "8.2.221" {
         fields { spare_field "Spare": Spare, dl_periodicity "DL Periodicity": u32 }
     }
-    /// UL Periodicity (§8.2.224).
+    /// UL Periodicity (§8.2.224), in milliseconds.
     pub struct UlPeriodicity "8.2.224" {
         fields { spare_field "Spare": Spare, ul_periodicity "UL Periodicity": u32 }
     }
@@ -793,7 +793,7 @@ pfcp_bits! {
 pfcp_octets! {
     /// Application ID (§8.2.6).
     ApplicationId "Application Identifier" "8.2.6";
-    /// DL Buffering Suggested Packet Count (§8.2.30): a number of one or two octets.
+    /// DL Buffering Suggested Packet Count (§8.2.30), as one or two octets.
     DlBufferingSuggestedPacketCount "Packet Count Value" "8.2.30" lengths 1..=2 => "a Packet Count value of neither one nor two octets";
     /// Application Instance ID (§8.2.60).
     ApplicationInstanceId "Application Instance Identifier" "8.2.60";
@@ -805,9 +805,10 @@ pfcp_octets! {
     FramedRoute "Framed-Route" "8.2.109";
     /// Framed-IPv6-Route (§8.2.111).
     FramedIPv6Route "Framed-IPv6-Route" "8.2.111";
-    /// APN/DNN (§8.2.117): the labels of an APN or a DNN (TS 23.003 clause 9.1), whose tree
-    /// is that of a Network Instance: "the full APN/DNN with both the APN/DNN Network
-    /// Identifier and APN/DNN Operator Identifier".
+    /// APN/DNN (§8.2.117), as labels (TS 23.003 clause 9.1).
+    ///
+    /// It is a full name, such as `internet.mnc093.mcc208.gprs`. Use
+    /// [`from_name`](Self::from_name) and [`name`](Self::name) for text.
     ApnDnn "APN/DNN" "8.2.117" [name] check(this, path, found) {
         flag_rule(!is_full_apn(&this.0), path, "8.2.117", "no Operator Identifier in the APN/DNN, such as mnc001.mcc001.gprs", found);
     };
@@ -817,9 +818,9 @@ pfcp_octets! {
     DataNetworkAccessIdentifier "Data Network Access Identifier" "8.2.161";
     /// User Plane Node Management Information Container (§8.2.182).
     UserPlaneNodeManagementInformationContainer "User Plane Node Management Information" "8.2.182";
-    /// Calling Number (§8.2.190): a UTF8String, whose tree is its text.
+    /// Calling Number (§8.2.190), as text in UTF-8.
     CallingNumber "Calling Number value" "8.2.190" [text];
-    /// Called Number (§8.2.191): a UTF8String, whose tree is its text.
+    /// Called Number (§8.2.191), as text in UTF-8.
     CalledNumber "Called Number value" "8.2.191" [text];
     /// Group ID (§8.2.198).
     GroupId "Group ID" "8.2.198";
@@ -829,8 +830,7 @@ pfcp_octets! {
     NotificationCorrelationId "Notification Correlation ID" "8.2.203";
     /// Predefined Rules Name (§8.2.205).
     PredefinedRulesName "Predefined Rules Name" "8.2.205";
-    /// Metadata (§8.2.219): "an octet string set to base64-encoded characters as
-    /// specified in clause 5.5.2 of TS 29.571".
+    /// Metadata (§8.2.219), as base64 text (TS 29.571 clause 5.5.2).
     Metadata "Metadata" "8.2.219" check(this, path, found) {
         flag_rule(!is_base64(&this.0), path, "8.2.219", "a Metadata that is not base64-encoded characters", found);
     };
@@ -853,7 +853,10 @@ pfcp_octets! {
 }
 
 pfcp_layout! {
-    /// Volume Measurement (§8.2.44).
+    /// Volume Measurement (§8.2.44): octets and packets.
+    ///
+    /// A flag says which number is present, so set both the flag and the number. If they differ,
+    /// `encode()` returns [`Error::Inconsistent`](crate::Error::Inconsistent).
     pub struct VolumeMeasurement "8.2.44" {
         flags(u8) { dlnop "DLNOP": 6, ulnop "ULNOP": 5, tonop "TONOP": 4, dlvol "DLVOL": 3, ulvol "ULVOL": 2, tovol "TOVOL": 1 }
         total_volume "Total Volume": u64 if tovol,
@@ -1004,7 +1007,7 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// Packet Delay Thresholds (§8.2.169).
+    /// Packet Delay Thresholds (§8.2.169), in milliseconds.
     pub struct PacketDelayThresholds "8.2.169" {
         flags(u8) { rp "RP": 3, ul "UL": 2, dl "DL": 1 }
         downlink_packet_delay_threshold "Downlink packet delay threshold": u32 if dl,
@@ -1018,6 +1021,9 @@ pfcp_layout! {
 
 pfcp_layout! {
     /// QoS Monitoring Measurement (§8.2.171).
+    ///
+    /// The delays are in milliseconds, the congestion information in units of 0.01 %, and the data
+    /// rates in kbit/s.
     pub struct QoSMonitoringMeasurement "8.2.171" {
         flags(u8) { uldr "ULDR": 8, dldr "DLDR": 7, ulci "ULCI": 6, dlci "DLCI": 5, plmf "PLMF": 4, rppd "RPPD": 3, ulpd "ULPD": 2, dlpd "DLPD": 1 }
         downlink_packet_delay "Downlink packet delay": u32 if dlpd,
@@ -1048,7 +1054,7 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// Thresholds (§8.2.196).
+    /// Thresholds (§8.2.196): the RTT in milliseconds, and the Packet Loss Rate in percent.
     pub struct Thresholds "8.2.196" {
         flags(u8) { plr "PLR": 2, rtt "RTT": 1 }
         rtt_value "RTT value": u16 if rtt,
