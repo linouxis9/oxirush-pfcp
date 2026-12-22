@@ -602,13 +602,9 @@ impl Node {
                 return Err(NodeError::SeidInUse);
             }
         }
-        self.respond_with(
-            now,
-            request,
-            self.response_header(request),
-            body,
-            Delivery::Send,
-        )
+        let plain = body.is_plain_answer();
+        let header = self.response_header(request);
+        self.respond_with(now, request, header, body, Delivery::Send, plain)
     }
 
     /// [`respond`](Self::respond) to a request as one of the session of `local_seid`, to
@@ -673,11 +669,13 @@ impl Node {
         message: Message,
         delivery: Delivery,
     ) -> Result<(), NodeError> {
-        self.respond_with(now, request, message.header, message.body, delivery)
+        self.respond_with(now, request, message.header, message.body, delivery, false)
     }
 
-    /// Answer a request, and keep the answer for its retransmissions. The node changes as
-    /// the peer reads the octets of the answer ([`peer_reads`](Self::peer_reads)).
+    /// Answers a request, and keeps the answer for its retransmissions.
+    ///
+    /// The node changes as the peer reads the answer. The peer reads a `plain` answer as the
+    /// message itself. Any other is decoded ([`peer_reads`](Self::peer_reads)).
     pub(super) fn respond_with(
         &mut self,
         now: Duration,
@@ -685,6 +683,7 @@ impl Node {
         header: Header,
         body: Body,
         delivery: Delivery,
+        plain: bool,
     ) -> Result<(), NodeError> {
         let message = Message { header, body };
         let octets = message.encode()?;
@@ -695,7 +694,10 @@ impl Node {
             return Ok(());
         }
         let expires = now.saturating_add(self.config.keep);
-        let reads = self.peer_reads(request.from, &octets);
+        let reads = match plain {
+            true => alloc::vec![Read::Takes(request.sequence, message)],
+            false => self.peer_reads(request.from, &octets),
+        };
         self.answers
             .answer(key, request.id, octets.clone(), expires);
         for read in reads {

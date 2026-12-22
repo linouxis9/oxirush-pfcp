@@ -1624,6 +1624,17 @@ fn a_probe_answer_that_the_peer_cannot_read_changes_nothing() {
         pass(&mut upf, &mut smf, SMF, at(0));
         assert!(smf.association(UPF).is_none(), "{at_case}");
     }
+    // As `respond()` sends it, which does not decode an answer without such an IE
+    let mut smf = node(SMF, Function::Cp);
+    let mut upf = node(UPF, Function::Up);
+    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000)));
+    smf.request(at(0), UPF, Message::node(0, setup)).unwrap();
+    pass(&mut smf, &mut upf, UPF, at(0));
+    let (received, _) = request(&mut upf);
+    let mut unread = setup_answer();
+    unread.raw.push(false_ie);
+    upf.respond(at(0), &received, unread).unwrap();
+    assert!(upf.association(SMF).is_none());
     // A Version Not Supported Response ends the peer's request unread, as one of another
     // version of the request's sequence number; one of another version and sequence
     // number, or a request, the peer discards

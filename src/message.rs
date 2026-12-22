@@ -787,6 +787,22 @@ impl<'a> Body<'a> {
         }
     }
 
+    /// Whether the message is a response that can change the node that sends it, and keeps no
+    /// IE as octets. A receiver could read such an IE as another one, or refuse the message.
+    #[cfg(feature = "node")]
+    pub(crate) fn is_plain_answer(&self) -> bool {
+        match self {
+            Self::AssociationSetupResponse(body) => body.raw.is_empty(),
+            Self::AssociationUpdateResponse(body) => body.raw.is_empty(),
+            Self::AssociationReleaseResponse(body) => body.raw.is_empty(),
+            Self::SessionEstablishmentResponse(body) => body.raw.is_empty(),
+            Self::SessionModificationResponse(body) => body.raw.is_empty(),
+            Self::SessionDeletionResponse(body) => body.raw.is_empty(),
+            Self::SessionReportResponse(body) => body.raw.is_empty(),
+            _ => false,
+        }
+    }
+
     /// The Recovery Time Stamp of the message, whichever message it is (§8.2.65).
     pub fn recovery_time_stamp(&self) -> Option<NtpTime> {
         let stamp = match self {

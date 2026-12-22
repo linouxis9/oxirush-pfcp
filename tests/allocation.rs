@@ -188,6 +188,46 @@ fn what_is_kept_of_a_rejection_is_small() {
     assert!(upf.poll_event().is_none());
 }
 
+/// The node takes its own answer as the caller gave it, and does not decode the octets that
+/// it sends: an answer of 500 Created PDRs costs it its octets, and not theirs decoded.
+#[test]
+fn an_answer_costs_its_octets() {
+    let id = |last| NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, last));
+    let accepted = || Cause::new(CauseValue::RequestAccepted);
+    let stamp = || RecoveryTimeStamp::new(NtpTime(1));
+    let smf: SocketAddr = "10.0.0.1:8805".parse().unwrap();
+    let mut upf = Node::new(NodeConfig::new(id(2), Function::Up, NtpTime(1)));
+    let mut ask = |message: Message, answer: Body| {
+        upf.handle_datagram(Duration::ZERO, smf, &message.encode().unwrap());
+        let Some(Event::Request { request, .. }) = upf.poll_event() else {
+            panic!("no request")
+        };
+        let cost = allocated(|| upf.respond(Duration::ZERO, &request, answer).unwrap());
+        let answer = upf.poll_transmit().unwrap().octets.len();
+        while upf.poll_event().is_some() {}
+        (cost, answer)
+    };
+    let setup = AssociationSetupRequest::new(id(1), stamp());
+    let answer = AssociationSetupResponse::new(id(2), accepted(), stamp());
+    ask(Message::node(1, setup), answer.into());
+    let f_seid = |seid, last| FSeid::ipv4(seid, Ipv4Addr::new(10, 0, 0, last));
+    let request = SessionEstablishmentRequest::new_n4(id(1), f_seid(1, 1), [], []);
+    let created = (1..=500).map(|pdr| {
+        let f_teid = FTeid::ipv4(pdr.into(), Ipv4Addr::new(10, 0, 0, 2));
+        CreatedPdr::default()
+            .with_pdr_id(PdrId::new(pdr))
+            .with_f_teid(f_teid)
+    });
+    let mut answer =
+        SessionEstablishmentResponse::new(id(2), accepted()).with_up_f_seid(f_seid(2, 2));
+    answer.created_pdr = created.collect();
+    let (cost, octets) = ask(Message::session(0, 2, request), answer.into());
+    assert!(
+        octets > 10_000 && cost < 4 * octets,
+        "{cost} octets for {octets}"
+    );
+}
+
 /// An IE of `ie_type` and `content`.
 fn ie(ie_type: u16, content: &[u8]) -> Vec<u8> {
     [
