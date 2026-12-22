@@ -835,6 +835,79 @@ async fn a_request_dropped_before_the_task_takes_it_is_cancelled() {
     .await;
 }
 
+/// The next response that the endpoint gives as an event.
+async fn response_of(endpoint: &mut Endpoint) -> OwnedMessage {
+    loop {
+        if let Event::Response { message, .. } = within(endpoint.event()).await.unwrap() {
+            return message;
+        }
+    }
+}
+
+/// A response that has come when the caller drops the future of its request is an event:
+/// the node has taken it, and has the session that it accepts.
+#[tokio::test]
+async fn a_response_that_its_future_did_not_take_is_an_event() {
+    ended(async {
+        let mut smf_endpoint = Endpoint::bind(ANY, config(Function::Cp)).await.unwrap();
+        let smf = smf_endpoint.handle();
+        let mut upf = Endpoint::bind(ANY, config(Function::Up)).await.unwrap();
+        let (upf_handle, node_id) = (upf.handle(), NodeId::Ipv4(Ipv4Addr::LOCALHOST));
+        let to = upf_handle.local_addr();
+        let stamp = RecoveryTimeStamp::new(NtpTime(7));
+        let setup = AssociationSetupRequest::new(node_id.clone(), stamp);
+        let (associated, ()) = tokio::join!(smf.request(to, Message::node(0, setup)), async {
+            answer(&upf_handle, upf.incoming().await.unwrap()).await;
+        });
+        associated.unwrap();
+
+        let seid = smf.with(|node, _| node.new_session()).await.unwrap();
+        let f_seid = FSeid::ipv4(seid, Ipv4Addr::LOCALHOST);
+        let establishment = SessionEstablishmentRequest::new_n4(node_id, f_seid, [], []);
+        let mut future = Box::pin(smf.request(to, Message::session(0, 0, establishment)));
+        assert!(once(&mut future).await.is_none());
+        answer(&upf_handle, upf.incoming().await.unwrap()).await;
+        let established =
+            move |node: &mut Node, _| node.session(seid).is_some_and(|s| s.peer_seid.is_some());
+        while !smf.with(established).await.unwrap() {}
+        drop(future);
+        let response = response_of(&mut smf_endpoint).await;
+        assert_eq!(response.header.seid, Some(seid));
+        assert_eq!(response.cause(), Some(CauseValue::RequestAccepted));
+    })
+    .await;
+}
+
+/// The same for a response that the node takes after the drop, before the task sees that the
+/// request is cancelled.
+#[tokio::test]
+async fn a_response_before_the_cancel_of_its_request_is_an_event() {
+    ended(async {
+        let mut endpoint = Endpoint::bind(ANY, config(Function::Cp)).await.unwrap();
+        let handle = endpoint.handle();
+        let peer = tokio::net::UdpSocket::bind(ANY).await.unwrap();
+        let (owner, to) = (handle.clone(), peer.local_addr().unwrap());
+        let stamp = RecoveryTimeStamp::new(NtpTime(7));
+        let heartbeat = Message::node(0, HeartbeatRequest::new(stamp.clone()));
+        let mut future = Box::pin(async move { owner.request(to, heartbeat).await });
+        assert!(once(&mut future).await.is_none());
+        let mut buffer = [0; 64];
+        let (length, _) = within(peer.recv_from(&mut buffer)).await.unwrap();
+        let sequence = Message::decode(&buffer[..length]).unwrap().header.sequence;
+        let octets = Message::node(sequence, HeartbeatResponse::new(stamp))
+            .encode()
+            .unwrap();
+        let dropped = handle.with(move |node, now| {
+            drop(future);
+            node.handle_datagram(now, to, &octets);
+        });
+        dropped.await.unwrap();
+        let response = response_of(&mut endpoint).await;
+        assert!(response.as_heartbeat_response().is_ok(), "{response}");
+    })
+    .await;
+}
+
 /// `close` frees the socket before it returns; an `Incoming` that the caller holds does
 /// not keep the endpoint running.
 #[tokio::test]

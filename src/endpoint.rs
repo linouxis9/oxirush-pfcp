@@ -267,7 +267,19 @@ impl Incoming {
     }
 }
 
-type Reply = oneshot::Sender<Result<OwnedMessage, EndpointError>>;
+/// The response to the request of a [`Handle`], with the ID of the request.
+type Answer = Result<(RequestId, OwnedMessage), EndpointError>;
+
+type Reply = oneshot::Sender<Answer>;
+
+/// The end of a request whose future the caller dropped.
+#[derive(Debug, PartialEq)]
+enum Dropped {
+    /// The request of this token had no response yet.
+    Waiting(u64),
+    /// The request had its response, which the future did not take.
+    Answered(RequestId, OwnedMessage),
+}
 
 /// What the node does for a [`Handle`], on its state, at its time.
 type OnNode = Box<dyn FnOnce(&mut Node, Duration) + Send>;
@@ -327,7 +339,7 @@ pub struct Endpoint {
 pub struct Handle {
     local: SocketAddr,
     commands: mpsc::Sender<Command>,
-    cancels: mpsc::UnboundedSender<u64>,
+    cancels: mpsc::UnboundedSender<Dropped>,
     tokens: Arc<AtomicU64>,
     statistics: Arc<Counts>,
 }
@@ -430,19 +442,27 @@ impl Endpoint {
     }
 }
 
-/// Cancels the request of its token when the future of the request is dropped before its
-/// response.
-struct Cancel<'a> {
+/// The wait for the response of a request. Dropped before its end, it cancels the request,
+/// or gives a response that has come already back to the task.
+struct Waiting<'a> {
     token: u64,
-    cancels: &'a mpsc::UnboundedSender<u64>,
+    response: oneshot::Receiver<Answer>,
+    cancels: &'a mpsc::UnboundedSender<Dropped>,
     done: bool,
 }
 
-impl Drop for Cancel<'_> {
+impl Drop for Waiting<'_> {
     fn drop(&mut self) {
-        if !self.done {
-            let _ = self.cancels.send(self.token);
+        if self.done {
+            return;
         }
+        // Closed before the cancel is queued: whenever the task sees the cancel, the
+        // command's `reply.is_closed()` is true, and the request is not sent.
+        self.response.close();
+        let _ = self.cancels.send(match self.response.try_recv() {
+            Ok(Ok((request, message))) => Dropped::Answered(request, message),
+            _ => Dropped::Waiting(self.token),
+        });
     }
 }
 
@@ -458,7 +478,8 @@ impl Handle {
     }
 
     /// Send a request to `to`, and wait for its response ([`Node::request`]). Dropping
-    /// the future cancels the request: it is sent no more.
+    /// the future cancels the request: it is sent no more. If its response has come
+    /// already, [`Endpoint::event`] gives it as an [`Event::Response`].
     ///
     /// # Errors
     ///
@@ -481,7 +502,8 @@ impl Handle {
     }
 
     /// Send a session request to the session of `local_seid`, and wait for its response
-    /// ([`Node::session_request`]). Dropping the future cancels the request.
+    /// ([`Node::session_request`]). Dropping the future cancels the request, as with
+    /// [`request`](Self::request).
     ///
     /// # Errors
     ///
@@ -506,23 +528,21 @@ impl Handle {
         command: impl FnOnce(u64, Reply) -> Command,
     ) -> Result<OwnedMessage, EndpointError> {
         let token = self.tokens.fetch_add(1, Ordering::Relaxed);
-        // A future dropped once its command is queued is dropped in the await of its
-        // response, whose receiver, the awaited future, drops before the guard: the reply
-        // is closed before the cancel is queued. Whenever the task sees the cancel, the
-        // command's `reply.is_closed()` is then true, and the request is not sent.
-        let mut cancel = Cancel {
+        let (reply, response) = oneshot::channel();
+        let mut waiting = Waiting {
             token,
+            response,
             cancels: &self.cancels,
             done: false,
         };
-        let (reply, response) = oneshot::channel();
         self.commands
             .send(command(token, reply))
             .await
             .map_err(|_| EndpointError::Closed)?;
-        let response = response.await.map_err(|_| EndpointError::Closed);
-        cancel.done = true;
-        response?
+        let answer = (&mut waiting.response).await;
+        waiting.done = true;
+        let (_, message) = answer.map_err(|_| EndpointError::Closed)??;
+        Ok(message)
     }
 
     /// Do `with` on the node, in the task of the endpoint, and give what it returns: its
@@ -573,8 +593,8 @@ struct Task {
     /// The requests whose Incoming the caller dropped unanswered.
     forgets: mpsc::UnboundedReceiver<Received>,
     forgetting: mpsc::UnboundedSender<Received>,
-    /// The tokens of the requests whose futures the caller dropped.
-    cancelled: mpsc::UnboundedReceiver<u64>,
+    /// The requests whose futures the caller dropped.
+    cancelled: mpsc::UnboundedReceiver<Dropped>,
     incoming: mpsc::Sender<Incoming>,
     /// The octets that the requests of the incoming queue take, and how many they may.
     queued: Arc<AtomicUsize>,
@@ -613,12 +633,17 @@ impl Task {
                     }
                 }
                 Some(request) = self.forgets.recv() => self.node.forget(&request),
-                Some(token) = self.cancelled.recv() => {
-                    if let Some(id) = self.tokens.remove(&token) {
-                        self.pending.remove(&id);
-                        self.node.cancel(self.start.elapsed(), id);
+                Some(dropped) = self.cancelled.recv() => match dropped {
+                    Dropped::Waiting(token) => {
+                        if let Some(id) = self.tokens.remove(&token) {
+                            self.pending.remove(&id);
+                            self.node.cancel(self.start.elapsed(), id);
+                        }
                     }
-                }
+                    Dropped::Answered(request, message) => {
+                        self.event(Event::Response { request, message });
+                    }
+                },
                 command = self.commands.recv() => {
                     let Some(command) = command else { return };
                     self.command(command);
@@ -698,6 +723,15 @@ impl Task {
         Some(reply)
     }
 
+    /// Queues an event for the caller, or counts it when the queue is full.
+    fn event(&self, event: Event) {
+        if self.events.try_send(event).is_err() {
+            self.statistics
+                .events_dropped
+                .fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
     /// Send what the node has to send, and give its events out.
     async fn flush(&mut self) {
         while let Some(transmit) = self.node.poll_transmit() {
@@ -722,8 +756,11 @@ impl Task {
                 _ => None,
             };
             match (event, ended) {
-                (Event::Response { message, .. }, Some(reply)) => {
-                    let _ = reply.send(Ok(message));
+                (Event::Response { request, message }, Some(reply)) => {
+                    // The caller dropped the future meanwhile
+                    if let Err(Ok((request, message))) = reply.send(Ok((request, message))) {
+                        self.event(Event::Response { request, message });
+                    }
                 }
                 (Event::Failed { failure, .. }, Some(reply)) => {
                     let _ = reply.send(Err(EndpointError::Failed(failure)));
@@ -750,13 +787,7 @@ impl Task {
                             .fetch_add(1, Ordering::Relaxed);
                     }
                 }
-                (other, _) => {
-                    if self.events.try_send(other).is_err() {
-                        self.statistics
-                            .events_dropped
-                            .fetch_add(1, Ordering::Relaxed);
-                    }
-                }
+                (other, _) => self.event(other),
             }
         }
     }
@@ -880,7 +911,7 @@ mod tests {
                 .is_pending()
         );
         drop(request);
-        assert_eq!(cancelled.try_recv(), Ok(0));
+        assert_eq!(cancelled.try_recv(), Ok(Dropped::Waiting(0)));
         assert_eq!(
             *probe.closed.lock().unwrap(),
             Some(true),

@@ -162,6 +162,9 @@ Every crate of a program that takes oxirush-utils moves to its 0.6 at once: with
   one that Table 7.5.4.1-1 does not have.
 - `Received::node_id` was `None` for a PFD Management Request, a Session Modification
   Request and a Session Deletion Request with a Node ID.
+- A response that came as the future of `Handle::request()` or
+  `Handle::session_request()` was dropped was lost, although the node had taken it.
+  `Endpoint::event()` gives it as an `Event::Response`.
 - `Node::respond()` no longer decodes its own answer, unless the answer has an IE that is
   kept as octets.
 - A `Node` forgets its old answers to a peer that restarts or sets up a new association.
