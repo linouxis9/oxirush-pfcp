@@ -64,6 +64,9 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 - A new association resets the load and the overload of its peer.
 - `decode` of a Session Establishment Request with 16 PDRs makes 13 allocations instead of
   70, and `Node::handle_datagram` 30 instead of 80.
+- `from_tree` of a Session Establishment Request with 4 PDRs takes 60 % fewer instructions,
+  and makes 58 allocations instead of 307. `check` takes half as many instructions, and
+  `to_tree` about 35 % fewer.
 - A `Node` hashes a request in less time. The [Limits](README.md#limits) say what the hash
   does not protect from.
 - The types of oxirush-utils in the interface, such as `List` and `OwnedOctets`, can be
