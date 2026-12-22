@@ -932,3 +932,39 @@ fn the_stamps_of_hosts_go_only_once_the_node_is_full() {
     upf.handle_datagram(at(4), hosts[3], &heartbeat(2000));
     assert!(restarted(&mut upf, hosts[3]), "the fourth, kept");
 }
+
+/// A request has the Node ID that it carries, whatever its type: a PFD Management Request
+/// too, and a request of a session, whose Node ID is that of another SMF of its set
+/// (§5.22.3).
+#[test]
+fn a_request_has_the_node_id_that_it_carries() {
+    let (mut smf, mut upf) = associated(at(0));
+    let (_, up_seid) = established(&mut smf, &mut upf, at(0));
+    let id = || node_id(SMF);
+    let modification = SessionModificationRequest::default();
+    let deletion = SessionDeletionRequest::default();
+    for (message, carried) in [
+        (
+            Message::node(101, PfdManagementRequest::default().with_node_id(id())),
+            true,
+        ),
+        (Message::node(102, PfdManagementRequest::default()), false),
+        (
+            Message::node(103, SessionSetDeletionRequest::new(id())),
+            true,
+        ),
+        (
+            Message::session(up_seid, 104, modification.clone().with_node_id(id())),
+            true,
+        ),
+        (Message::session(up_seid, 105, modification), false),
+        (
+            Message::session(up_seid, 106, deletion.with_node_id(id())),
+            true,
+        ),
+    ] {
+        upf.handle_datagram(at(1), SMF, &message.encode().unwrap());
+        let (received, _) = request(&mut upf);
+        assert_eq!(received.node_id, carried.then(id), "{message}");
+    }
+}

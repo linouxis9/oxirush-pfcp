@@ -496,7 +496,7 @@ impl Node {
                 }
                 _ => None,
             },
-            node_id: node_id_of(&message.body),
+            node_id: message.body.node_id().map(|id| id.clone().into_owned()),
             effect,
             stranger,
             id: self.next_received,
@@ -767,19 +767,4 @@ pub(super) fn read_datagram<'a>(
         read.push(Part::Message(this, header, message_type));
     }
     read
-}
-
-/// The Node ID that a node related request carries.
-pub(super) fn node_id_of(body: &Body<'_>) -> Option<OwnedNodeId> {
-    let node_id = match body {
-        Body::AssociationSetupRequest(message) => message.node_id.as_ref(),
-        Body::AssociationUpdateRequest(message) => message.node_id.as_ref(),
-        Body::AssociationReleaseRequest(message) => message.node_id.as_ref(),
-        Body::NodeReportRequest(message) => message.node_id.as_ref(),
-        Body::SessionSetDeletionRequest(message) => message.node_id.as_ref(),
-        Body::SessionSetModificationRequest(message) => message.node_id.as_ref(),
-        Body::SessionEstablishmentRequest(message) => message.node_id.as_ref(),
-        _ => None,
-    };
-    node_id.map(|node_id| node_id.clone().into_owned())
 }

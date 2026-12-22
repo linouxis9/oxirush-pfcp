@@ -149,6 +149,8 @@ Every crate of a program that takes oxirush-utils moves to its 0.6 at once: with
   response names (§5.2.9). `check_with()` reported a request that created one again.
 - `SessionModificationRequest` has the RAT Type, `rat_type`. `check()` reported the IE as
   one that Table 7.5.4.1-1 does not have.
+- `Received::node_id` was `None` for a PFD Management Request, a Session Modification
+  Request and a Session Deletion Request with a Node ID.
 - `Node::respond()` no longer decodes its own answer, unless the answer has an IE that is
   kept as octets.
 - A `Node` forgets its old answers to a peer that restarts or sets up a new association.
