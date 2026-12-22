@@ -26,7 +26,7 @@ use crate::check::{Deviation, DeviationKind};
 use crate::ie::IeType;
 use crate::message::{Body, Message};
 use crate::table::{Scope, entries, keeps, place};
-use crate::{CreatePdr, Pdi, UpdatePdr};
+use crate::{CreatePdr, Pdi, RuleIdType, UpdatePdr};
 
 /// The kinds of rules and other objects that a session creates by ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -535,6 +535,9 @@ impl SessionRules {
     /// Records a request of the session that `response` accepted: a Session Establishment
     /// Request or a Session Modification Request. Other messages, and a response whose
     /// Cause does not accept the request, change nothing.
+    ///
+    /// The rules that the Partial Failure Information of the response names are skipped: the
+    /// UP function did not create or change them (§5.2.9).
     pub fn apply(&mut self, request: &Message, response: &Message) {
         let accepted = response.body.cause().is_some_and(|cause| cause.accepts());
         let answers =
@@ -548,7 +551,11 @@ impl SessionRules {
                 ..Self::default()
             };
         }
+        let failed = failed_rules(&response.body);
         for op in &changes.ops {
+            if failed.contains(&(op.kind, op.id)) {
+                continue;
+            }
             match op.change {
                 Change::Create | Change::Update => {
                     self.rules.insert((op.kind, op.id));
@@ -566,6 +573,7 @@ impl SessionRules {
         let filters: BTreeMap<u16, &Vec<(u32, At)>> = changes
             .filters
             .iter()
+            .filter(|(pdr, _)| !failed.contains(&(Kind::Pdr, u32::from(*pdr))))
             .map(|(pdr, ids)| (*pdr, ids))
             .collect();
         let rules = &self.rules;
@@ -586,6 +594,36 @@ impl SessionRules {
     fn has(&self, kind: Kind, id: u32) -> bool {
         self.rules.contains(&(kind, id))
     }
+}
+
+/// The rules that a response says failed, by its Partial Failure Information (§5.2.9).
+fn failed_rules(response: &Body) -> BTreeSet<(Kind, u32)> {
+    let failures = match response {
+        Body::SessionEstablishmentResponse(body) => &body.partial_failure_information,
+        Body::SessionModificationResponse(body) => &body.partial_failure_information,
+        _ => return BTreeSet::new(),
+    };
+    let ids = failures
+        .iter()
+        .filter_map(|failure| failure.failed_rule_id.as_ref());
+    ids.map(|failed| {
+        let kind = match failed.rule_id_type.effective() {
+            RuleIdType::Pdr => Kind::Pdr,
+            RuleIdType::Qer => Kind::Qer,
+            RuleIdType::Urr => Kind::Urr,
+            RuleIdType::Bar => Kind::Bar,
+            RuleIdType::Mar => Kind::Mar,
+            RuleIdType::Srr => Kind::Srr,
+            // Every other value is read as a FAR (Table 8.2.80-1).
+            _ => Kind::Far,
+        };
+        let octets = failed.rule_id_value.0.iter();
+        (
+            kind,
+            octets.fold(0, |id, octet| (id << 8) | u32::from(*octet)),
+        )
+    })
+    .collect()
 }
 
 /// Reports what `message` breaks of the state of its session.

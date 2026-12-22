@@ -823,6 +823,102 @@ fn a_rule_that_keeps_an_ie_is_a_rule_of_the_session() {
     }
 }
 
+/// §5.2.9: a UP function that accepts a request in part names the rules that it could not
+/// activate. The session does not have one that the request creates, nor its SDF Filter IDs,
+/// and keeps one that the request updates or removes as it was. The rest of the request is
+/// recorded.
+#[test]
+fn a_rule_that_a_partial_acceptance_names_is_as_before() {
+    let partly = |name: &str, kind: &str, id: &str| {
+        let failure = tree!({
+            "Failed Rule ID": {"Rule ID Type": kind.to_string(), "Rule ID value": id.to_string()},
+            "Failure Cause": "No resources available",
+            "Offending IE Information": [{"Type of the offending IE": 21, "Value of the offending IE": "05"}],
+        });
+        let failures = tree!({"Partial Failure Information": [failure]});
+        response_with(name, "Request partially accepted", failures)
+    };
+    let filter = |id: u32| tree!({"SDF Filter": [{"BID": true, "SDF Filter ID": id}]});
+    let pdr = |id: u16| pdr_with(id, filter(u32::from(id) + 10));
+    for (kind, id, row, both, one) in [
+        (
+            "PDR",
+            "0002",
+            "Create PDR",
+            tree!([pdr(1), pdr(2)]),
+            tree!([pdr(1)]),
+        ),
+        (
+            "FAR",
+            "00000002",
+            "Create FAR",
+            tree!([far_with(1), far_with(2)]),
+            tree!([far_with(1)]),
+        ),
+        (
+            "QER",
+            "00000002",
+            "Create QER",
+            tree!([{"QER ID": 1}, {"QER ID": 2}]),
+            tree!([{"QER ID": 1}]),
+        ),
+        (
+            "URR",
+            "00000002",
+            "Create URR",
+            tree!([urr_with(1), urr_with(2)]),
+            tree!([urr_with(1)]),
+        ),
+        ("BAR", "02", "Create BAR", tree!({"BAR ID": 2}), tree!({})),
+        (
+            "MAR",
+            "0002",
+            "Create MAR",
+            tree!([{"MAR ID": 1}, {"MAR ID": 2}]),
+            tree!([{"MAR ID": 1}]),
+        ),
+        (
+            "SRR",
+            "02",
+            "Create SRR",
+            tree!([{"SRR ID": 1}, {"SRR ID": 2}]),
+            tree!([{"SRR ID": 1}]),
+        ),
+    ] {
+        let creates = |rules: tree::Value| {
+            let mut ies = tree!({});
+            ies[row] = rules;
+            ies
+        };
+        let mut rules = SessionRules::new();
+        rules.apply(
+            &establishment_with(creates(both)),
+            &partly(ESTABLISHED, kind, id),
+        );
+        assert_eq!(rules, established(creates(one)), "{kind}");
+    }
+    let session = |fars: tree::Value| {
+        established(tree!({"Create PDR": [pdr(1), pdr(2)], "Create FAR": fars}))
+    };
+    let (before, after) = (
+        session(tree!([far_with(1)])),
+        session(tree!([far_with(1), far_with(2)])),
+    );
+    let mut update = tree!({"PDR ID": 2, "PDI": {"Source Interface": "Access"}});
+    update["PDI"]["SDF Filter"] = filter(19)["SDF Filter"].clone();
+    for change in [
+        tree!({"Update PDR": [update], "Create FAR": [far_with(2)]}),
+        tree!({"Remove PDR": [{"PDR ID": 2}], "Create FAR": [far_with(2)]}),
+    ] {
+        let mut rules = before.clone();
+        rules.apply(
+            &modification_of(change.clone()),
+            &partly(MODIFIED, "PDR", "0002"),
+        );
+        assert_eq!(rules, after, "{change}");
+    }
+}
+
 /// So is a usage report, and a TSC Management Information, of each message that has them,
 /// and a Created PDR, a Created Traffic Endpoint and an Updated PDR of a response, which
 /// lacks what its request asked for whatever else it keeps.
