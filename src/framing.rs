@@ -118,7 +118,7 @@ pub(crate) fn next_ie<'a>(octets: &mut &'a [u8]) -> Result<(u16, &'a [u8]), IeFa
     let length = u16::from_be_bytes([l0, l1]);
     let Some((content, rest)) = rest.split_at_checked(length.into()) else {
         return Err(IeFault::Length {
-            ie_type,
+            key: ie_type,
             length,
             available: rest.len(),
         });

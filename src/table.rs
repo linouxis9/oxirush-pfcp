@@ -320,7 +320,7 @@ mod tests {
         let both = Interfaces::N4 | Interfaces::N4MB;
         let row = Row {
             name: "shared",
-            ie_type: 1,
+            key: 1,
             roles: &ROLES,
             content: None,
             checked: false,

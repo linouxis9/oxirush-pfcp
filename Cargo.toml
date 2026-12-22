@@ -42,7 +42,7 @@ spec = []
 pastey = "0.2"
 tokio = { version = "1.38", features = ["macros", "net", "rt", "sync", "time"], optional = true }
 # 0.6 is not on crates.io yet. Until then, every crate of the family takes this revision.
-oxirush-utils = { version = "0.6", git = "https://github.com/linouxis9/oxirush-utils", rev = "27d9527eef6a486a600e595d1dbe307e7a7aab97", default-features = false, features = ["alloc", "fields", "tables"] }
+oxirush-utils = { version = "0.6", git = "https://github.com/linouxis9/oxirush-utils", rev = "6b43791055fad47ff81dce5336c4738462ebc59e", default-features = false, features = ["alloc", "fields", "tables"] }
 
 [dev-dependencies]
 hex = "0.4.3"

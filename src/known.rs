@@ -222,7 +222,7 @@ pub(crate) fn check_row(
             bit.is_some_and(|bit| lacking >> bit & 1 == 1)
         };
         if count > usize::from(*several) && features.iter().all(lacks) {
-            let ie_type = row.ie_type;
+            let ie_type = row.key;
             let kind = match several {
                 true => DeviationKind::Repeated { ie_type },
                 false => DeviationKind::Excluded { ie_type },
@@ -351,7 +351,7 @@ fn allocated(
     for (id, asked) in asked.iter().filter(|(_, asked)| asked.contains(&true)) {
         let Some((nth, has)) = returned.get(id) else {
             let here = at(&root, row.name, None);
-            found.push(Deviation::new(here, table, missing(row.ie_type)));
+            found.push(Deviation::new(here, table, missing(row.key)));
             continue;
         };
         let here = at(&root, row.name, Some(*nth));
@@ -441,11 +441,11 @@ pub(crate) fn against(
                 let info = answer.created_bridge_router_info.as_deref();
                 let Some(info) = info.filter(|info| crate::ie::Codec::encoded_len(*info) > 0)
                 else {
-                    found.push(Deviation::new(here, table, missing(row.ie_type)));
+                    found.push(Deviation::new(here, table, missing(row.key)));
                     return;
                 };
                 // The first of the row, which the tree lists with those kept as octets.
-                let first = value_path(&**answer, &root, row.ie_type);
+                let first = value_path(&**answer, &root, row.key);
                 let port = value_path(info, &first, PortNumber::IE_TYPE);
                 if info.port_number.is_none() && !keeps(info, PortNumber::IE_TYPE) {
                     let kind = missing(PortNumber::IE_TYPE);

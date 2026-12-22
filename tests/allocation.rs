@@ -241,7 +241,7 @@ fn ie(ie_type: u16, content: &[u8]) -> Vec<u8> {
 /// The tables of the content of the IE type of a row: none for an IE that is no grouped
 /// IE, and each of those of one that has other content in other places.
 fn tables_of(row: &Row) -> &'static [&'static Table] {
-    ie_type_info(row.ie_type)
+    ie_type_info(row.key)
         .filter(|info| info.form == Form::Grouped)
         .map_or(&[], |info| info.tables)
 }
@@ -296,20 +296,20 @@ fn a_decoded_message_takes_at_most_196_times_its_octets() {
             for row in table.rows {
                 for inner in tables_of(row) {
                     if outer.len() < 2 {
-                        scopes.push(([&outer[..], &[row.ie_type]].concat(), inner));
+                        scopes.push(([&outer[..], &[row.key]].concat(), inner));
                     }
                     if !row.is_list() {
                         continue;
                     }
                     // The entries: the row's IE, and in it up to two levels of grouped IEs,
                     // each with the table of the last.
-                    let mut chains = vec![(vec![row.ie_type], *inner)];
+                    let mut chains = vec![(vec![row.key], *inner)];
                     for middle in inner.rows {
                         for deeper in tables_of(middle) {
-                            chains.push((vec![row.ie_type, middle.ie_type], deeper));
+                            chains.push((vec![row.key, middle.key], deeper));
                             for last in deeper.rows {
                                 for innermost in tables_of(last) {
-                                    let chain = vec![row.ie_type, middle.ie_type, last.ie_type];
+                                    let chain = vec![row.key, middle.key, last.key];
                                     chains.push((chain, innermost));
                                 }
                             }
@@ -320,12 +320,12 @@ fn a_decoded_message_takes_at_most_196_times_its_octets() {
                         // a value of each of its lists of values, of its fixed octets.
                         let mut leaves = vec![Vec::new(), ie(0, &[])];
                         for row in last.rows.iter().filter(|row| row.is_list()) {
-                            let Some(value) = ie_type_info(row.ie_type) else {
+                            let Some(value) = ie_type_info(row.key) else {
                                 continue;
                             };
                             if value.form != Form::Grouped {
                                 let octets = usize::from(value.fixed.unwrap_or(1));
-                                leaves.push(ie(row.ie_type, &vec![0; octets]));
+                                leaves.push(ie(row.key, &vec![0; octets]));
                             }
                         }
                         for leaf in &leaves {

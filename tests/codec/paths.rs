@@ -1070,7 +1070,7 @@ fn values_hold(
         let Some(row) = rows.find(|row| tree::same_name(row.name, name)) else {
             continue;
         };
-        let info = ie_type_info(row.ie_type).unwrap();
+        let info = ie_type_info(row.key).unwrap();
         let place = format!("{path}/{}", tree::escape(name));
         let entries: Vec<(String, &tree::Value)> = match held {
             tree::Value::Array(list) => list

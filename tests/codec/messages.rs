@@ -38,7 +38,7 @@ fn a_false_length_is_written_and_does_not_decode() {
             assert_eq!(
                 fault,
                 IeFault::Length {
-                    ie_type: 96,
+                    key: 96,
                     length: 40,
                     available: 4
                 }

@@ -109,7 +109,7 @@ impl Base {
             let Some(row) = table.rows.get(usize::from(*row) % table.rows.len().max(1)) else {
                 break;
             };
-            types.push(row.ie_type);
+            types.push(row.key);
             match row.content {
                 Some(content) => table = content,
                 None => break,

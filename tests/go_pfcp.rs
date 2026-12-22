@@ -201,7 +201,7 @@ fn compare_ies(
         }
         (true, false, None) => Some(("frames another IE", "ends")),
         (false, true, _) => match fault {
-            Some(IeFault::Length { ie_type, .. })
+            Some(IeFault::Length { key: ie_type, .. })
                 if theirs[common]["type"].as_u64() == Some(u64::from(ie_type)) =>
             {
                 Some((

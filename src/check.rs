@@ -549,12 +549,12 @@ const WITH_CAUSE: [(&str, u16, CauseValue, usize); 1] =
 
 /// How many IEs of a row a response with the rejection Cause `cause` may have.
 fn with_rejection(table: &str, row: &Row, cause: CauseValue) -> usize {
-    if WITH_REJECTION.contains(&row.ie_type) {
+    if WITH_REJECTION.contains(&row.key) {
         return usize::MAX;
     }
     WITH_CAUSE
         .iter()
-        .find(|(id, ie_type, of, _)| *id == table && *ie_type == row.ie_type && *of == cause)
+        .find(|(id, ie_type, of, _)| *id == table && *ie_type == row.key && *of == cause)
         .map_or(0, |(.., most)| *most)
 }
 
@@ -564,7 +564,7 @@ fn mandatory(row: &Row, context: Context) -> usize {
     let needed = row.on(context.interface).map_or(0, |on| on.needed);
     match context.rejected {
         // The Cause and the Node ID follow their rows; the others may be missing.
-        Some(_) => needed.min(usize::from(matches!(row.ie_type, 19 | 60))),
+        Some(_) => needed.min(usize::from(matches!(row.key, 19 | 60))),
         None => needed,
     }
 }

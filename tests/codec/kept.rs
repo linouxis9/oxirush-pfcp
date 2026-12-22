@@ -225,7 +225,7 @@ fn kept_ies_in_every_row_read_back() {
         let messages = info.table;
         for row in messages.rows {
             for (content, copies) in kinds {
-                let ies: Vec<u8> = (0..copies).flat_map(|_| ie(row.ie_type, content)).collect();
+                let ies: Vec<u8> = (0..copies).flat_map(|_| ie(row.key, content)).collect();
                 read_back(
                     &message(info.message_type, &ies),
                     &format!("{} {} {content:?} x{copies}", messages.name, row.name),
@@ -235,22 +235,18 @@ fn kept_ies_in_every_row_read_back() {
             // The rows of a grouped IE of the message, in it
             for table in IE_TYPES
                 .iter()
-                .filter(|ie_type| ie_type.ie_type == row.ie_type)
+                .filter(|ie_type| ie_type.ie_type == row.key)
                 .flat_map(|ie_type| ie_type.tables)
             {
                 for inner in table.rows {
                     for (content, copies) in kinds {
-                        let inside: Vec<u8> = (0..copies)
-                            .flat_map(|_| ie(inner.ie_type, content))
-                            .collect();
+                        let inside: Vec<u8> =
+                            (0..copies).flat_map(|_| ie(inner.key, content)).collect();
                         let what = format!(
                             "{} {} {} {content:?} x{copies}",
                             messages.name, row.name, inner.name
                         );
-                        read_back(
-                            &message(info.message_type, &ie(row.ie_type, &inside)),
-                            &what,
-                        );
+                        read_back(&message(info.message_type, &ie(row.key, &inside)), &what);
                         checked += 1;
                     }
                 }
@@ -268,7 +264,7 @@ fn kept_ies_in_every_row_read_back() {
         let rows = info.table.rows;
         for other in IE_TYPES
             .iter()
-            .filter(|other| rows.iter().all(|row| row.ie_type != other.ie_type))
+            .filter(|other| rows.iter().all(|row| row.key != other.ie_type))
         {
             if rows
                 .iter()
@@ -295,13 +291,13 @@ fn kept_ies_in_every_row_read_back() {
         for row in info.table.rows {
             for table in IE_TYPES
                 .iter()
-                .filter(|ie_type| ie_type.ie_type == row.ie_type)
+                .filter(|ie_type| ie_type.ie_type == row.key)
                 .flat_map(|ie_type| ie_type.tables)
             {
                 let rows = table.rows;
                 for other in IE_TYPES
                     .iter()
-                    .filter(|other| rows.iter().all(|inner| inner.ie_type != other.ie_type))
+                    .filter(|other| rows.iter().all(|inner| inner.key != other.ie_type))
                 {
                     if rows
                         .iter()
@@ -309,7 +305,7 @@ fn kept_ies_in_every_row_read_back() {
                     {
                         let inside = ie(other.ie_type, &[]);
                         read_back(
-                            &message(info.message_type, &ie(row.ie_type, &inside)),
+                            &message(info.message_type, &ie(row.key, &inside)),
                             &format!("{} {} {}", info.table.name, row.name, other.ie_type),
                         );
                         checked += 1;

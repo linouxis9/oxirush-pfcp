@@ -453,7 +453,7 @@ fn tables() {
                     role.name,
                     role.presence,
                     role.interfaces,
-                    row.ie_type,
+                    row.key,
                     role.repeat,
                     Cell::new(false),
                 ));
@@ -1088,7 +1088,7 @@ fn place(table: &'static Table, id: &str, name: &str, chain: &mut Vec<&'static R
 fn message_at(info: &MessageTypeInfo, chain: &[&Row], beside: &[Vec<u8>]) -> Message<'static> {
     let mut content = beside.concat();
     for above in chain.iter().rev().skip(1) {
-        content = ie(above.ie_type, &content);
+        content = ie(above.key, &content);
     }
     let (kind, header): (u8, &[u8]) = match is_node_related(info.message_type) {
         true => (0x20, &[0, 0, 1, 0]),
@@ -1148,22 +1148,17 @@ fn row_conditions() {
         // message of the IEs `beside` it at its place
         let told = |beside: &[Vec<u8>]| {
             let message = message_at(message, &chain, beside);
-            let excluded = DeviationKind::Excluded {
-                ie_type: row.ie_type,
-            };
+            let excluded = DeviationKind::Excluded { ie_type: row.key };
             let found = message.check(interface).into_iter();
             found.filter(|found| found.kind == excluded).count()
         };
         let fixed = |ie_type: u16| ie_type_info(ie_type).and_then(|info| info.fixed);
-        let own = vec![0u8; usize::from(fixed(row.ie_type).unwrap_or(1)).max(1)];
+        let own = vec![0u8; usize::from(fixed(row.key).unwrap_or(1)).max(1)];
         let (without, with) = match there.split_once(' ') {
             Some(("a", "flag")) => {
                 let mut set = own.clone();
                 set[0] = 1;
-                (
-                    told(&[ie(row.ie_type, &own)]),
-                    told(&[ie(row.ie_type, &set)]),
-                )
+                (told(&[ie(row.key, &own)]), told(&[ie(row.key, &set)]))
             }
             Some((word @ ("with" | "without"), other)) => {
                 let above = chain.iter().rev().nth(1).and_then(|above| above.content);
@@ -1172,11 +1167,10 @@ fn row_conditions() {
                     problems.push(format!("Table {table}, {name}: no row {other:?} beside it"));
                     continue;
                 };
-                let alone = told(&[ie(row.ie_type, &own)]);
+                let alone = told(&[ie(row.key, &own)]);
                 // The other IE, of zeros of a length that decodes as it
-                let both = (1..=32).map(|length| {
-                    told(&[ie(other.ie_type, &vec![0; length]), ie(row.ie_type, &own)])
-                });
+                let both = (1..=32)
+                    .map(|length| told(&[ie(other.key, &vec![0; length]), ie(row.key, &own)]));
                 match word {
                     "with" => (alone, both.min().unwrap_or(1)),
                     _ => (both.max().unwrap_or(0), alone),
@@ -1285,16 +1279,12 @@ fn row_features() {
                 _ => {}
             }
             let kind = match several {
-                true => DeviationKind::Repeated {
-                    ie_type: row.ie_type,
-                },
-                false => DeviationKind::Excluded {
-                    ie_type: row.ie_type,
-                },
+                true => DeviationKind::Repeated { ie_type: row.key },
+                false => DeviationKind::Excluded { ie_type: row.key },
             };
             let lengths = (1..=32).map(|length| {
                 let mut ies = beside.clone();
-                ies.extend(vec![ie(row.ie_type, &vec![0; length]); count]);
+                ies.extend(vec![ie(row.key, &vec![0; length]); count]);
                 let found = message_at(info, &chain, &ies).check_with(interface, &known);
                 let found = found.into_iter();
                 found
@@ -1475,7 +1465,7 @@ fn applicable() -> BTreeMap<&'static str, u8> {
                 continue;
             };
             for row in table.rows {
-                let Some(info) = ie_type_info(row.ie_type) else {
+                let Some(info) = ie_type_info(row.key) else {
                     continue;
                 };
                 for inner in info.tables {
@@ -2074,7 +2064,7 @@ fn notes() {
                 let of = rows
                     .iter()
                     .find(|known| known.name == row)
-                    .and_then(|known| ie_type_info(known.ie_type))
+                    .and_then(|known| ie_type_info(known.key))
                     .map(|info| info.clause);
                 if of != Some(crate_has) {
                     problems.push(format!(
