@@ -15,30 +15,76 @@
    limitations under the License.
 */
 
-//! A PFCP node without I/O. You give it the datagrams that arrive and the current time;
-//! it gives you the datagrams to send, the events, and when to call it next. An SMF, a
-//! UPF and a test tool can each run it in their own socket loop.
+//! A PFCP node without I/O, for an SMF, a UPF or a test tool.
 //!
-//! The node handles:
+//! You give a [`Node`] the datagrams that arrive and the current time. It gives you the
+//! datagrams to send, the events, and the time at which to call it again:
 //!
-//! - delivery (§6.4): sequence numbers, retransmission after T1 up to N1 times, matching
-//!   responses by sequence, peer and type, and answering a retransmitted request again;
-//! - heartbeats (§6.2.2): it answers them from anyone and sends them to associated peers;
-//! - associations (§6.2.6 to §6.2.8) and sessions, including a deletion whose usage
-//!   reports are still to come (§5.2.2.3.1);
-//! - load and overload control (§6.2.3, §6.2.4), with "Loss" throttling, and message
-//!   priority (§6.2.4.5);
-//! - bundled messages (§6.5), when both peers announced BUNDL.
+//! ```no_run
+//! use std::io::ErrorKind;
+//! use std::net::UdpSocket;
+//! use std::time::{Duration, Instant};
 //!
-//! A peer that a dual-stack socket reports at an IPv4-mapped IPv6 address is treated as
-//! its IPv4 address, both when the node receives and when it sends ([`Transmit::to`]).
+//! use oxirush_pfcp::node::{Event, Function, Node, NodeConfig};
+//! use oxirush_pfcp::*;
 //!
-//! The node answers a request by itself only when the specification leaves no choice: a
-//! heartbeat, a request that does not decode, a request from a peer without an
-//! association, and a request for a session that the node does not have. A protocol
-//! error of a peer is an [`Event::Violation`]. You answer every other request with
-//! [`Node::respond`]. A request for a session or an association of another sender, as
-//! another SMF of the same set sends it (§5.22), is marked [`Received::stranger`].
+//! // A UPF that accepts every association
+//! fn main() -> Result<(), Box<dyn std::error::Error>> {
+//!     let id = NodeId::Ipv4([10, 0, 0, 2].into());
+//!     let started = NtpTime::from_unix(1_700_000_000);
+//!     let mut node = Node::new(NodeConfig::new(id.clone(), Function::Up, started));
+//!     let socket = UdpSocket::bind("10.0.0.2:8805")?;
+//!     let clock = Instant::now();
+//!     let mut buffer = vec![0; 65_535];
+//!     loop {
+//!         node.handle_timeout(clock.elapsed());
+//!         while let Some(event) = node.poll_event() {
+//!             if let Event::Request { request, message } = event
+//!                 && let Body::AssociationSetupRequest(_) = message.body
+//!             {
+//!                 let accepted = Cause::new(CauseValue::RequestAccepted);
+//!                 let started = RecoveryTimeStamp::new(started);
+//!                 let answer = AssociationSetupResponse::new(id.clone(), accepted, started);
+//!                 node.respond(clock.elapsed(), &request, answer)?;
+//!             }
+//!         }
+//!         while let Some(datagram) = node.poll_transmit() {
+//!             socket.send_to(&datagram.octets, datagram.to)?;
+//!         }
+//!         // Wait for a datagram, or until the next timer. A socket refuses a wait of 0
+//!         let wait = node.poll_timeout().map(|at| at.saturating_sub(clock.elapsed()));
+//!         socket.set_read_timeout(wait.map(|wait| wait.max(Duration::from_millis(1))))?;
+//!         match socket.recv_from(&mut buffer) {
+//!             Ok((length, from)) => {
+//!                 node.handle_datagram(clock.elapsed(), from, &buffer[..length]);
+//!             }
+//!             Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+//!             Err(error) => return Err(error.into()),
+//!         }
+//!     }
+//! }
+//! ```
+//!
+//! The current time is a [`Duration`] since a start that you choose. It must not go back.
+//!
+//! # What the node does
+//!
+//! - It assigns sequence numbers, retransmits requests, and matches responses (§6.4).
+//! - It answers a retransmitted request with the first answer.
+//! - It answers heartbeats, and sends them to associated peers (§6.2.2).
+//! - It tracks associations and sessions (§6.2.6 to §6.2.8, §6.3).
+//! - It tracks the load and the overload of its peers, and holds requests back for an
+//!   overloaded peer (§6.2.3, §6.2.4).
+//! - It reads bundled messages, if both peers support them (§6.5).
+//!
+//! # What the node answers for you
+//!
+//! - A heartbeat.
+//! - A request that does not decode.
+//! - A session request from a peer without an association.
+//! - A request for a session that the node does not have.
+//!
+//! Every other request is an [`Event::Request`]. Answer it with [`Node::respond`].
 
 mod controls;
 mod delivery;
@@ -70,63 +116,81 @@ use peers::{Heartbeats, key_of, peer_key};
 use state::{Answers, Digest, Features, Recovery, Sessions, SetOf};
 pub use state::{Association, Session};
 
-/// The function of the node: it sets up sessions, or it has them set up.
+/// The role of a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Function {
-    /// A CP function: an SMF, an SGW-C, a PGW-C, a TDF-C.
+    /// A CP function, such as an SMF, SGW-C or PGW-C. It creates sessions.
     Cp,
-    /// A UP function: a UPF, an SGW-U, a PGW-U, a TDF-U.
+    /// A UP function, such as a UPF, SGW-U or PGW-U.
     Up,
 }
 
-/// What a node is.
+/// The configuration of a [`Node`].
 #[derive(Debug, Clone)]
 pub struct NodeConfig {
-    /// Its Node ID, in the answers that the node writes itself.
+    /// The Node ID, for the answers that the node writes itself.
     pub node_id: OwnedNodeId,
-    /// Its function.
+    /// The role of the node.
     pub function: Function,
-    /// When it started, as the Recovery Time Stamp has it (§8.2.65).
+    /// The time at which the node started (§8.2.65).
     pub recovery_time_stamp: NtpTime,
-    /// T1, after which a request is sent again (§6.4): 1 ms at least.
+    /// The time to wait for a response before the request is sent again: T1 (§6.4). At least
+    /// 1 ms.
     pub t1: Duration,
-    /// N1, how many times a request is sent again (§6.4).
+    /// How often a request is sent again: N1 (§6.4).
     pub n1: u8,
-    /// How often each associated peer gets a Heartbeat Request: `None` for never, 1 ms
-    /// at least.
+    /// The time between two heartbeats to an associated peer. At least 1 ms. `None` sends none.
     pub heartbeat: Option<Duration>,
-    /// How long the node keeps an answer for its retransmissions, a request for the
-    /// caller's answer, a finished request to tell a late response, and a deleted session
-    /// for its last usage reports ([`Event::SessionEnded`]).
+    /// How long the node remembers a finished exchange.
+    ///
+    /// It applies to an answer, for retransmissions of its request; to a request that you have
+    /// not answered; to a request of the node, to recognize a late response; and to a deleted
+    /// session that waits for its last usage reports ([`Event::SessionEnded`]).
     pub keep: Duration,
-    /// The priority of a request that has none (§6.2.4.5.2): 0 the highest, to 15.
+    /// The priority of a message that has none, from 0 (the highest) to 15 (§6.2.4.5.2).
     pub default_priority: u8,
-    /// Throttle the session requests to an overloaded peer (§6.2.4.4).
+    /// Whether the node drops some of its session requests to an overloaded peer (§6.2.4.4).
     pub throttling: bool,
-    /// The priorities, from 0 up to this one, of the requests that throttling spares
-    /// while it can (§6.2.4.5.1): `None` for none.
+    /// Throttling drops requests of priority 0 up to this one last (§6.2.4.5.1). `None` treats
+    /// all priorities alike.
     pub priority_up_to: Option<u8>,
-    /// How many requests of the peers, and Recovery Time Stamps of addresses without an
-    /// association, the node keeps: beyond, its own rejections go first, then the oldest
-    /// answers, and a request that finds every place waiting is dropped
-    /// ([`Node::counters`]).
+    /// How many requests of peers the node remembers.
+    ///
+    /// If the node is full, it forgets its oldest answers for a new request. If all requests
+    /// still wait for your answer, it drops the new one. [`Node::counters`] counts both. The
+    /// node also remembers the Recovery Time Stamps of this many peers without an association.
     pub capacity: usize,
-    /// The port of the node's own requests to a peer (§4.2.2): 8805, and a peer is its IP
-    /// address. `None` for the port of the peer's request, as in a test: a peer is then
-    /// its address and port.
+    /// The port of the peers.
+    ///
+    /// - `Some(8805)`, the default: heartbeats and session requests go to this port. The node
+    ///   identifies a peer by its IP address.
+    /// - `None`: they go to the port that the peer used. The node identifies a peer by its
+    ///   address and port. Use it for tests with several nodes on one address.
     pub request_port: Option<u16>,
-    /// How many requests of hosts without an association wait for their answer at once:
-    /// beyond, one is dropped unread ([`Counters::refused`]). A session request from the
-    /// address of its session's F-SEID, or from the peer of an adopted session, is not
-    /// one of them.
+    /// How many requests from hosts without an association can wait for your answer at once.
+    ///
+    /// The node drops the others ([`Counters::refused`]). Session requests of an existing
+    /// session do not count.
     pub strangers: usize,
 }
 
 impl NodeConfig {
-    /// A node of `node_id`: T1 of 3 s, N1 of 3, a heartbeat every 60 s, answers kept for
-    /// 24 s, default priority 8, throttling on, no priority spared, room for 65,536
-    /// requests of the peers and 16 of hosts without an association, and requests to port
-    /// 8805.
+    /// Creates a configuration with these defaults:
+    ///
+    /// | Field | Default |
+    /// |-------|---------|
+    /// | `t1` | 3 s |
+    /// | `n1` | 3 |
+    /// | `heartbeat` | Every 60 s |
+    /// | `keep` | 24 s |
+    /// | `default_priority` | 8 |
+    /// | `throttling` | `true` |
+    /// | `priority_up_to` | `None` |
+    /// | `capacity` | 65,536 |
+    /// | `request_port` | 8805 |
+    /// | `strangers` | 16 |
+    ///
+    /// `recovery_time_stamp` is the time at which the node started.
     pub fn new(node_id: NodeId<'_>, function: Function, recovery_time_stamp: NtpTime) -> Self {
         Self {
             node_id: node_id.into_owned(),
@@ -146,23 +210,24 @@ impl NodeConfig {
     }
 }
 
-/// The UDP port of PFCP (§4.2.2).
+/// The UDP port of PFCP.
 pub const PORT: u16 = 8805;
 
 /// A datagram to send.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Transmit {
-    /// To whom: an IPv4 peer by its IPv4 address, which a socket of both families sends to
-    /// at its IPv4-mapped address.
+    /// The destination. It is an IPv4 address for an IPv4 peer. An IPv6 socket needs the
+    /// IPv4-mapped address ([`Ipv4Addr::to_ipv6_mapped`](core::net::Ipv4Addr::to_ipv6_mapped)).
     pub to: SocketAddr,
-    /// Its priority: 0 the highest.
+    /// The priority, from 0 (the highest) to 15.
     pub priority: u8,
-    /// The datagram.
+    /// The octets.
     pub octets: Datagram,
 }
 
-/// The octets of a datagram or of a message: `Debug` prints their number alone, as they
-/// may hold a key.
+/// The octets of a datagram or of a message.
+///
+/// They can contain a key, so `Debug` prints only their number.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct Datagram(pub Vec<u8>);
 
@@ -185,59 +250,60 @@ impl From<Vec<u8>> for Datagram {
     }
 }
 
-/// What the node dropped to bound what it keeps of its peers' requests (§6.4), since it
-/// started.
+/// What a node dropped to limit its memory, since it started.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Counters {
-    /// Answers that went before `keep`, for a new request that found the node full: a
-    /// retransmission of their request comes again as a new request.
+    /// Answers that the node forgot before [`NodeConfig::keep`], to make room. If the peer sends
+    /// such a request again, you get it again.
     pub evicted: u64,
-    /// Requests dropped unanswered, for a node full of requests that wait for their
-    /// answer: the peer sends them again.
+    /// Requests that the node dropped because too many wait for your answer. The peer sends them
+    /// again.
     pub refused: u64,
 }
 
-/// A request that the node sends, until its response or its timeout.
+/// Identifies a request that the node sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RequestId(pub u64);
 
-/// A request that the node received, which [`Node::respond`] answers.
+/// A request that the node received. Pass it to [`Node::respond`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Received {
-    /// From whom.
+    /// The sender.
     pub from: SocketAddr,
-    /// Its message type.
+    /// The message type.
     pub message_type: u8,
-    /// Its sequence number, which the response copies.
+    /// The sequence number. The response has the same one.
     pub sequence: u32,
-    /// The priority that it says (§6.2.4.5.2), which the response then says too: the
-    /// answer of one that says none goes at the node's default priority.
+    /// The priority in the header, if any (§6.2.4.5.2). The response has the same one.
     pub priority: Option<u8>,
-    /// The SEID of its header: the local SEID of its session when it came. Its answer goes
-    /// to that session, wherever it moved since, while it lasts.
+    /// The SEID in the header: the local SEID of the session.
     pub seid: Option<u64>,
-    /// The SEID of the peer's F-SEID, of an establishment.
+    /// The SEID that the peer chose, in an establishment.
     pub peer_seid: Option<u64>,
-    /// The Node ID that it carries.
+    /// The Node ID in the request, if any.
     pub node_id: Option<OwnedNodeId>,
-    /// The mark of the session of `seid` when it came.
+    /// The mark of the session of `seid` when the request came.
     pub(crate) mark: Option<u64>,
-    /// What an answer that accepts it changes.
+    /// What changes if you accept the request.
     pub(crate) effect: Effect,
-    /// It names a session or an association that is not its sender's, as another SMF of a
-    /// set does (§5.22): a modification or deletion of another peer's session, an update
-    /// or release of another peer's association, or a report of SEID 0 that hands a
-    /// session over ([`Node::adopt_session`]). The caller takes or rejects it; accepted, a
-    /// modification gives the session to the sender's association.
+    /// Whether the request is for a session or an association of another peer (§5.22).
+    ///
+    /// Another SMF of an SMF set can send such a request:
+    ///
+    /// - a modification or deletion of a session of another peer;
+    /// - an update or release of an association of another peer;
+    /// - a report with SEID 0, which hands a session over ([`Node::adopt_session`]).
+    ///
+    /// You accept or reject it. If you accept a modification, the session moves to the
+    /// association of the sender.
     pub stranger: bool,
-    /// The request, of all that the node gave the caller.
+    /// The number of the request, over all that the node gave out.
     pub(crate) id: u64,
 }
 
 impl Received {
-    /// The request as one of the session of `local_seid`, which its answer goes to: one of
-    /// SEID 0 that hands a session over (§5.22.2), and `None` for another.
+    /// The same request with `local_seid`, if it hands a session over (§5.22.2).
     pub(crate) fn of_session(&self, local_seid: u64) -> Option<Self> {
         (self.message_type == 56 && self.seid == Some(0)).then(|| Self {
             seid: Some(local_seid),
@@ -246,29 +312,28 @@ impl Received {
     }
 }
 
-/// How a response goes, for a probe that breaks §6.4 on purpose.
+/// What happens to a response of [`Node::respond_message`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Delivery {
-    /// Sent, and kept for the retransmissions of the request.
+    /// Sends it, and keeps it for retransmissions of the request.
     Send,
-    /// Kept for the retransmissions, and not sent: the first one is lost.
+    /// Keeps it for retransmissions, but does not send it. This simulates a lost response.
     CacheOnly,
-    /// Neither sent nor kept, and without effect on the node: a responder that lost its
-    /// state, which takes a retransmission of the request as a new request.
+    /// Does nothing with it, and forgets the request. A retransmission then arrives as a new
+    /// request. This simulates a peer that lost its state.
     Forget,
 }
 
-/// Why a request of the node ends without its response.
+/// Why a request of the node ended without a usable response.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Failure {
-    /// No response after N1 retransmissions (§6.4).
+    /// No response came, although the request was sent again N1 times (§6.4).
     Timeout,
-    /// The peer answered with a Version Not Supported Response (§7.6.2), whose sequence
-    /// number says nothing (§7.2.2.2): every request to the peer fails with it.
+    /// The peer does not support version 1 of PFCP (§7.6.2). Every outstanding request to it
+    /// fails.
     VersionNotSupported,
-    /// The response does not decode (§7.6.1, §7.6.3, §7.6.7): the node stops sending the
-    /// request again, and the caller has the error.
+    /// The response does not decode.
     Malformed(crate::Error),
 }
 
@@ -285,260 +350,266 @@ impl core::fmt::Display for Failure {
     }
 }
 
-/// What a peer does that its clause does not let it, as the node sees it.
+/// How a peer broke the protocol ([`Event::Violation`]).
+///
+/// The node discards the message, unless the kind says something else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ViolationKind {
-    /// A response to a request that already had its response: discarded (§6.4).
+    /// A second response to a request (§6.4).
     DuplicateResponse,
-    /// A response to no request of the node: discarded (§6.4, §7.6.5).
+    /// A response with a sequence number that no request of the node has (§6.4).
     UnknownSequence,
-    /// A response to a request that the node gave up: discarded.
+    /// A response to a request that the node gave up.
     LateResponse,
-    /// A response with the sequence number of a request to another peer: discarded.
+    /// A response from another peer than the one that got the request.
     WrongPeer,
-    /// A response of another type than the request's: discarded (§7.6.5).
+    /// A response of another type than the request needs (§7.6.5).
     WrongResponseType,
-    /// A request with the sequence number of one that is not answered yet, and another
-    /// length or another digest of its octets (§6.4): discarded. The digest is an
-    /// unkeyed 64-bit hash: two requests that differ by accident have one digest with odds
-    /// of 2^-64, but a sender that knows the first request can make another with its
-    /// digest, which the node takes for a retransmission.
+    /// A request with the sequence number of an earlier request, but with other octets (§6.4).
+    /// The earlier one still waits for its answer.
+    ///
+    /// The node compares the length and a 64-bit hash without a key. A sender can create two
+    /// requests with the same hash, which the node then takes for the same request.
     ChangedRetransmission,
-    /// A message of a type that Table 7.3-1 does not have: discarded (§7.6.4).
+    /// A message type that PFCP does not have (§7.6.4).
     UnknownMessage,
-    /// A request that the function of the node does not receive, as a CP function an
-    /// establishment: discarded (§7.6.5).
+    /// A request that a node of this [`Function`] does not receive, such as an establishment
+    /// at a CP function (§7.6.5).
     WrongDirection,
-    /// A session or node request of a host without an association (§6.2.6), of no session
-    /// of the node: answered "No established PFCP Association".
+    /// A session or node request from a host without an association (§6.2.6).
+    ///
+    /// The node answers "No established PFCP Association".
     SessionWithoutAssociation,
-    /// A session request of a SEID that is of no established session of the peer:
-    /// answered with "Session context not found" (§7.2.2.4.2).
+    /// A session request with a SEID of no session of the peer (§7.2.2.4.2).
+    ///
+    /// The node answers "Session context not found".
     UnknownSeid,
-    /// An association update or release of a Node ID of no association: answered "No
-    /// established PFCP Association" (§6.2.7, §6.2.8).
+    /// An update or release of an association that does not exist (§6.2.7, §6.2.8).
+    ///
+    /// The node answers "No established PFCP Association".
     UnknownNode,
-    /// Load control information of a sequence number that the node has, with other
-    /// values, or of a new one with the same values (§6.2.3.3.2).
+    /// Load control information with a known sequence number and other values, or with a new
+    /// number and the same values (§6.2.3.3.2).
+    ///
+    /// The node processes the rest of the message.
     LoadControlSequence,
-    /// Overload control information of a sequence number that the node has, with other
-    /// values (§6.2.4.3.2.1). A new number with the same values extends the period of
-    /// validity, as NOTE 1 has it.
+    /// Overload control information with a known sequence number and other values
+    /// (§6.2.4.3.2.1).
+    ///
+    /// The node processes the rest of the message.
     OverloadControlSequence,
-    /// A node related message bundled with others (§6.5): discarded.
+    /// A node message, such as a heartbeat, bundled with other messages (§6.5).
     BundledNodeMessage,
-    /// A session message bundled with those of another address of the node's F-SEIDs
-    /// (§6.5): discarded.
+    /// A session message bundled with messages for another address of the node (§6.5).
     BundledPeers,
-    /// Messages bundled by a host of no association, naming no session of one (§6.5):
-    /// discarded.
+    /// Bundled messages from a host without an association or session (§6.5).
     BundledWithoutAssociation,
-    /// Messages bundled by a peer when it or the node did not announce BUNDL in their
-    /// association messages (§6.5): discarded.
+    /// Bundled messages, although one side did not announce the feature BUNDL (§6.5).
     BundlingNotAgreed,
-    /// A peer's SEID of 0, which is of no session (§7.2.2.4.2): an establishment that gives
-    /// it is answered "Mandatory IE incorrect", and nothing moves a session to it.
+    /// The peer chose SEID 0, which no session can have (§7.2.2.4.2).
+    ///
+    /// The node answers such an establishment with "Mandatory IE incorrect".
     SeidZero,
     /// A heartbeat or an establishment has an earlier Recovery Time Stamp than the last one
-    /// of its PFCP entity. The node discards it, as TS 23.007 §19A says.
+    /// from the same PFCP entity (TS 23.007 §19A).
     ///
-    /// One such message is an old one that came late. If they go on, the peer restarted and
-    /// its clock went back. The network is not lost, but the node discards every heartbeat of
-    /// the peer, and [`Event::PeerDown`] follows. The node takes the messages of the peer
-    /// again after a new association.
+    /// A single one is an old message that came late. If they go on, the peer restarted and
+    /// its clock went back. The network works, but the node discards every heartbeat of the
+    /// peer, and [`Event::PeerDown`] follows. A new association ends this.
     ///
     /// Only a peer with an association or a session causes this.
     EarlierRecoveryTimeStamp {
-        /// The stamp of the message.
+        /// The stamp in the message.
         received: NtpTime,
-        /// The last stamp of the entity.
+        /// The last stamp.
         known: NtpTime,
     },
 }
 
-/// Whose load or overload control information the node keeps (§6.2.3.3.1, §6.2.4.3.1).
+/// Which part of a peer load or overload control information is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ControlScope {
-    /// Of the Node ID of an association.
+    /// The whole peer, by its Node ID (§6.2.3.3.1).
     Node(OwnedNodeId),
-    /// Of the address of a UP F-SEID, on port 0 for a node of a
-    /// [`NodeConfig::request_port`].
+    /// One address of a UP function (§6.2.4.3.1). The port is 0, unless
+    /// [`NodeConfig::request_port`] is `None`.
     Address(SocketAddr),
 }
 
-/// Something the caller is told.
+/// Something that happened, from [`Node::poll_event`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Event {
-    /// A request to answer with [`Node::respond`]: not a Heartbeat Request, which the
-    /// node answers.
+    /// A request of a peer. Answer it with [`Node::respond`].
     Request {
-        /// What to answer.
+        /// The request to pass to [`Node::respond`].
         request: Received,
-        /// The request.
+        /// The message.
         message: OwnedMessage,
     },
-    /// The response to a request of the caller.
+    /// The response to a request of yours.
     Response {
         /// The request.
         request: RequestId,
         /// The response.
         message: OwnedMessage,
     },
-    /// A request of the caller that ends without its response. An establishment that
-    /// fails or is cancelled takes its local SEID with it.
+    /// A request of yours ended without a usable response.
+    ///
+    /// If it was an establishment, its local SEID is free again.
     Failed {
         /// The request.
         request: RequestId,
-        /// To whom it went.
+        /// The peer.
         to: SocketAddr,
-        /// Why.
+        /// The reason.
         failure: Failure,
     },
-    /// An association, set up by a successful Association Setup.
+    /// A new association with a peer (§6.2.6).
     ///
-    /// The node forgets the load, the overload and the Recovery Time Stamp that it knew of
-    /// the peer.
+    /// The node forgets the load, the overload and the Recovery Time Stamp of the peer.
     Associated {
         /// The peer.
         peer: SocketAddr,
-        /// Its Node ID.
+        /// The Node ID of the peer.
         node_id: OwnedNodeId,
-        /// It replaces an association of the same Node ID (§6.2.6.2.2). The peer may have
-        /// restarted: on a CP function, the caller ends the old sessions
-        /// ([`Node::end_sessions_of`]).
+        /// Whether it replaces an association of the same Node ID (§6.2.6.2.2).
+        ///
+        /// The peer may have restarted. As a CP function, end the old sessions with
+        /// [`Node::end_sessions_of`].
         replaced: bool,
-        /// The local SEIDs of the sessions of the association that it replaces, which
-        /// end with it on a UP function: those that the PFCP Session Retention Information
-        /// of the request does not keep (§6.2.6.2.2).
+        /// The local SEIDs of the sessions that ended with the old association.
+        ///
+        /// This is for a UP function. It does not list the sessions that the request asked to keep
+        /// (PFCP Session Retention Information).
         sessions: Vec<u64>,
     },
-    /// An association ended by a successful Association Release, or by
-    /// [`Node::end_association`], with its sessions.
+    /// An association ended, with its sessions.
+    ///
+    /// The reason is an Association Release, or [`Node::end_association`].
     Released {
-        /// The peer's Node ID.
+        /// The Node ID of the peer.
         node_id: OwnedNodeId,
-        /// The local SEIDs of the sessions that ended with it (§6.2.8).
+        /// The local SEIDs of the sessions that ended (§6.2.8).
         sessions: Vec<u64>,
-        /// The local SEIDs of its sessions that its SMF set keeps, when both the node and
-        /// the peer announced MPAS in their association messages (§6.2.8): on a UP function
-        /// those that another association of the set takes, on a CP function all of them,
-        /// which the caller ends unless another association of the set with the UP
-        /// function remains.
+        /// The local SEIDs of the sessions that did not end, because the peer is part of an SMF set
+        /// and both sides announced the feature MPAS (§6.2.8).
+        ///
+        /// - As a UP function: another association of the set has these sessions now.
+        /// - As a CP function: these are all sessions of the association. End them, unless another
+        ///   SMF of the set still has an association with the UP function.
         kept: Vec<u64>,
     },
-    /// A PFCP entity restarted: a heartbeat or an establishment has a later Recovery Time
-    /// Stamp than the last one (TS 23.007 §19A).
+    /// A peer restarted: a heartbeat or an establishment has a later Recovery Time Stamp than
+    /// the last one (TS 23.007 §19A).
     ///
-    /// The node forgets the load and the overload of the entity. The caller ends its
-    /// sessions ([`Node::end_sessions_of`]).
+    /// End its sessions with [`Node::end_sessions_of`]. The node forgets its load and overload.
     ///
-    /// An association setup does not cause this event, whatever its Recovery Time Stamp:
-    /// see `replaced` of [`Event::Associated`]. Nor does an earlier stamp, of a peer whose
-    /// clock went back: see [`ViolationKind::EarlierRecoveryTimeStamp`].
+    /// Two cases do not cause this event:
+    ///
+    /// - An association setup, whatever its stamp. See `replaced` of [`Event::Associated`].
+    /// - A peer whose clock went back. See [`ViolationKind::EarlierRecoveryTimeStamp`].
     PeerRestarted {
-        /// The address of the entity: the Source IP Address of the heartbeat, the address
-        /// of the CP F-SEID of the establishment, or else the sender. It can differ from
-        /// the address of the association.
+        /// The address of the PFCP entity that restarted.
+        ///
+        /// It is the Source IP Address of the heartbeat or the address in the CP F-SEID of the
+        /// establishment, if there is one. Otherwise it is the sender. It can differ from the
+        /// address of the association.
         peer: SocketAddr,
-        /// Its new Recovery Time Stamp.
+        /// The new stamp.
         recovery_time_stamp: NtpTime,
     },
-    /// A peer that answered none of N1 retransmissions of a Heartbeat Request.
+    /// A peer did not answer a heartbeat, although it was sent again N1 times.
     ///
-    /// The peer can be alive. If it restarted and its clock went back, the node discards its
-    /// answers, and reports each as [`ViolationKind::EarlierRecoveryTimeStamp`] before this
-    /// event. A new association ends that.
+    /// Check for a [`ViolationKind::EarlierRecoveryTimeStamp`] of the peer before this event. If
+    /// there is one, the peer answers, but its clock went back at a restart. A new association
+    /// ends this.
     PeerDown {
         /// The peer.
         peer: SocketAddr,
     },
-    /// An overload whose period of validity ended (§6.2.4.3.2).
+    /// The overload that a peer announced is over (§6.2.4.3.2).
     OverloadEnded {
-        /// The peer that sent it.
+        /// The peer.
         peer: SocketAddr,
     },
-    /// A session whose deletion waited for the UP function's last usage reports
-    /// (§5.2.2.3.1), which the node ended `keep` after the last message of it, without the
-    /// report of PSDBU that ends it otherwise. The caller ends one sooner, when it has the
-    /// number of reports that the Additional Usage Reports Information of the deletion's
-    /// response said, with [`Node::end_session`].
+    /// A deleted session ended without its last usage reports.
+    ///
+    /// A UP function can send reports after the response to a deletion (§5.2.2.3.1). The node
+    /// keeps the session for them until [`NodeConfig::keep`] after its last message. Call
+    /// [`Node::end_session`] to end it earlier, once you have all reports.
     SessionEnded {
-        /// Its local SEID.
+        /// The local SEID of the session.
         local_seid: u64,
     },
-    /// A peer's retransmission of a request that the node holds (§6.4): one that waits
-    /// for the caller's answer, which the node does not give the caller again, or one that
-    /// has its answer, the caller's or a rejection of the node's own, which the node sent
-    /// again. A Heartbeat Request is answered from the state, and held by nothing. A
-    /// retransmission is a request of the sequence number, length and digest of one that
-    /// the node holds: the digest is an unkeyed 64-bit hash, so a sender that knows the
-    /// first request can make another that the node takes for it, and answers with the
-    /// first answer.
+    /// A peer sent a request again (§6.4).
+    ///
+    /// You do not get the request again. If it has an answer, the node sent the answer again.
+    /// A heartbeat does not cause this event.
     Retransmission {
         /// The peer.
         from: SocketAddr,
         /// The sequence number of the request.
         sequence: u32,
-        /// Whether the node sent the answer that it keeps.
+        /// Whether the node sent the answer again.
         answered: bool,
     },
-    /// What a peer did wrong, and its octets.
+    /// A peer broke the protocol.
     Violation {
         /// The peer.
         from: SocketAddr,
-        /// What.
+        /// What it did.
         kind: ViolationKind,
         /// The message.
         octets: Datagram,
     },
-    /// A message that does not decode, or of another version: the node answered a request
-    /// that it could (§7.6.2, §7.6.3, §7.6.7), and a response ended its request with
-    /// [`Event::Failed`].
+    /// A message does not decode, or has another version of PFCP.
+    ///
+    /// The node answers such a request where the specification has an answer for it (§7.6.2,
+    /// §7.6.3, §7.6.7). If it is a response, the request ends with [`Event::Failed`].
     Malformed {
         /// The peer.
         from: SocketAddr,
-        /// Why.
+        /// The error.
         error: crate::Error,
     },
 }
 
-/// Why the node does not send a request, or an answer.
+/// Why the node did not send a request or an answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NodeError {
-    /// A session request to a peer without an association (§6.2.6.2.1).
+    /// A session request needs an association with the peer (§6.2.6.2.1).
     NoAssociation,
-    /// A session request to a session that the node does not have.
+    /// The node does not have the session.
     NoSession,
-    /// The "Loss" algorithm drops it, for the overload of the peer (§6.2.4.4).
+    /// The node dropped the request because the peer is overloaded (§6.2.4.4).
     Throttled,
-    /// It is no request.
+    /// The message is not a request.
     NotARequest,
-    /// A request that the function of the node does not send, as a UP function an
-    /// establishment (§7.6.5).
+    /// A node of this [`Function`] does not send such a request, for example an establishment
+    /// from a UP function (§7.6.5).
     WrongDirection,
-    /// Every sequence number is outstanding, reserved or recent.
+    /// No sequence number is free.
     NoSequence,
-    /// An answer to a request that has one already (§6.4): of the node's, or one that ended
-    /// it as its peer read it, as the response that a bundle carried, or a Version Not
-    /// Supported Response (§6.5, §7.2.1A).
+    /// The request already has an answer (§6.4).
     Answered,
-    /// An answer to a request that the node no longer keeps: it is older than `keep`, the
-    /// caller forgot it, or the peer restarted after the answer.
+    /// The node no longer keeps the request.
+    ///
+    /// It is older than [`NodeConfig::keep`], you forgot it, or the peer restarted after the
+    /// answer.
     Forgotten,
-    /// An answer of another type than the response of the request.
+    /// The answer has another type than the request needs.
     WrongResponse,
-    /// An establishment, or its answer, of a local SEID that another session or
-    /// establishment has.
+    /// Another session or establishment has the local SEID.
     SeidInUse,
-    /// A local SEID of 0, which says that the peer's is not known (§7.2.2.4.2).
+    /// The local SEID is 0, which no session can have (§7.2.2.4.2).
     SeidZero,
-    /// An answer as one of a session to a request that hands no session over: a Session
-    /// Report Request of SEID 0 does (§5.22.2).
+    /// The request does not hand a session over. Only a Session Report Request with SEID 0 does
+    /// (§5.22.2).
     NotAHandover,
-    /// It does not encode.
+    /// The message cannot be encoded.
     Encode(crate::Error),
 }
 
@@ -588,8 +659,7 @@ impl From<crate::Error> for NodeError {
     }
 }
 
-/// Whether a function sends requests of `message_type` (§6.2, §6.3): heartbeats,
-/// association setups and updates and session set deletions both ways, the rest one way.
+/// Whether a function sends requests of `message_type` (§6.2, §6.3).
 fn sends(function: Function, message_type: u8) -> bool {
     match message_type {
         1 | 5 | 7 | 14 => true,
@@ -599,9 +669,10 @@ fn sends(function: Function, message_type: u8) -> bool {
     }
 }
 
-/// An address as the node takes it: an IPv4-mapped IPv6 address, which a socket of both
-/// families gives an IPv4 peer, is the IPv4 address (RFC 4291 §2.5.5.2), as the node
-/// compares it with the addresses of the F-SEIDs and the Node IDs.
+/// Turns an IPv4-mapped IPv6 address into its IPv4 address (RFC 4291 §2.5.5.2).
+///
+/// A socket for both families returns such addresses, but F-SEIDs and Node IDs do not have
+/// them.
 fn canonical(address: SocketAddr) -> SocketAddr {
     match address {
         SocketAddr::V6(v6) => match v6.ip().to_ipv4_mapped() {
@@ -612,15 +683,13 @@ fn canonical(address: SocketAddr) -> SocketAddr {
     }
 }
 
-/// The peer of `from` whose F-SEID has `fseid`: its address of the family of `from`, on
-/// the port of `from` (§5.6.2).
+/// The peer with the F-SEID `fseid`, on the port of `from` (§5.6.2).
 fn fseid_peer(from: SocketAddr, fseid: &FSeid) -> SocketAddr {
     let address = fseid_address(from, fseid);
     SocketAddr::new(address.unwrap_or(from.ip()), from.port())
 }
 
-/// The address of `fseid` of the family of `peer`: where `peer` sends the messages of its
-/// session.
+/// The address of `fseid` that has the address family of `peer`.
 fn fseid_address(peer: SocketAddr, fseid: &FSeid) -> Option<IpAddr> {
     match peer.ip() {
         IpAddr::V4(_) => fseid.ipv4.map(IpAddr::V4),
@@ -628,7 +697,7 @@ fn fseid_address(peer: SocketAddr, fseid: &FSeid) -> Option<IpAddr> {
     }
 }
 
-/// A PFCP entity on one local endpoint.
+/// A PFCP node without I/O. See the [module](self) for an example.
 #[derive(Debug)]
 pub struct Node {
     config: NodeConfig,
@@ -639,19 +708,18 @@ pub struct Node {
     next_mark: u64,
     reserved: BTreeSet<u32>,
     outstanding: BTreeMap<u32, Outstanding>,
-    /// The sequence number of each outstanding request, and the peers that have a
-    /// heartbeat of the node's outstanding.
+    /// The sequence number of each outstanding request.
     ids: BTreeMap<RequestId, u32>,
+    /// The peers that have not answered the last heartbeat yet.
     beating: BTreeSet<SocketAddr>,
-    /// The retransmissions, by when they are due.
+    /// The retransmissions, by time.
     deadlines: BTreeSet<(Duration, u32)>,
-    /// The requests that had their response, or that the node gave up, until `keep`:
-    /// (sequence, peer) to (when they go, given up), and by when they go.
+    /// The requests that ended, until `keep`: when to forget them, and whether the node gave up.
     finished: BTreeMap<(u32, SocketAddr), (Duration, bool)>,
     finishing: BTreeSet<(Duration, u32, SocketAddr)>,
     answers: Answers,
     associations: BTreeMap<Vec<u8>, Association>,
-    /// The association of each peer, as [`Node::same_peer`] tells them apart.
+    /// The association of each peer ([`Node::same_peer`]).
     by_peer: BTreeMap<SocketAddr, Vec<u8>>,
     sessions: Sessions,
     /// The Recovery Time Stamp of each PFCP entity, by its address as [`Node::same_peer`]
@@ -664,20 +732,18 @@ pub struct Node {
     heartbeats: Heartbeats,
     load: BTreeMap<Scope, LoadControl>,
     overload: Overloads,
-    /// The peers, as the node tells them apart, whose load and overload of their address
-    /// go unless a session or an association of theirs remains.
+    /// Peers whose load and overload go, unless a session or an association with them remains.
     orphans: BTreeSet<SocketAddr>,
-    /// The features of its function that the node last announced, in an association setup
-    /// or update of its own: those that it bundles with the peers of adopted sessions by.
+    /// The features that the node last announced, for the peers of adopted sessions.
     features: Features,
-    /// The features of a function that announced none, which [`Node::known`] lends.
+    /// What [`Node::known`] returns for a function that announced no features.
     blank: (crate::UpFunctionFeatures, crate::CpFunctionFeatures),
     transmits: [VecDeque<Transmit>; 16],
     events: VecDeque<Event>,
 }
 
 impl Node {
-    /// A node, with nothing outstanding.
+    /// Creates a node without associations or sessions.
     pub fn new(mut config: NodeConfig) -> Self {
         // A time of zero would send each retransmission, or heartbeat, at once.
         const LEAST: Duration = Duration::from_millis(1);
@@ -716,24 +782,24 @@ impl Node {
         }
     }
 
-    /// What the node is.
+    /// Returns the configuration.
     pub fn config(&self) -> &NodeConfig {
         &self.config
     }
 
-    /// The priority of the answer to `request`: its own, or the default (§6.2.4.5.2).
+    /// The priority of the answer to `request` (§6.2.4.5.2).
     fn priority_of(&self, request: &Received) -> u8 {
         request.priority.unwrap_or(self.config.default_priority)
     }
 
-    /// A fresh mark for a session the node creates.
+    /// A new mark for a session.
     fn mark(&mut self) -> u64 {
         let mark = self.next_mark;
         self.next_mark = self.next_mark.wrapping_add(1);
         mark
     }
 
-    /// What the node dropped to bound what it keeps.
+    /// Returns what the node dropped to limit its memory.
     pub fn counters(&self) -> Counters {
         Counters {
             evicted: self.answers.evicted,
@@ -741,19 +807,19 @@ impl Node {
         }
     }
 
-    /// The next datagram to send: those of the highest priority first.
+    /// Returns the next datagram to send, by priority. Call it until it returns `None`.
     pub fn poll_transmit(&mut self) -> Option<Transmit> {
         self.transmits.iter_mut().find_map(VecDeque::pop_front)
     }
 
-    /// The next event.
+    /// Returns the next event. Call it until it returns `None`.
     pub fn poll_event(&mut self) -> Option<Event> {
         self.events.pop_front()
     }
 
-    /// When [`handle_timeout`](Self::handle_timeout) is next due: a retransmission, a
-    /// heartbeat, the end of an overload, or of a session whose deletion waits for its last
-    /// usage reports.
+    /// Returns the time at which to call [`handle_timeout`](Self::handle_timeout).
+    ///
+    /// The time changes with every call that changes the node. Read it again before you wait.
     pub fn poll_timeout(&self) -> Option<Duration> {
         let retransmission = self.deadlines.first().map(|(deadline, _)| *deadline);
         let heartbeat = self.heartbeats.first();
@@ -765,7 +831,7 @@ impl Node {
             .min()
     }
 
-    /// Do what is due at `now`.
+    /// Does what is due at `now`, such as retransmissions and heartbeats.
     pub fn handle_timeout(&mut self, now: Duration) {
         self.prune(now);
         while let Some(&(deadline, sequence)) = self.deadlines.first()
@@ -830,16 +896,14 @@ impl Node {
         self.prune_controls();
     }
 
-    /// The association with a peer, of its address, or of its address and port without
-    /// `request_port` (§4.2.2). A peer has one: a setup of another Node ID ends it.
+    /// Returns the association with a peer.
     pub fn association(&self, peer: SocketAddr) -> Option<&Association> {
         self.association_of(canonical(peer))
     }
 
-    /// The context for [`Message::check_with`] of the messages exchanged with a peer: the
-    /// UP Function Features and the CP Function Features that the two functions announced
-    /// in the setup of their association and in its updates. A function that sent no
-    /// features IE announced none. `None` for a peer without an association.
+    /// Returns the features that both functions announced, for [`Message::check_with`].
+    ///
+    /// Returns `None` if the peer has no association.
     pub fn known(&self, peer: SocketAddr) -> Option<crate::Known<'_>> {
         let association = self.association(peer)?;
         let (mut up, mut cp) = (&self.blank.0, &self.blank.1);
@@ -857,22 +921,22 @@ impl Node {
         )
     }
 
-    /// The session of a local SEID.
+    /// Returns the session with a local SEID.
     pub fn session(&self, local_seid: u64) -> Option<&Session> {
         self.sessions.get(&local_seid)
     }
 
-    /// The sessions of the node, by their local SEIDs, in their order.
+    /// Returns all sessions with their local SEIDs, in ascending order.
     pub fn sessions(&self) -> impl Iterator<Item = (u64, &Session)> + '_ {
         self.sessions.iter().map(|(seid, session)| (*seid, session))
     }
 
-    /// The associations of the node.
+    /// Returns all associations.
     pub fn associations(&self) -> impl Iterator<Item = &Association> + '_ {
         self.associations.values()
     }
 
-    /// Forget what has outlived `keep`.
+    /// Forgets what is older than `keep`.
     fn prune(&mut self, now: Duration) {
         while let Some(&(until, sequence, peer)) = self.finishing.first()
             && until <= now

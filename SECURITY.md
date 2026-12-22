@@ -1,27 +1,28 @@
 # Security policy
 
-## Reporting a vulnerability
+## Report a vulnerability
 
-Report a vulnerability in private, through **Report a vulnerability** on the
+Use **Report a vulnerability** on the
 [Security tab](https://github.com/linouxis9/oxirush-pfcp/security) of the
-repository. Please do not open a public issue for it.
+repository. Please do not open a public issue.
 
-Say what the input is and what happens: the octets of the datagram, the
-function that was called, and the version or the commit of the crate. A
-datagram that makes a decoder or a node panic, loop or allocate without bound
-is a vulnerability, and so is a node that a peer can make answer for another
-peer.
+Include the octets of the datagram, the function that you called, what happens, and
+the version of the crate.
 
-A decoded message takes up to 195.3 times its octets, in its lists of grouped
-IEs: a datagram of 64 KiB, some 12.8 MB. The worst is a Session Establishment
-or Modification Request full of Create URRs of 12 octets, each with an
-Additional Monitoring Time that holds an IE of a null length; the test
-`allocation` finds it by search, over the lists of grouped IEs of every table
-with one to three levels of grouped IEs in each entry, and fails when the figure
-changes. An `Endpoint` bounds its queue of requests by what they take
-(`Queues::incoming_octets`); a caller that keeps decoded messages itself bounds
-them so.
+These are vulnerabilities:
+
+- a datagram that causes a panic, an endless loop or unbounded memory use
+- a node that one peer can make act for another peer
+- a key or a password in an error or in a `Debug` text
+
+## What the crate does not protect from
+
+- PFCP has no authentication and no encryption. Whoever reaches the port can send
+  messages, so use a protected network or IPsec.
+- A decoded message can use 196 times the memory of its octets: 13 MB for a datagram of
+  64 KiB. An `Endpoint` limits its queue by this size (`Queues::incoming_octets`). If you
+  keep many decoded messages, limit them too.
 
 ## Supported versions
 
-The crate is not on crates.io yet: the `main` branch receives the fixes.
+Only the latest version on crates.io receives fixes.

@@ -15,8 +15,7 @@
    limitations under the License.
 */
 
-//! A PFCP message: its header and its typed body, and the datagram that carries one or
-//! more of them (§7.2.1A).
+//! A PFCP message: its header and its body, and the datagrams that contain messages (§7.2.1A).
 
 use alloc::vec::Vec;
 
@@ -64,10 +63,7 @@ pfcp_messages! {
 ///
 /// ```
 /// # use oxirush_pfcp::*;
-/// let deletion = Message {
-///     header: Header::session(0x1001, 7),
-///     body: SessionDeletionRequest::default().into(),
-/// };
+/// let deletion = Message::session(0x1001, 7, SessionDeletionRequest::default());
 /// assert_eq!(deletion.to_string(), "PFCP Session Deletion Request (SEID 0x1001, sequence 7)");
 /// ```
 impl core::fmt::Display for Message<'_> {
@@ -83,29 +79,45 @@ impl core::fmt::Display for Message<'_> {
     }
 }
 
-/// A message type as Table 7.3-1 has it: its type, the interfaces that have it (its
-/// Applicability columns) and the table of its IEs; `name()` is the name that the table
-/// gives it.
+/// A message type of Table 7.3-1: its number, its name, the interfaces that have it, and the
+/// table of its IEs.
 pub type MessageTypeInfo = oxirush_utils::tables::MessageTypeInfo<crate::Pfcp>;
 
-/// The message type of `message_type`.
+/// Returns the entry of a message type in Table 7.3-1.
 pub fn message_type_info(message_type: u8) -> Option<&'static MessageTypeInfo> {
     MESSAGE_TYPES
         .iter()
         .find(|info| info.message_type == message_type)
 }
 
-/// Whether a message type is one of a node related message (Table 7.3-1): from 1 to 49.
+/// Returns whether a message type is a node message, such as a heartbeat. Its number is from 1
+/// to 49, and its header has no SEID.
 pub fn is_node_related(message_type: u8) -> bool {
     (1..50).contains(&message_type)
 }
 
 /// A PFCP message.
+///
+/// A decoded message borrows its octets from the buffer. Use [`OwnedMessage`] to keep it.
+///
+/// ```
+/// use oxirush_pfcp::*;
+///
+/// // Decode a message, and answer it
+/// let octets = [0x20, 1, 0, 12, 0, 0, 7, 0, 0, 96, 0, 4, 0xe8, 0x75, 0x47, 0];
+/// let request = Message::decode(&octets)?;
+/// assert_eq!(request.to_string(), "PFCP Heartbeat Request (sequence 7)");
+///
+/// let started = RecoveryTimeStamp::new(NtpTime::from_unix(1_700_000_000));
+/// let response = Message::node(request.header.sequence, HeartbeatResponse::new(started));
+/// assert_eq!(response.encode()?.len(), 16);
+/// # Ok::<(), Error>(())
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Message<'a> {
-    /// Its header.
+    /// The header.
     pub header: Header,
-    /// Its message type and its IEs.
+    /// The message type and the IEs.
     pub body: Body<'a>,
 }
 
@@ -119,7 +131,8 @@ impl oxirush_utils::fields::IntoOwned for Message<'_> {
     }
 }
 
-/// `Message` that borrows nothing; see `into_owned`.
+/// A [`Message`] that borrows nothing. You can keep it in a struct or send it to another
+/// thread.
 ///
 /// ```
 /// fn kept<T: Send + 'static>() {}
@@ -128,16 +141,17 @@ impl oxirush_utils::fields::IntoOwned for Message<'_> {
 pub type OwnedMessage = Message<'static>;
 
 impl Message<'static> {
-    /// Decode one message to keep, which borrows nothing: each octet value is copied as it
-    /// is read, in place up to 22 octets. It is the message that
-    /// [`decode`](Message::decode) then [`into_owned`](Message::into_owned) give, in one
-    /// pass: decode a message to keep so, and one to read in place with `decode`.
+    /// Decodes a message and copies its octets, so that you can keep it.
+    ///
+    /// This is faster than [`decode`](Message::decode) followed by
+    /// [`into_owned`](Message::into_owned).
     ///
     /// ```
     /// use oxirush_pfcp::*;
     ///
-    /// let octets = Message::node(1, HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7)))).encode()?;
-    /// let kept: OwnedMessage = OwnedMessage::decode_owned(&octets)?;
+    /// let started = RecoveryTimeStamp::new(NtpTime(7));
+    /// let octets = Message::node(1, HeartbeatRequest::new(started)).encode()?;
+    /// let kept = Message::decode_owned(&octets)?;
     /// drop(octets);
     /// assert_eq!(kept.header.sequence, 1);
     /// # Ok::<(), oxirush_pfcp::Error>(())
@@ -152,8 +166,9 @@ impl Message<'static> {
 }
 
 impl<'a> Message<'a> {
-    /// A node related message of `body` and `sequence`: a node sends a request of its
-    /// own with a number of its own.
+    /// Creates a node message, such as a heartbeat or an association message.
+    ///
+    /// A [`Node`](crate::node::Node) replaces the sequence number of a request.
     pub fn node(sequence: u32, body: impl Into<Body<'a>>) -> Self {
         Self {
             header: Header::node(sequence),
@@ -161,7 +176,10 @@ impl<'a> Message<'a> {
         }
     }
 
-    /// A session related message of `body` and `sequence`, to the peer's SEID `seid`.
+    /// Creates a session message. `seid` is the SEID that the receiver chose for the session, or 0
+    /// if it is not known yet.
+    ///
+    /// A [`Node`](crate::node::Node) replaces the sequence number of a request.
     pub fn session(seid: u64, sequence: u32, body: impl Into<Body<'a>>) -> Self {
         Self {
             header: Header::session(seid, sequence),
@@ -169,36 +187,39 @@ impl<'a> Message<'a> {
         }
     }
 
-    /// The same message, which borrows nothing and is kept as long as it is needed: a
-    /// `Message<'static>`, [`OwnedMessage`], which is the type to write in a struct. What
-    /// the message borrowed from the octets that it was decoded from is copied.
+    /// Copies the octets that the message borrows, so that you can keep it.
     #[doc(alias("to_owned", "owned", "keep"))]
     pub fn into_owned(self) -> OwnedMessage {
         oxirush_utils::fields::IntoOwned::into_owned(self)
     }
 
-    /// The Cause of the message, whichever response it is.
+    /// Returns the Cause of a response.
     pub fn cause(&self) -> Option<CauseValue> {
         self.body.cause()
     }
 
-    /// The Node ID of the message, whichever message it is.
+    /// Returns the Node ID, if the message has one.
     pub fn node_id(&self) -> Option<&NodeId<'a>> {
         self.body.node_id()
     }
 
-    /// The Recovery Time Stamp of the message, whichever message it is (§8.2.65).
+    /// Returns the Recovery Time Stamp, if the message has one (§8.2.65).
     pub fn recovery_time_stamp(&self) -> Option<NtpTime> {
         self.body.recovery_time_stamp()
     }
 
-    /// Decode one message, which `octets` are whole.
+    /// Decodes one message.
+    ///
+    /// An IE that is unknown or that does not decode is not an error. The message keeps its octets
+    /// in the field `raw`, and [`check`](Self::check) reports it.
     ///
     /// # Errors
     ///
-    /// Octets shorter than a header, a Message Length that is not the length of the
-    /// octets (§7.6.3), and IEs whose framing runs past the message (§7.6.7). The error
-    /// has the header, which the answer of a receiver takes.
+    /// - [`Error::TooShort`]: the octets are shorter than a header.
+    /// - [`Error::Version`]: the version is not 1.
+    /// - [`Error::MessageLength`]: the Message Length differs from the length of `octets`. Use
+    ///   [`decode_datagram`](Self::decode_datagram) for several messages.
+    /// - [`Error::Ies`]: the Length of an IE does not fit the message.
     pub fn decode(octets: &'a [u8]) -> Result<Self, Error> {
         Self::decode_with::<Borrowing>(octets)
     }
@@ -219,12 +240,11 @@ impl<'a> Message<'a> {
         Ok(message)
     }
 
-    /// Decode each message of a datagram, which the FO flag of each chains (§7.2.1A),
-    /// each on its own (§6.5): a message that does not decode is the error of
-    /// [`decode`](Self::decode) in its place, and the next one is decoded after it. The
-    /// message without the FO flag is the rest of the datagram, which has no octets after
-    /// it (§7.6.3), and so is one whose FO flag says that another follows where the
-    /// datagram ends. A Message Length that runs past the datagram ends it.
+    /// Decodes every message of a datagram (§6.5, §7.2.1A).
+    ///
+    /// Most datagrams contain one message. The FO flag in the header of a message says that another
+    /// one follows. An error of one message does not affect the next one, unless its Message Length
+    /// is past the end of the datagram.
     pub fn decode_datagram(octets: &'a [u8]) -> Vec<Result<Self, Error>> {
         datagram_parts(octets)
             .into_iter()
@@ -256,41 +276,40 @@ impl<'a> Message<'a> {
 
     /// Encodes the message.
     ///
-    /// `encode()` is permissive on purpose, so that a test tool can send malformed
-    /// messages. It writes spare bits, reserved values, IEs that the table of the message
-    /// does not have, and a false IE Length ([`RawIe::length`](crate::RawIe::length)) or
-    /// Message Length ([`Header::length`]) as they are. [`check`](Self::check) reports
-    /// each of them.
+    /// It also writes messages that break the specification, so that you can test a peer: reserved
+    /// values, spare bits, IEs that the message must not have, and a wrong length
+    /// ([`RawIe::length`](crate::RawIe::length), [`Header::length`]).
+    /// [`check`](Self::check) reports all of these.
     ///
     /// # Errors
     ///
-    /// `encode()` only refuses a value that it cannot write so that it decodes back to
-    /// the same value:
+    /// The message is not encoded if it would decode to another value:
     ///
-    /// - [`Error::Inconsistent`]: a field that disagrees with the flags or the other
-    ///   fields of its IE. A field is present without its flag, or missing with it; a
-    ///   field is missing before a later field or before unknown octets, which a decoder
-    ///   would read as the missing field; unknown octets follow a field that runs to the
-    ///   end of the IE; or the length of a field differs from the length that its flags
-    ///   give.
-    /// - [`Error::FieldLength`] and [`Error::HeaderField`]: a value that does not fit in
-    ///   the bits or in the length field of its IE field or header field.
-    /// - [`Error::TooLong`] and [`Error::MessageTooLong`]: an IE or a message that is
-    ///   longer than its 16-bit Length can express.
+    /// - [`Error::Inconsistent`]: a field contradicts the flags or the other fields of its IE.
+    /// - [`Error::FieldLength`] and [`Error::HeaderField`]: a value does not fit in its field.
+    /// - [`Error::TooLong`] and [`Error::MessageTooLong`]: an IE or the message does not fit in its
+    ///   16-bit length.
+    ///
+    /// A field contradicts its IE in one of these cases:
+    ///
+    /// - It is present without its flag, or absent although its flag is set.
+    /// - It is absent, but a later field or unknown octets follow.
+    /// - It runs to the end of the IE, but unknown octets follow.
+    /// - It has another length than its flags give.
     pub fn encode(&self) -> Result<Vec<u8>, Error> {
         let mut out = Vec::new();
         self.encode_into(&mut out)?;
         Ok(out)
     }
 
-    /// Appends the message to `out`, as [`encode`](Self::encode) writes it, with one
-    /// reservation of its length: a buffer that is cleared and used again for each message
-    /// allocates nothing once it is long enough. After an error, `out` is as it was.
+    /// Encodes the message at the end of `out`.
+    ///
+    /// Clear and reuse one buffer for many messages to avoid allocations. After an error, `out` is
+    /// unchanged.
     ///
     /// ```
     /// use oxirush_pfcp::*;
     ///
-    /// // One buffer for the Heartbeat Requests of a node
     /// let mut buffer = Vec::with_capacity(1500);
     /// for sequence in [1, 2] {
     ///     buffer.clear();
@@ -326,119 +345,79 @@ impl<'a> Message<'a> {
         written
     }
 
-    /// Validates the message against TS 29.244 V19.6.0 on `interface` and returns every
-    /// deviation that it finds. Each [`Deviation`] has the path of the IE in the tree of
-    /// the message, the clause that is broken, the kind of deviation and, when the
-    /// specification defines one, the Cause that the receiver answers with.
+    /// Compares the message with TS 29.244 V19.6.0, and returns every deviation.
     ///
-    /// `interface` selects the "Appl." columns of the tables. It can be a set, such as
-    /// [`Interfaces::SXA_SXB`] for a combined SGW/PGW (§5.2.6): the message may then carry
-    /// the IEs of any interface of the set and must carry the mandatory IEs of each.
+    /// `interface` is the interface that the message is sent on. For a combined SGW and PGW, use
+    /// [`Interfaces::SXA_SXB`] (§5.2.6). The message can then have the IEs of both, and must have
+    /// those that both need.
     ///
-    /// The message is checked as its receiver reads it. An IE that is stored as raw
-    /// octets is checked as the value of its row, so `check()` returns the same result
-    /// before and after `Message::decode(m.encode())`. An IE whose Length prevents
-    /// decoding is reported, and the rest of the message is still checked.
+    /// ```
+    /// use oxirush_pfcp::*;
     ///
-    /// [`check_with`](Self::check_with) also validates the message against context that
-    /// one message does not carry.
+    /// // On Sxa, a Create PDR has no Precedence
+    /// let pdi = Pdi::new(SourceInterface::new(SourceInterfaceValue::Access));
+    /// let pdr = CreatePdr::new_n4(PdrId::new(1), Precedence::new(255), pdi)
+    ///     .with_far_id(FarId::new(1));
+    /// let request = SessionModificationRequest::default().with_create_pdr(pdr);
+    /// let message = Message::session(0x2001, 8, request);
+    /// assert!(message.check(Interfaces::N4).is_empty());
+    ///
+    /// let found = message.check(Interfaces::SXA);
+    /// assert_eq!(found[0].path, "/pfcp/Create PDR/0/Precedence");
+    /// assert_eq!(found[0].clause, "Table 7.5.2.2-1");
+    /// # Ok::<(), Error>(())
+    /// ```
+    ///
+    /// The result is the same before and after the message is encoded and decoded.
     ///
     /// # What is checked
     ///
-    /// - **Header** (§7.2.2): the version, the SEID for the message type, a SEID of 0
-    ///   where the sender must know the SEID of its peer, the spare bits and the Message
-    ///   Length.
-    /// - **Framing** (§7.6): the Length of every IE, the fixed lengths of Table 8.1.2-1,
-    ///   and IEs that do not decode.
-    /// - **IE tables of clause 7**, for the message and for every grouped IE: missing
-    ///   mandatory IEs, IEs that the table or the interface does not have, IEs that are
-    ///   repeated more often than the table allows, IEs that a rejection must not carry
-    ///   (§7.2.3.2), and IE types and message types that Release 19 does not define. A
-    ///   missing mandatory IE inside a conditional grouped IE gets the Cause "Conditional
-    ///   IE missing" (§7.2.3.2).
-    /// - **Conditions of clause 7 that the message itself decides**, on 122 rows
-    ///   ([`Row::checked`](crate::Row::checked)): an IE that "shall be present if"
-    ///   another IE, a flag or a Cause is present; an IE that "may be present if" another
-    ///   IE is present, when it is there without it; a flags IE that is "included if at
-    ///   least one of the flags is set", when no flag is set; and conditions on an IE of
-    ///   the enclosing scope, such as the Additional Monitoring Time of a URR by its
-    ///   Measurement Method, the Weight and Priority of a MAR by its Steering Mode, or
-    ///   the QFI of a PDI by the QFIs of its Traffic Endpoint.
-    /// - **Rule IDs within the message**: a rule that is created, updated or removed more
-    ///   than once (§5.2.1, §6.3.3.2).
-    /// - **Values of clause 8.2**: flags and fields that must or must not be set
-    ///   together, reserved and spare values, spare bits, value ranges, the values of
-    ///   enumerations, and restrictions that depend on where the IE is (a bit that only
-    ///   the CP function sets, a bit that is only valid in a PDI).
-    /// - **Formats that another document defines**: UTF-8 text, the base64 of a Metadata,
-    ///   a version 4 UUID, HTTP header field names and values, FQDN labels, the Operator
-    ///   Identifier of an APN/DNN, the decimal digits of an IMSI, IMEI or MSISDN, a Flow
-    ///   Description as an IPFilterRule (TS 29.212), and the Redirect Server Address for
-    ///   its type (IPv4, IPv6, URL, SIP URI).
+    /// | Part | Checks |
+    /// |------|--------|
+    /// | Header (§7.2.2) | The version, the SEID, the Message Length and the spare bits |
+    /// | Lengths (§7.6) | The Length of every IE, and IEs that do not decode |
+    /// | Tables of clause 7 | IEs that are missing, repeated too often, unknown, or not allowed in the message, on the interface or in a rejection |
+    /// | Conditions of clause 7 | IEs whose presence depends on another IE, a flag or a Cause of the message ([`Row::checked`](crate::Row::checked)) |
+    /// | Rules | A rule that is created, updated or removed more than once (§5.2.1, §6.3.3.2) |
+    /// | Values of clause 8.2 | Flags that contradict each other, reserved and spare values, ranges |
+    /// | Texts | UTF-8, base64, UUID, HTTP header fields, domain names, APN, digits, and the IPFilterRule of a Flow Description (TS 29.212) |
     ///
     /// # What is not checked
     ///
-    /// A message without deviations is not proven conformant. `check()` does not cover:
+    /// A message without deviations can still be wrong. `check` does not know:
     ///
-    /// - **Session state**, which [`check_with`](Self::check_with) validates with
-    ///   [`SessionRules`](crate::SessionRules). Even then, the order of UR-SEQN values is
-    ///   not checked, because usage reports can arrive out of order.
-    /// - **What only the sender knows.** Conditions on intent or on other interfaces: "if
-    ///   the SMF wants to", "if the UE supports", the IMSI that the SMF received in a
-    ///   SUPI, how a bidirectional SDF filter was written. Requirements written with
-    ///   "should" are not checked either.
-    /// - **A SEID of 0** in a header where the sender might not know the SEID of its peer
-    ///   yet (§7.2.2.4.2). It is reported only in a Session Modification or Deletion
-    ///   Request and in a response that accepts the request.
-    /// - **Opaque content**: the JSON of a DNS Query/Response Filter (TS 29.571), the
-    ///   content of containers such as a Port Management Information Container, and names
-    ///   that are configured in the UP function (Network Instance, Forwarding Policy,
-    ///   predefined rules).
-    /// - **Later releases.** An IE type or message type that V19.6.0 does not define is
-    ///   reported as unknown and its content is not validated. Trailing octets after the
-    ///   known fields of a value are accepted.
-    /// - **The procedures of clause 6** (retransmission, heartbeats, association and
-    ///   session handling): these are the job of a `Node` (feature `node`).
+    /// - The state of the session, the request of a response, and the features that both sides
+    ///   support. Use [`check_with`](Self::check_with).
+    /// - What only the sender knows, such as "if the UE supports" or "if the SMF wants to". It
+    ///   does not check requirements with "should" either.
+    /// - Whether the sender knows the SEID of its peer. It accepts SEID 0, except in a Session
+    ///   Modification or Deletion Request and in a response that accepts a request.
+    /// - The content of containers and of a DNS Query/Response Filter, and names that are
+    ///   configured in the UP function, such as a Network Instance.
+    /// - IEs and messages of a later release. It reports them as unknown. It accepts unknown octets
+    ///   at the end of a value.
+    /// - The procedures of clause 6, such as retransmissions. A [`node`](crate::node) does them.
     pub fn check(&self, interface: Interfaces) -> Vec<Deviation> {
         self.check_with(interface, &Known::default())
     }
 
-    /// Like [`check`](Self::check), and also validates the message against the context
-    /// in `known`. Each part of [`Known`] that is `None` is skipped.
+    /// Does the same as [`check`](Self::check), and compares the message with what `known`
+    /// contains.
     ///
-    /// - **The request**, when the message is a response. Reports a response whose
-    ///   message type or Sequence Number does not match the request (Table 7.3-1, §6.4),
-    ///   and a Session Establishment Response whose SEID is not the SEID of the CP F-SEID
-    ///   of the request (§7.2.2.4.1). When the response accepts the request, it also
-    ///   reports a missing Created PDR, Created Traffic Endpoint, Created/Updated Traffic
-    ///   Endpoint or Updated PDR for each rule that asked the UP function to allocate an
-    ///   F-TEID or a UE IP address (CH, CHV4, CHV6), a missing allocation inside it, and
-    ///   a missing or incomplete Created Bridge/Router Info (Tables 7.5.3.1-1, 7.5.3.6-1
-    ///   and 7.5.5.1-1, §8.2.141).
-    /// - **The state of the session**, as a [`SessionRules`](crate::SessionRules) records
-    ///   it. Reports a rule that a request updates or removes but the session does not
-    ///   have, a rule that it creates but the session already has (§5.2.1), an ID that
-    ///   refers to no rule of the session or of the message (the FAR, URR, QER and MAR
-    ///   IDs of a PDR, the BAR ID of a FAR, the Linked URR ID and FAR ID for Quota Action
-    ///   of a URR, the FAR IDs of a MAR, the Traffic Endpoint IDs of a PDI), an SDF Filter
-    ///   ID that another PDR of the session uses (§8.2.5), a QFI in a PDI whose traffic
-    ///   endpoint has QFIs (Table 7.5.2.2-2), an NW-TT Port Number above 16 bits in a
-    ///   bridge (§8.2.142), and a usage report for no URR of the session. Predefined
-    ///   rules (§8.2.54, §8.2.74, §8.2.75) are configured in the UP function and are not
-    ///   reported.
-    /// - **Announced features.** Reports an IE that requires a feature which the UP or CP
-    ///   function did not announce: for example a Number of Reports in a Create URR when
-    ///   the UP function did not announce NORP. This covers 35 rows of clause 7. The
-    ///   deviation is [`DeviationKind::Excluded`], or [`DeviationKind::Repeated`] when the
-    ///   feature is only needed for more than one instance of the IE, and its clause is
-    ///   the table of the row.
+    /// | In `known` | Reports |
+    /// |------------|---------|
+    /// | The request | A response with another type, Sequence Number or SEID than the request needs. If the UP function accepted the request, also an F-TEID, a UE IP address or a bridge port that the response should return and does not |
+    /// | The rules of the session ([`SessionRules`](crate::SessionRules)) | A request that creates a rule that exists, or changes or names one that does not. An SDF Filter ID that another PDR has (§8.2.5). A usage report for a URR that does not exist |
+    /// | The features of both sides | An IE that needs a feature which was not announced |
+    ///
+    /// It does not report predefined rules, which are configured in the UP function. It does not
+    /// check that the UR-SEQN of usage reports increases.
     ///
     /// ```
     /// use oxirush_pfcp::{Interfaces, Known, Message, UpFunctionFeatures};
     ///
-    /// # fn main() -> Result<(), oxirush_pfcp::Error> {
     /// // A Session Report Response: Cause, then an Update BAR with a BAR ID and a
-    /// // DL Buffering Duration (Table 7.5.9.2-1).
+    /// // DL Buffering Duration (Table 7.5.9.2-1)
     /// let octets = [
     ///     0x21, 57, 0, 31, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, // header
     ///     0, 19, 0, 1, 1, // Cause
@@ -447,14 +426,13 @@ impl<'a> Message<'a> {
     /// let response = Message::decode(&octets)?;
     /// assert!(response.check(Interfaces::N4).is_empty());
     ///
-    /// // The UP function announced its features, and DLBD is not one of them.
+    /// // The UP function announced its features, and DLBD is not one of them
     /// let features = UpFunctionFeatures::default();
     /// let known = Known::default().with_up_features(&features);
     /// let found = response.check_with(Interfaces::N4, &known);
     /// assert_eq!(found[0].path, "/pfcp/Update BAR/DL Buffering Duration");
     /// assert_eq!(found[0].clause, "Table 7.5.9.2-1");
-    /// # Ok(())
-    /// # }
+    /// # Ok::<(), oxirush_pfcp::Error>(())
     /// ```
     pub fn check_with(&self, interface: Interfaces, known: &Known<'_>) -> Vec<Deviation> {
         let message_type = self.body.message_type();
@@ -548,9 +526,7 @@ impl<'a> Message<'a> {
         found
     }
 
-    /// The deviations of the header (§7.2.2), and of the SEID, which the message type and
-    /// the Cause decide (§7.2.2.4.2), each a rule of a table: whether it is broken, where,
-    /// the clause and what.
+    /// The deviations of the header (§7.2.2), and of the SEID (§7.2.2.4.2).
     fn header_deviations(&self, interface: Interfaces, context: Context) -> Vec<Deviation> {
         use DeviationKind::Rule;
         let header = &self.header;
@@ -636,8 +612,7 @@ impl<'a> Message<'a> {
     }
 }
 
-/// The octets of each message of a datagram, as [`Message::decode_datagram`] frames
-/// them, before they are decoded.
+/// Splits a datagram into the octets of its messages, as [`Message::decode_datagram`] does.
 pub(crate) fn datagram_parts(mut octets: &[u8]) -> Vec<&[u8]> {
     let mut messages = Vec::new();
     loop {
@@ -702,9 +677,10 @@ impl Ids {
     }
 }
 
-/// Whether a message type is a request of Table 7.3-1: 1 to 9 odd, 12 to 16 even, and 50 to
-/// 56 even; 11, the Version Not Supported Response, is none. A type that the table does not
-/// have is none either.
+/// Returns whether a message type of Table 7.3-1 is a request.
+///
+/// Returns `false` for the Version Not Supported Response (11), and for a type that the table
+/// does not have.
 pub fn is_request(message_type: u8) -> bool {
     matches!(
         message_type,
@@ -712,10 +688,10 @@ pub fn is_request(message_type: u8) -> bool {
     )
 }
 
-/// The request that a response of Table 7.3-1 answers, which is the type before it: 1, the
-/// Heartbeat Request, of 2. `None` for a request; for 11, the Version Not Supported
-/// Response, which answers a message of any type in a version that the receiver does not
-/// support (§7.4.4.7, §7.6.2); and for a type that the table does not have.
+/// Returns the request that a response answers.
+///
+/// Returns `None` for a request, for a type that Table 7.3-1 does not have, and for the
+/// Version Not Supported Response (11), which can answer any message.
 ///
 /// ```
 /// use oxirush_pfcp::request_of;
@@ -741,7 +717,7 @@ impl<'a> Body<'a> {
         row.is_some_and(|row| row.on(interface).is_some())
     }
 
-    /// The Cause of a response.
+    /// Returns the Cause of a response.
     pub fn cause(&self) -> Option<CauseValue> {
         let cause = match self {
             Self::PfdManagementResponse(body) => &body.cause,
@@ -760,8 +736,8 @@ impl<'a> Body<'a> {
         cause.as_ref().map(|cause| cause.value)
     }
 
-    /// The Node ID of the message, of the node that sends it or that it is about,
-    /// whichever message it is.
+    /// Returns the Node ID, if the message has one. It is of the sender, or of the node that the
+    /// message is about.
     pub fn node_id(&self) -> Option<&NodeId<'a>> {
         match self {
             Self::PfdManagementRequest(body) => body.node_id.as_ref(),
@@ -803,7 +779,7 @@ impl<'a> Body<'a> {
         }
     }
 
-    /// The Recovery Time Stamp of the message, whichever message it is (§8.2.65).
+    /// Returns the Recovery Time Stamp, if the message has one (§8.2.65).
     pub fn recovery_time_stamp(&self) -> Option<NtpTime> {
         let stamp = match self {
             Self::HeartbeatRequest(body) => &body.recovery_time_stamp,
@@ -1004,17 +980,16 @@ pub(crate) mod forms {
     }
 
     impl Message<'_> {
-        /// The tree of the message.
+        /// Returns the message as a tree. See [`paths`](crate::paths) for its shape.
         pub fn to_tree(&self) -> Value {
             Tree::to_tree(self)
         }
 
-        /// The message that a tree writes.
+        /// Reads a message from a tree.
         ///
         /// # Errors
         ///
-        /// Where the tree is not a message, at the path of the place that it refuses,
-        /// which [`paths::select`](crate::paths::select) takes, and why.
+        /// The tree is not a message. The error has the path of the wrong value.
         pub fn from_tree(value: &Value) -> Result<crate::OwnedMessage, tree::Error> {
             tree::from_value(value).map_err(|error| crate::paths::located(value, error))
         }

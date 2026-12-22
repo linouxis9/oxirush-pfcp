@@ -15,8 +15,9 @@
    limitations under the License.
 */
 
-//! The registry: every IE type of Table 8.1.2-1, one line each, and the tables of
-//! clause 7, one row each, which the macros expand into the types of the crate.
+//! The registry: every IE type of Table 8.1.2-1, and every row of the tables of clause 7.
+//!
+//! The macros write the types of the crate from it.
 
 use crate::enums::{CauseValue, DestinationInterfaceValue, SteeringFunctionalityValue};
 use crate::ie::RawIe;
@@ -63,21 +64,22 @@ fn mpquic(functionality: &Option<SteeringFunctionality>) -> bool {
     })
 }
 
-/// Whether an SMF says MPAS in its CP Function Features (§5.22.3), which then has the SMF
-/// Set ID follow.
+/// Whether the CP Function Features have MPAS, in which case the SMF Set ID must follow (§5.22.3).
 fn of_mpas(features: &Option<CpFunctionFeatures>) -> bool {
     features.as_ref().is_some_and(|features| features.mpas)
 }
 
-/// Whether a Measurement Method measures `by`, or is not there to say: the measurement
-/// that a subsequent threshold or quota of a URR is of (Table 7.5.2.4-1).
+/// Whether a Measurement Method measures `by`, or is absent.
+///
+/// The subsequent thresholds and quotas of a URR depend on it (Table 7.5.2.4-1).
 fn measures(method: &Option<MeasurementMethod>, by: fn(&MeasurementMethod) -> bool) -> bool {
     method.as_ref().is_none_or(by)
 }
 
-/// Whether a usage report is of a trigger that has its start and end times: not of the
-/// start or the stop of traffic, or of MAC addresses (Tables 7.5.5.2-1, 7.5.7.2-1 and
-/// 7.5.8.3-1).
+/// Whether a usage report with this trigger has a start and an end time.
+///
+/// A report about the start or the stop of traffic, or about MAC addresses, has none (Tables
+/// 7.5.5.2-1, 7.5.7.2-1 and 7.5.8.3-1).
 fn timed(trigger: &Option<UsageReportTrigger>) -> bool {
     trigger
         .as_ref()
@@ -94,51 +96,40 @@ fn frequency(
 
 pub use oxirush_utils::tables::Form;
 
-/// An IE type as Table 8.1.2-1 has it, of the same fields with every feature.
+/// What Table 8.1.2-1 says about an IE type, and how the crate reads it.
 ///
 /// ```
-/// use oxirush_pfcp::{Form, IeTypeInfo, ie_type_info};
+/// use oxirush_pfcp::{Form, ie_type_info};
 ///
-/// let IeTypeInfo { ie_type, name, form, fixed, clause, secret, members, scalar, tables } =
-///     *ie_type_info(19).unwrap();
-/// assert_eq!((ie_type, name, form, fixed), (19, "Cause", Form::Fixed, Some(1)));
-/// // A Cause has no key and no password
-/// assert!(!secret);
-/// assert_eq!((clause, scalar), ("8.2.1", Some("Cause value")));
-/// assert_eq!(members, ["Cause value", "unknown octets"]);
-/// assert!(tables.is_empty());
+/// let cause = ie_type_info(19).unwrap();
+/// assert_eq!(cause.name, "Cause");
+/// assert_eq!((cause.form, cause.fixed), (Form::Fixed, Some(1)));
+/// assert_eq!(cause.clause, "8.2.1");
 /// ```
 ///
-/// `tree_of()` gives the tree of a value of the type from its octets, those after the
-/// Length, as the tree of a message has it; `takes()` what the tree of a value takes.
+/// With the feature `tree`, `tree_of()` returns the tree of a value from its octets, and
+/// `takes()` what such a tree can be:
 ///
 /// ```
 /// # #[cfg(feature = "tree")] {
 /// use oxirush_pfcp::{ie_type_info, tree};
 ///
-/// let pdn_type = ie_type_info(113).unwrap();
-/// assert_eq!(pdn_type.tree_of(&[1], None), Some(tree!("IPv4")));
-/// // PDN Type is written by its one field: a name of Table 8.2.79-1, or a number of its
-/// // three bits.
-/// let Some(tree::Takes::Members(Some("PDN Type"), members)) = pdn_type.takes() else {
-///     panic!("PDN Type is written by its one field");
-/// };
-/// let ("PDN Type", tree::Takes::OneOf([tree::Takes::Named(names), tree::Takes::Number(7)])) =
-///     members[0]
-/// else {
-///     panic!("{:?}", members[0]);
-/// };
-/// assert_eq!(names[0], "IPv4");
-/// // Create FAR: its FAR ID and its Apply Action.
-/// let create_far = ie_type_info(3).unwrap();
+/// // A Create FAR with a FAR ID and an Apply Action
 /// let octets = [0, 108, 0, 4, 0, 0, 0, 1, 0, 44, 0, 2, 2, 0];
-/// let tree = create_far.tree_of(&octets, None).unwrap();
-/// assert_eq!(tree, tree!({"FAR ID": 1, "Apply Action": {"FORW": true}}));
+/// let create_far = ie_type_info(3).unwrap();
+/// assert_eq!(
+///     create_far.tree_of(&octets, None),
+///     Some(tree!({"FAR ID": 1, "Apply Action": {"FORW": true}}))
+/// );
+///
+/// // The uplink bit rate of an MBR is a number of 40 bits
+/// let mbr = ie_type_info(26).unwrap().takes().unwrap();
+/// assert_eq!(mbr.member("UL MBR"), Some(&tree::Takes::Number((1 << 40) - 1)));
 /// # }
 /// ```
 pub type IeTypeInfo = oxirush_utils::tables::IeTypeInfo<crate::Pfcp>;
 
-/// The IE type of `ie_type`.
+/// Returns the entry of an IE type in Table 8.1.2-1.
 pub fn ie_type_info(ie_type: u16) -> Option<&'static IeTypeInfo> {
     IE_TYPES
         .binary_search_by_key(&ie_type, |info| info.ie_type)

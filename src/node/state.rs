@@ -29,16 +29,16 @@ use core::time::Duration;
 /// An association with a peer (§6.2.6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Association {
-    /// The peer's Node ID, which identifies the association.
+    /// The Node ID of the peer. It identifies the association.
     pub node_id: OwnedNodeId,
-    /// Where the requests of the node go: the peer's address, on port 8805, or as
-    /// `NodeConfig::request_port` has it (§4.2.2).
+    /// The address to which the node sends its requests (see [`NodeConfig::request_port`]).
+    ///
+    /// [`NodeConfig::request_port`]: super::NodeConfig::request_port
     pub peer: SocketAddr,
     pub(crate) key: Vec<u8>,
-    /// What the peer says of itself, as its setup and updates have it.
+    /// What the peer announced in its setup and updates.
     pub(crate) set: SetOf,
-    /// The features that the node announced to the peer, in its own setup or update
-    /// messages.
+    /// The features that the node announced to the peer.
     pub(crate) own: Features,
 }
 
@@ -92,33 +92,30 @@ impl SetOf {
     }
 }
 
-/// A session: the peer, and its SEID once the node knows it.
+/// A session of the node.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Session {
-    /// Where its messages go: the address of the peer's F-SEID (§5.6.2), on the port of
-    /// the peer.
+    /// The address to which the node sends the messages of the session. It comes from the F-SEID
+    /// of the peer (§5.6.2).
     pub peer: SocketAddr,
-    /// The peer's SEID: the SEID of the header of what goes to it.
+    /// The SEID that the peer chose, if it is known.
     pub peer_seid: Option<u64>,
-    /// The address of the node's own F-SEID of the session, of the family of the peer:
-    /// where the peer sends the messages of the session, which it bundles with those of
-    /// sessions of the same address alone (§6.5). `None` while the node does not know it:
-    /// a session adopted before the answer that gives its CP F-SEID.
+    /// The address in the F-SEID of this node, to which the peer sends.
+    ///
+    /// It is `None` for an adopted session, until the peer has its CP F-SEID.
     pub local_address: Option<IpAddr>,
     pub(crate) node: Vec<u8>,
-    /// An establishment of the node's, or a move of a session to it, is outstanding for
-    /// it: no other may take it.
+    /// A request of the node will create the session or move one to it. No other may use its SEID.
     pub(crate) reserved: bool,
-    /// Which session it is: a fresh value at each session created, kept through a move or
-    /// a change of its peer. A request's outstanding carries the mark of its session, so
-    /// its response acts on that session, not on another that reused its local SEID.
+    /// Tells the session from a later one with the same local SEID.
+    ///
+    /// It stays the same when the session moves. A response acts only on the session with the mark
+    /// of its request.
     pub(crate) mark: u64,
-    /// The caller adopted it from a peer without an association with the node, whose
-    /// association another SMF of its set holds (§5.22): the node takes the session's
-    /// requests from its peer, and sends the caller's.
+    /// The session was adopted from another SMF of the set, which has the association (§5.22).
     pub(crate) adopted: bool,
-    /// Its deletion waits for the UP function's last usage reports (§5.2.2.3.1): the node
-    /// ends it then, without them.
+    /// The time at which the node ends a deleted session that still waits for its last usage
+    /// reports (§5.2.2.3.1).
     pub(crate) until: Option<Duration>,
 }
 
@@ -367,13 +364,11 @@ pub(crate) struct Digest {
 }
 
 impl Digest {
-    /// The digest of a request: its octets eight at a time, each word XORed into the
-    /// hash, which the finalizer of MurmurHash3 (fmix64) then mixes. Each step is a
-    /// bijection of the hash, so two requests of one length that differ in one word never
-    /// have one digest, and a change of any bit of the hash changes about half of its
-    /// bits after the step, so that the changes of several words do not cancel but by
-    /// chance. The hash has no key: a sender that knows a request can make another of
-    /// the same length with its digest.
+    /// The digest of a request, without a key.
+    ///
+    /// Each word of eight octets is XORed into the hash, which the finalizer of MurmurHash3
+    /// (fmix64) then mixes. Each step is a bijection, so two requests of one length that differ in
+    /// one word always have different digests.
     pub(crate) fn of(octets: &[u8]) -> Self {
         let step = |hash: u64, word: u64| {
             let mut hash = hash ^ word;
@@ -442,12 +437,15 @@ impl core::fmt::Debug for Answered {
     }
 }
 
-/// The requests of the peers that the node keeps for their retransmissions (§6.4), at
-/// most `capacity` of them: one that waits for its answer stays until the caller answers
-/// or forgets it, or `keep` after it came, and an answer until `keep` after it was given;
-/// a rejection of the node
-/// goes first, then the oldest answer. A request is open while its peer waits for its
-/// response: the answer that the peer takes changes the node.
+/// The requests of the peers that the node keeps for their retransmissions (§6.4).
+///
+/// - At most `capacity` of them. A rejection of the node goes first, then the oldest answer.
+/// - A request without an answer stays until the caller answers or forgets it, or until `keep`
+///   after it came.
+/// - An answer stays until `keep` after it was given.
+///
+/// A request is open while its peer waits for the response. The answer that the peer accepts
+/// changes the node.
 #[derive(Debug, Default)]
 pub(crate) struct Answers {
     entries: BTreeMap<(SocketAddr, u32), Answered>,
@@ -670,8 +668,8 @@ impl Answers {
 mod tests {
     use super::*;
 
-    /// A digest tells apart two requests of one length that differ in any one octet, at
-    /// any place and in any bit, but for the FO flag, which a retransmission may change.
+    /// A digest differs for two requests of one length that differ in one octet, at any place and
+    /// in any bit. The FO flag does not count, as a retransmission may change it.
     #[test]
     fn a_digest_tells_apart_requests_of_one_length() {
         for length in [1, 7, 8, 9, 15, 16, 17, 41, 2824] {

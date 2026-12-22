@@ -15,11 +15,10 @@
    limitations under the License.
 */
 
-//! The fields of the values of clause 8.2, read in network order: those of oxirush-utils
-//! (numbers, the narrow values of a few bits, octets after their lengths, lists,
-//! addresses, PLMNs, FQDNs, text and digits, and the octets of a key), and those of
-//! PFCP alone; how a value writes them ([`put`]), and the layout of each value as the
-//! test `spec` compares it with its figure.
+//! The fields of the values of clause 8.2.
+//!
+//! Most come from oxirush-utils: numbers, a few bits, octets after their length, lists, addresses,
+//! PLMNs, FQDNs, texts, digits and keys. Those that only PFCP has are here.
 
 use alloc::vec::Vec;
 use core::net::{Ipv4Addr, Ipv6Addr};
@@ -135,15 +134,16 @@ impl<'a> FieldTree<'a> for NtpTime {
 
 oxirush_utils::owned_as_itself!(NtpTime);
 
-/// The octets of a Network Instance after a length of two octets: the Network Instance
-/// field of Remote GTP-U Peer (§8.2.70), whose tree is that of a Network Instance.
+/// The Network Instance field of a Remote GTP-U Peer (§8.2.70), after its length of two octets.
+///
+/// A tree has it as a Network Instance.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NameLv16<'a>(pub Octets<'a>);
 
 oxirush_utils::__length_value!(NameLv16 u16, name(crate::values::NetworkInstance::FIELDS, crate::values::NAME_TAKES));
-/// An additional Domain Name of PFD Contents together with its Domain Name Protocol
-/// (Figure 8.2.39-4). Each field follows its own two-octet length and has the same format
-/// as the Domain Name and Domain Name Protocol fields of PFD Contents.
+/// An additional Domain Name of PFD Contents, with its Domain Name Protocol (Figure 8.2.39-4).
+///
+/// Each field has its own length of two octets.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DomainNameAndProtocol<'a> {
     /// The Domain Name.
@@ -197,19 +197,19 @@ impl<'a> FieldTree<'a> for DomainNameAndProtocol<'a> {
         })
     }
 }
-/// An address after its type, of two bits, and its length, of six: an IPv4 address of
-/// type 0 and length 4, or an IPv6 address of type 1 and length 16 (§8.2.207). The tree
-/// is the address as text, or `{"Address Type": 2, "Address": "0a00"}` for another.
+/// An IP address after its type and its length (§8.2.207).
+///
+/// A tree has it as text, or as `{"Address Type": 2, "Address": "0a00"}` if it is no IP address.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TypedAddress {
-    /// The Address Type.
+    /// The Address Type: 0 for IPv4, and 1 for IPv6.
     pub address_type: u8,
-    /// The Address, whose length is the Address Length.
+    /// The octets of the address.
     pub address: Vec<u8>,
 }
 
 impl TypedAddress {
-    /// The address, when its type and its length are those of an IPv4 or IPv6 address.
+    /// Returns the IP address, or `None` if the type and the length are of neither IPv4 nor IPv6.
     pub fn ip(&self) -> Option<core::net::IpAddr> {
         match (self.address_type, self.address.len()) {
             (0, 4) => Some(Ipv4Addr::from(<[u8; 4]>::try_from(&self.address[..]).ok()?).into()),
@@ -337,11 +337,13 @@ impl<'a> FieldTree<'a> for TypedAddress {
         })
     }
 }
-/// Whether octets are an IPFilterRule as TS 29.212 clause 5.4.2 restricts it for a Flow
-/// Description (IETF RFC 6733 clause 4.3.8): `permit out`, the decimal protocol number
-/// or `ip`, `from` an address `to` an address, each `any`, `assigned` or an IPv4 or IPv6
-/// address with its mask, and each with its ports, decimal numbers or ranges; no option,
-/// and no `!` before an address.
+/// Whether octets are an IPFilterRule, as TS 29.212 clause 5.4.2 allows it for a Flow Description
+/// (RFC 6733 clause 4.3.8).
+///
+/// - `permit out`, then a protocol number or `ip`
+/// - `from` an address `to` an address. An address is `any`, `assigned`, or an IPv4 or IPv6
+///   address with its mask. Port numbers or ranges can follow.
+/// - no option, and no `!` before an address
 pub(crate) fn ip_filter_rule(octets: &[u8]) -> bool {
     let number = |text: &str, most: u32| {
         let digits =
@@ -393,9 +395,10 @@ pub(crate) fn ip_filter_rule(octets: &[u8]) -> bool {
     let destination = next == Some("to") && words.next().is_some_and(address);
     destination && words.next().is_none_or(ports) && words.next().is_none()
 }
-/// A Source Specific IP Multicast Address (§8.2.206): octets 10 to m of the Multicast
-/// Transport Information (§8.2.207), the IP Multicast Distribution Address and the IP
-/// Source Address, each after its type and its length.
+
+/// A Source Specific IP Multicast Address of an MBS Session Identifier (§8.2.206).
+///
+/// It is encoded as octets 10 to m of the Multicast Transport Information (§8.2.207).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SsmAddress {
     /// The IP Multicast Distribution Address.
@@ -472,16 +475,14 @@ impl oxirush_utils::fields::IntoOwned for NameLv16<'_> {
 }
 
 impl NameLv16<'_> {
-    /// The same value, which borrows nothing and is kept as long as it is needed: a
-    /// `NameLv16<'static>`, which is the type to write in a struct. What the value borrowed
-    /// from the octets that it was decoded from is copied.
+    /// Copies the octets that the value borrows, so that you can keep it.
     #[doc(alias("to_owned", "owned", "keep"))]
     pub fn into_owned(self) -> NameLv16<'static> {
         oxirush_utils::fields::IntoOwned::into_owned(self)
     }
 }
 
-/// `NameLv16` that borrows nothing; see `into_owned`.
+/// A [`NameLv16`] that borrows nothing.
 pub type OwnedNameLv16 = NameLv16<'static>;
 
 impl oxirush_utils::fields::IntoOwned for DomainNameAndProtocol<'_> {
@@ -495,16 +496,14 @@ impl oxirush_utils::fields::IntoOwned for DomainNameAndProtocol<'_> {
 }
 
 impl DomainNameAndProtocol<'_> {
-    /// The same value, which borrows nothing and is kept as long as it is needed: a
-    /// `DomainNameAndProtocol<'static>`, which is the type to write in a struct. What the
-    /// value borrowed from the octets that it was decoded from is copied.
+    /// Copies the octets that the value borrows, so that you can keep it.
     #[doc(alias("to_owned", "owned", "keep"))]
     pub fn into_owned(self) -> DomainNameAndProtocol<'static> {
         oxirush_utils::fields::IntoOwned::into_owned(self)
     }
 }
 
-/// `DomainNameAndProtocol` that borrows nothing; see `into_owned`.
+/// A [`DomainNameAndProtocol`] that borrows nothing.
 pub type OwnedDomainNameAndProtocol = DomainNameAndProtocol<'static>;
 
 #[cfg(test)]
@@ -514,9 +513,8 @@ mod tests {
     use crate::ie::Codec;
     use crate::{FqCsid, MacAddressesDetected, MacAddressesRemoved, Mbr, NodeType};
 
-    /// A field that its bits cannot say is refused, of each kind of field whose bits can
-    /// be too few, by `put`, which writes each field of each kind of value: a layout, a
-    /// value of one field, the tags of MAC Addresses and the Node Type of an FQ-CSID.
+    /// `put` refuses a field whose value does not fit in its bits, in each kind of value: a
+    /// layout, a value of one field, the tags of MAC Addresses and the Node Type of an FQ-CSID.
     #[test]
     fn a_field_that_its_bits_cannot_say_is_refused_by_encode() {
         let long = || Octets::from(alloc::vec![1; 256]);

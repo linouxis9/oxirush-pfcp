@@ -1,11 +1,10 @@
-//! The messages of the measurements: Session Establishment Requests the size of those of
-//! a lab, and the workloads.
+//! The messages and the workloads of the benchmarks.
 
 use std::net::Ipv4Addr;
 
 use oxirush_pfcp::*;
 
-/// A Network Instance, as an APN: `internet`.
+/// The Network Instance `internet`.
 fn network_instance() -> NetworkInstance<'static> {
     NetworkInstance(b"\x08internet".to_vec().into())
 }
@@ -74,7 +73,7 @@ fn qer(id: u32) -> CreateQer<'static> {
         })
 }
 
-/// The value of the octets of an IE.
+/// Decodes the value of an IE.
 fn value<'a, T: Codec<'a>>(octets: &'a [u8]) -> T {
     T::decode(octets).unwrap()
 }
@@ -118,8 +117,8 @@ fn pdr(id: u16, uplink: bool) -> CreatePdr<'static> {
     created
 }
 
-/// A Session Establishment Request of `pdrs` PDRs, as many FARs, half as many URRs and
-/// one QER, with the SMF's Node ID as an FQDN.
+/// A Session Establishment Request with `pdrs` PDRs, as many FARs, half as many URRs and one
+/// QER.
 pub fn establishment(pdrs: u16) -> Vec<u8> {
     let smf = Ipv4Addr::new(10, 0, 0, 1);
     let seid = FSeid::ipv4(0x1001, smf);
@@ -155,7 +154,7 @@ pub fn establishment(pdrs: u16) -> Vec<u8> {
     message.encode().unwrap()
 }
 
-/// The messages of the measurements, by name.
+/// The messages, by name.
 pub fn messages() -> Vec<(&'static str, Vec<u8>)> {
     let mut messages = vec![
         ("heartbeat", hex::decode("200100251122330000600004dfd52c0000c00015037f00000120010000000000000000000000000001").unwrap()),
@@ -185,7 +184,7 @@ pub fn messages() -> Vec<(&'static str, Vec<u8>)> {
     messages
 }
 
-/// Every value of a decoded message, read: what a program that takes all of it does.
+/// Reads every value of a decoded message, as a program that uses all of them does.
 pub fn read(message: &Message) -> u64 {
     let mut sum = u64::from(message.header.sequence);
     let octets =
@@ -317,7 +316,7 @@ pub fn read(message: &Message) -> u64 {
     sum
 }
 
-/// The IEs of a message, depth first, framed and not decoded: the length of each.
+/// Adds the lengths of all IEs of a message, without decoding them.
 pub fn frame(octets: &[u8]) -> u64 {
     fn walk(ies: framing::Ies) -> u64 {
         let mut sum = 0;

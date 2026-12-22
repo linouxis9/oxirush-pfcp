@@ -15,8 +15,7 @@
    limitations under the License.
 */
 
-//! The state of a PFCP session that [`Message::check_with`] needs: the rules that earlier
-//! messages created, the SDF Filter IDs of its PDRs, and whether it is a bridge.
+//! The state of a session that [`Message::check_with`] compares its messages with.
 
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
@@ -63,26 +62,23 @@ impl Kind {
     }
 }
 
-/// The state of one PFCP session, as the requests that its UP function accepted left it.
-/// [`Message::check_with`] uses it to validate the next messages of the session.
+/// The rules of one session, for [`Message::check_with`].
 ///
-/// Call [`apply`](Self::apply) with each request of the session and the response that
-/// accepted it, in the order of the responses. A Session Establishment Request starts the
-/// state; a Session Modification Request changes it.
+/// Call [`apply`](Self::apply) with every request of the session and its response, in the order of
+/// the responses.
 ///
 /// ```
 /// use oxirush_pfcp::*;
 ///
-/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
-/// // The session has no FAR 7: the request removes a FAR that does not exist.
-/// let modification = SessionModificationRequest::default().with_remove_far(RemoveFar::new(FarId::new(7)));
+/// // The session has no FAR 7, so a request cannot remove it
+/// let modification = SessionModificationRequest::default()
+///     .with_remove_far(RemoveFar::new(FarId::new(7)));
 /// let request = Message::session(0x2001, 8, modification);
+///
 /// let rules = SessionRules::new();
 /// let found = request.check_with(Interfaces::N4, &Known::default().with_session(&rules));
 /// assert_eq!(found[0].path, "/pfcp/Remove FAR/0/FAR ID");
-/// assert_eq!(found[0].to_string(), "the session has no FAR with this ID (TS 29.244 Table 7.5.4.7-1), at /pfcp/Remove FAR/0/FAR ID");
-/// # Ok(())
-/// # }
+/// assert_eq!(found[0].clause, "Table 7.5.4.7-1");
 /// ```
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SessionRules {
@@ -326,7 +322,7 @@ fn request_of(body: &Body) -> Option<Request> {
             }
         };
     }
-    // The FAR ID and the URR IDs of the accesses of each MAR of a list
+    // Adds the FAR ID and the URR IDs of each access of a list of MARs
     macro_rules! mars {
         ($body:ident, $list:ident $mar:literal, $( $access:ident $row:literal ),* $(,)?) => {
             for (nth, mar) in entries(&**$body, &$body.$list) {$(
@@ -531,22 +527,22 @@ macro_rules! rule_like {
 rule_like!(CreateFar UpdateFar; CreateUrr UpdateUrr);
 
 impl SessionRules {
-    /// The state of a session that has no rule yet.
+    /// Creates the state of a session without rules.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Records a request of the session that `response` accepted: a Session Establishment
-    /// Request or a Session Modification Request. Other messages, and a response whose
-    /// Cause does not accept the request, change nothing.
+    /// Updates the rules with a request that `response` accepted.
     ///
-    /// The rules that the Partial Failure Information of the response names are skipped: the
-    /// UP function did not create or change them (§5.2.9).
+    /// A Session Establishment Request starts the state again, and a Session Modification Request
+    /// changes it. Nothing changes for other messages, or if the response rejects the request.
     ///
-    /// A request must not change a rule more than once (§6.3.3.2), and
-    /// [`check`](Message::check) reports one that does. If such a request removes the rule,
-    /// the session does not have it after, whatever else the request does to it: the UP
-    /// function "shall remove all rules identified by a Rule ID to be removed" (§6.3.3.3).
+    /// If the response has Partial Failure Information, the rules that it names are not changed, as
+    /// the UP function did not create or change them (§5.2.9).
+    ///
+    /// A request must not change one rule more than once (§6.3.3.2). [`check`](Message::check)
+    /// reports such a request. If it removes a rule and also creates or updates it, the rule is
+    /// removed (§6.3.3.3).
     pub fn apply(&mut self, request: &Message, response: &Message) {
         let accepted = response.body.cause().is_some_and(|cause| cause.accepts());
         let answers =

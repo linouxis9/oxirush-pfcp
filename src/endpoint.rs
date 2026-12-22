@@ -15,11 +15,14 @@
    limitations under the License.
 */
 
-//! A [`Node`] on a Tokio UDP socket, run by a task that owns both. The [`Endpoint`] gives
-//! you the requests of the peers through [`incoming`](Endpoint::incoming), each with the
-//! means to answer it, and the other events through [`event`](Endpoint::event). A
-//! [`Handle`] is cheap to clone: any task can use it to send requests and to read the
-//! state of the node, while the endpoint keeps taking the requests of the peers:
+//! A PFCP node on a Tokio UDP socket.
+//!
+//! An [`Endpoint`] runs a [`Node`] in a task of its own. It returns the requests of the
+//! peers from [`incoming`](Endpoint::incoming), and the other events from
+//! [`event`](Endpoint::event).
+//!
+//! A [`Handle`] sends requests and reads the state of the node. You can clone it and use it
+//! in any task.
 //!
 //! ```no_run
 //! # use oxirush_pfcp::{endpoint::Endpoint, node::{Function, NodeConfig}, *};
@@ -36,12 +39,16 @@
 //! # }
 //! ```
 //!
-//! When a queue is full, the endpoint drops what arrives and counts it in
-//! [`Statistics`]. The node then forgets a request that you did not take, so that the
-//! peer's retransmission arrives again when there is room; it does the same for a
-//! request whose [`Incoming`] you drop without answering. Dropping the future of one of
-//! your requests cancels it ([`Node::cancel`]). To batch datagrams (`recvmmsg`,
-//! `sendmmsg`), drive a [`Node`] yourself.
+//! # When a queue is full
+//!
+//! The endpoint drops requests and events that find their queue full, and counts them in
+//! [`Statistics`]. A dropped event is lost. A dropped request is not: the peer sends it
+//! again. The same happens if you drop an [`Incoming`] without an answer.
+//!
+//! # Batches
+//!
+//! The endpoint sends and receives one datagram per system call. To use `recvmmsg` or
+//! `sendmmsg`, run a [`Node`] in your own loop.
 
 use std::boxed::Box;
 use std::collections::BTreeMap;
@@ -59,28 +66,30 @@ use tokio::task::JoinHandle;
 use crate::message::{Body, Message, OwnedBody, OwnedMessage};
 use crate::node::{Delivery, Event, Failure, Node, NodeConfig, NodeError, Received, RequestId};
 
-/// The largest datagram that the endpoint takes.
+/// The size of the largest datagram.
 const DATAGRAM: usize = 65_535;
 
-/// How many entries each queue of the endpoint holds: at least one, which a queue of
-/// none is taken as.
+/// The size of each queue of an [`Endpoint`].
+///
+/// A size of 0 is taken as 1.
 #[derive(Debug, Clone, Copy)]
 pub struct Queues {
-    /// The commands of the caller to the task.
+    /// Requests and other calls of the [`Handle`]s, before the node processes them.
     pub commands: usize,
-    /// The requests of the peers to the caller.
+    /// Requests of peers that wait for [`Endpoint::incoming`].
     pub incoming: usize,
-    /// The octets that the requests of the incoming queue take decoded, at most, beyond
-    /// those of their values: their boxes, lists and grouped IEs, which a few octets of
-    /// the wire make, up to 195.3 times as many (SECURITY.md). A request that does not fit in
-    /// a queue that holds others is dropped, as for a full queue.
+    /// The memory that the waiting requests of peers may use, in octets.
+    ///
+    /// It counts the structs and lists of the decoded requests, but not their strings. These
+    /// can take up to 195 times the size of the datagram. A request that does not fit is
+    /// dropped, unless the queue is empty.
     pub incoming_octets: usize,
-    /// The other events to the caller.
+    /// Events that wait for [`Endpoint::event`].
     pub events: usize,
 }
 
 impl Default for Queues {
-    /// 1,024 entries each, and 64 MiB of requests.
+    /// Room for 1,024 entries in each queue, and 64 MiB for the requests of peers.
     fn default() -> Self {
         Self {
             commands: 1024,
@@ -91,26 +100,27 @@ impl Default for Queues {
     }
 }
 
-/// What the endpoint sent, received and dropped, since it started. What its node drops
-/// is in [`Node::counters`].
+/// What an [`Endpoint`] sent, received and dropped since it started.
+///
+/// [`Node::counters`] counts what the node dropped.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Statistics {
-    /// Requests of peers dropped for a full incoming queue, of entries or of octets.
+    /// Requests of peers that were dropped because the queue was full.
     pub incoming_dropped: u64,
-    /// Events dropped for a full event queue.
+    /// Events that were dropped because the queue was full.
     pub events_dropped: u64,
-    /// Datagrams that the socket did not send.
+    /// Datagrams that the socket did not send because of an error.
     pub send_errors: u64,
-    /// Errors of the socket when it received.
+    /// Errors of the socket while receiving.
     pub receive_errors: u64,
-    /// Datagrams received.
+    /// Datagrams that were received.
     pub received: u64,
-    /// Datagrams sent.
+    /// Datagrams that were sent.
     pub sent: u64,
 }
 
-/// The counts of [`Statistics`], which the task adds to.
+/// The counters behind [`Statistics`].
 #[derive(Debug, Default)]
 struct Counts {
     incoming_dropped: AtomicU64,
@@ -135,16 +145,15 @@ impl Counts {
     }
 }
 
-/// Why a request of the endpoint has no response.
+/// An error of a request or of an answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EndpointError {
-    /// The request ended without its response: after N1 retransmissions
-    /// ([`Failure::Timeout`]), or as its [`Failure`] says.
+    /// The request ended without a usable response.
     Failed(Failure),
-    /// The node did not send it.
+    /// The node refused the request or the answer.
     Node(NodeError),
-    /// The task of the endpoint has ended.
+    /// The endpoint has ended.
     Closed,
 }
 
@@ -160,18 +169,20 @@ impl core::fmt::Display for EndpointError {
 
 impl std::error::Error for EndpointError {}
 
-/// A request of a peer, with what answers it. It does not keep the endpoint running, and
-/// one dropped unanswered is forgotten ([`Node::forget`]): its retransmission comes again.
+/// A request of a peer, with the means to answer it.
+///
+/// If you drop it without an answer, the node forgets the request. The peer then sends it
+/// again, and you get it again. An `Incoming` does not keep the endpoint running.
 #[derive(Debug)]
 pub struct Incoming {
     /// The request.
     pub message: OwnedMessage,
-    /// Who sent it, and what the answer takes from it.
+    /// Who sent the request, and what the answer needs of it.
     pub request: Received,
     commands: mpsc::WeakSender<Command>,
     forgets: mpsc::UnboundedSender<Received>,
     answered: bool,
-    /// The octets that it takes in the incoming queue ([`Queues::incoming_octets`]).
+    /// The size of the request in the queue ([`Queues::incoming_octets`]).
     held: usize,
 }
 
@@ -184,13 +195,14 @@ impl Drop for Incoming {
 }
 
 impl Incoming {
-    /// Answer the request, once: its sequence number, priority and SEID come from it
-    /// ([`Node::respond`]).
+    /// Answers the request. The sequence number, the priority and the SEID come from the
+    /// request.
     ///
     /// # Errors
     ///
-    /// A body that is not the response of the request or that does not encode, and an
-    /// endpoint that has ended.
+    /// - [`EndpointError::Node`]: the body has the wrong type or cannot be encoded, or the node
+    ///   no longer waits for the answer. See [`Node::respond`].
+    /// - [`EndpointError::Closed`]: the endpoint has ended.
     pub async fn respond<'b>(mut self, body: impl Into<Body<'b>>) -> Result<(), EndpointError> {
         let request = self.request.clone();
         let body = body.into().into_owned();
@@ -207,14 +219,14 @@ impl Incoming {
         answered
     }
 
-    /// Answer the request as one of the session of `local_seid`, once
-    /// ([`Node::respond_as`]): the request that hands a session over, whose session the
-    /// caller adopted.
+    /// Answers a request that hands a session over from another SMF (§5.22.2).
+    ///
+    /// `local_seid` is the session that you created for it with [`Node::adopt_session`].
     ///
     /// # Errors
     ///
-    /// A request that hands no session over, which is then forgotten, and those of
-    /// [`respond`](Self::respond).
+    /// Those of [`respond`](Self::respond), and [`NodeError::NotAHandover`] if the request does
+    /// not hand a session over. The node forgets the request in this case.
     pub async fn respond_as<'b>(
         mut self,
         local_seid: u64,
@@ -225,12 +237,14 @@ impl Incoming {
         self.respond(body).await
     }
 
-    /// Answer the request with a message as it is, for a probe, any number of times
-    /// ([`Node::respond_message`]): it changes the node as the peer reads it.
+    /// Answers the request with any message, for tests. You can call it more than once.
+    ///
+    /// See [`Node::respond_message`] for its effect on the node.
     ///
     /// # Errors
     ///
-    /// A message that does not encode, and an endpoint that has ended.
+    /// - [`EndpointError::Node`]: the message cannot be encoded.
+    /// - [`EndpointError::Closed`]: the endpoint has ended.
     pub async fn respond_message(
         &mut self,
         message: Message<'_>,
@@ -267,21 +281,21 @@ impl Incoming {
     }
 }
 
-/// The response to the request of a [`Handle`], with the ID of the request.
+/// The response to a request of a [`Handle`], and the ID of the request.
 type Answer = Result<(RequestId, OwnedMessage), EndpointError>;
 
 type Reply = oneshot::Sender<Answer>;
 
-/// The end of a request whose future the caller dropped.
+/// A request whose future was dropped.
 #[derive(Debug, PartialEq)]
 enum Dropped {
-    /// The request of this token had no response yet.
+    /// The token of a request without a response.
     Waiting(u64),
-    /// The request had its response, which the future did not take.
+    /// A request whose response arrived before the drop, and the response.
     Answered(RequestId, OwnedMessage),
 }
 
-/// What the node does for a [`Handle`], on its state, at its time.
+/// A closure of [`Handle::with`].
 type OnNode = Box<dyn FnOnce(&mut Node, Duration) + Send>;
 
 enum Command {
@@ -317,24 +331,26 @@ impl core::fmt::Debug for Command {
     }
 }
 
-/// A node on a UDP socket, run by a task of its own, which the endpoint owns: dropping
-/// it ends the task soon after, and [`close`](Self::close) ends it, and frees its socket,
-/// before it returns. A [`Handle`] reaches the node meanwhile.
+/// A PFCP node on a UDP socket, in a task of its own.
+///
+/// Dropping the endpoint ends the task. Use [`close`](Self::close) to wait until the socket
+/// is free.
 #[derive(Debug)]
 pub struct Endpoint {
     handle: Handle,
     incoming: mpsc::Receiver<Incoming>,
-    /// The octets that the requests of the incoming queue take.
+    /// The memory of the waiting requests of peers.
     queued: Arc<AtomicUsize>,
     events: mpsc::Receiver<Event>,
-    /// Dropped, it ends the task.
+    /// Dropping it ends the task.
     stop: oneshot::Sender<()>,
     task: JoinHandle<()>,
 }
 
-/// What reaches the node of an [`Endpoint`]: its requests and its state, from any task.
-/// It clones, and does not keep the endpoint running: once the endpoint has ended, each
-/// method gives [`EndpointError::Closed`].
+/// Sends requests and reads the state of the node of an [`Endpoint`], from any task.
+///
+/// A handle does not keep the endpoint running. After the endpoint has ended, the methods
+/// that need the node return [`EndpointError::Closed`].
 #[derive(Debug, Clone)]
 pub struct Handle {
     local: SocketAddr,
@@ -345,21 +361,20 @@ pub struct Handle {
 }
 
 impl Endpoint {
-    /// Bind a socket to `address` and run a node of `config` on it, with the queues of
-    /// [`Queues::default`].
+    /// Binds a UDP socket to `address` and starts a node on it.
     ///
     /// # Errors
     ///
-    /// The socket does not bind.
+    /// The error of the socket if it does not bind.
     pub async fn bind(address: SocketAddr, config: NodeConfig) -> io::Result<Self> {
         Self::bind_with(address, config, Queues::default()).await
     }
 
-    /// Bind a socket to `address` and run a node of `config` on it, with `queues`.
+    /// Binds a UDP socket to `address` and starts a node on it, with queues of the given size.
     ///
     /// # Errors
     ///
-    /// The socket does not bind.
+    /// The error of the socket if it does not bind.
     pub async fn bind_with(
         address: SocketAddr,
         config: NodeConfig,
@@ -412,38 +427,40 @@ impl Endpoint {
         })
     }
 
-    /// End the task of the endpoint, and wait until it has freed its socket. A request of
-    /// a [`Handle`] that waits for its response, and the answer of an [`Incoming`], end
-    /// with [`EndpointError::Closed`].
+    /// Ends the endpoint, and waits until its socket is free.
+    ///
+    /// Requests that wait for a response end with [`EndpointError::Closed`].
     pub async fn close(self) {
         let Self { stop, task, .. } = self;
         drop(stop);
         let _ = task.await;
     }
 
-    /// What reaches the node: its requests and its state, beside the requests of the
-    /// peers that the endpoint takes.
+    /// Returns a handle to the node.
     pub fn handle(&self) -> Handle {
         self.handle.clone()
     }
 
-    /// The next request of a peer: `None` once the endpoint has ended.
+    /// Waits for the next request of a peer. Returns `None` after the endpoint has ended.
     pub async fn incoming(&mut self) -> Option<Incoming> {
         let incoming = self.incoming.recv().await?;
         self.queued.fetch_sub(incoming.held, Ordering::Relaxed);
         Some(incoming)
     }
 
-    /// The next other event: associations, restarts, retransmissions, violations. A
-    /// caller selects over it as over [`incoming`](Self::incoming): an event that it
-    /// does not take stays queued.
+    /// Waits for the next event that is not a request, such as an association, a restart or a
+    /// violation. Returns `None` after the endpoint has ended.
+    ///
+    /// You can use it in `tokio::select!`: no event is lost if another branch completes first.
     pub async fn event(&mut self) -> Option<Event> {
         self.events.recv().await
     }
 }
 
-/// The wait for the response of a request. Dropped before its end, it cancels the request,
-/// or gives a response that has come already back to the task.
+/// Waits for the response of a request.
+///
+/// If it is dropped before the response, it cancels the request. If the response has already
+/// arrived, it returns the response to the task.
 struct Waiting<'a> {
     token: u64,
     response: oneshot::Receiver<Answer>,
@@ -456,8 +473,8 @@ impl Drop for Waiting<'_> {
         if self.done {
             return;
         }
-        // Closed before the cancel is queued: whenever the task sees the cancel, the
-        // command's `reply.is_closed()` is true, and the request is not sent.
+        // Close the reply before sending the cancel. Otherwise the task could see the cancel
+        // first, and then still send a request that waits in the queue.
         self.response.close();
         let _ = self.cancels.send(match self.response.try_recv() {
             Ok(Ok((request, message))) => Dropped::Answered(request, message),
@@ -467,25 +484,27 @@ impl Drop for Waiting<'_> {
 }
 
 impl Handle {
-    /// The address of the socket.
+    /// Returns the address of the socket.
     pub fn local_addr(&self) -> SocketAddr {
         self.local
     }
 
-    /// What the endpoint dropped and sent.
+    /// Returns what the endpoint sent, received and dropped.
     pub fn statistics(&self) -> Statistics {
         self.statistics.snapshot()
     }
 
-    /// Send a request to `to`, and wait for its response ([`Node::request`]). Dropping
-    /// the future cancels the request: it is sent no more. If its response has come
-    /// already, [`Endpoint::event`] gives it as an [`Event::Response`].
+    /// Sends a request to `to`, and waits for the response.
+    ///
+    /// Dropping the future cancels the request. If the response has already arrived,
+    /// [`Endpoint::event`] returns it as an [`Event::Response`].
     ///
     /// # Errors
     ///
-    /// No response after N1 retransmissions, a request that ends without its response,
-    /// a request that the node does not send (no association, throttled), and an
-    /// endpoint that has ended.
+    /// - [`EndpointError::Failed`]: no usable response came. See [`Failure`].
+    /// - [`EndpointError::Node`]: the node did not send the request, for example because the peer
+    ///   has no association. See [`Node::request`].
+    /// - [`EndpointError::Closed`]: the endpoint has ended.
     pub async fn request(
         &self,
         to: SocketAddr,
@@ -501,13 +520,14 @@ impl Handle {
         .await
     }
 
-    /// Send a session request to the session of `local_seid`, and wait for its response
-    /// ([`Node::session_request`]). Dropping the future cancels the request, as with
-    /// [`request`](Self::request).
+    /// Sends a request to the peer of a session, and waits for the response.
+    ///
+    /// Dropping the future cancels the request, as for [`request`](Self::request).
     ///
     /// # Errors
     ///
-    /// As [`request`](Self::request), and a session that the node does not have.
+    /// Those of [`request`](Self::request), and [`NodeError::NoSession`] if the node does not have
+    /// the session.
     pub async fn session_request(
         &self,
         local_seid: u64,
@@ -545,13 +565,13 @@ impl Handle {
         Ok(message)
     }
 
-    /// Do `with` on the node, in the task of the endpoint, and give what it returns: its
-    /// state ([`Node::sessions`], [`Node::association`], [`Node::counters`]), a new local
-    /// SEID ([`Node::new_session`]), an adopted session, the end of one, a probe's
-    /// sequence number or octets. `with` takes the node and its time, which the methods
-    /// of the node that take a `now` take. A request that `with` sends ends with an
-    /// [`Event::Response`] or an [`Event::Failed`] from
-    /// [`Endpoint::event`]; [`request`](Self::request) waits for its own.
+    /// Runs `with` on the node, in the task of the endpoint, and returns its result.
+    ///
+    /// Use it for the methods of [`Node`] that the handle does not have. The second argument of
+    /// the closure is the time to pass to a method that takes a `now`.
+    ///
+    /// If the closure sends a request, its result is an [`Event::Response`] or an
+    /// [`Event::Failed`] from [`Endpoint::event`].
     ///
     /// ```no_run
     /// # use oxirush_pfcp::{endpoint::Handle, node::RequestId};
@@ -564,7 +584,7 @@ impl Handle {
     ///
     /// # Errors
     ///
-    /// The endpoint has ended.
+    /// [`EndpointError::Closed`] if the endpoint has ended.
     pub async fn with<T: Send + 'static>(
         &self,
         with: impl FnOnce(&mut Node, Duration) -> T + Send + 'static,
@@ -583,25 +603,24 @@ impl Handle {
 
 struct Task {
     socket: UdpSocket,
-    /// The socket is of IPv6: it sends to an IPv4 peer at its IPv4-mapped address.
+    /// Whether the socket is an IPv6 socket, which needs IPv4-mapped addresses.
     ipv6: bool,
     node: Node,
     start: Instant,
     commands: mpsc::Receiver<Command>,
-    /// The commands of the answers: weak, so that they do not keep the task.
+    /// A weak sender for the answers, so that they do not keep the task alive.
     responder: mpsc::WeakSender<Command>,
-    /// The requests whose Incoming the caller dropped unanswered.
+    /// The requests whose `Incoming` was dropped without an answer.
     forgets: mpsc::UnboundedReceiver<Received>,
     forgetting: mpsc::UnboundedSender<Received>,
-    /// The requests whose futures the caller dropped.
+    /// The requests whose future was dropped.
     cancelled: mpsc::UnboundedReceiver<Dropped>,
     incoming: mpsc::Sender<Incoming>,
-    /// The octets that the requests of the incoming queue take, and how many they may.
+    /// The memory of the waiting requests of peers, and its limit.
     queued: Arc<AtomicUsize>,
     incoming_octets: usize,
     events: mpsc::Sender<Event>,
-    /// The requests that wait for their responses, with their tokens, and the requests of
-    /// the tokens.
+    /// The requests that wait for a response, and their tokens.
     pending: BTreeMap<RequestId, (Reply, u64)>,
     tokens: BTreeMap<u64, RequestId>,
     statistics: Arc<Counts>,
@@ -702,8 +721,7 @@ impl Task {
         }
     }
 
-    /// A request that the node sent waits for its response; one that it did not has its
-    /// error.
+    /// Keeps the reply of a request that the node sent, or answers with the error.
     fn pending_or(&mut self, sent: Result<RequestId, NodeError>, token: u64, reply: Reply) {
         match sent {
             Ok(id) => {
@@ -716,14 +734,14 @@ impl Task {
         }
     }
 
-    /// The reply of a request that ends, which no cancel finds after.
+    /// Takes the reply of a request that ends. A later cancel no longer finds it.
     fn reply(&mut self, id: RequestId) -> Option<Reply> {
         let (reply, token) = self.pending.remove(&id)?;
         self.tokens.remove(&token);
         Some(reply)
     }
 
-    /// Queues an event for the caller, or counts it when the queue is full.
+    /// Queues an event for the caller. If the queue is full, it drops the event and counts it.
     fn event(&self, event: Event) {
         if self.events.try_send(event).is_err() {
             self.statistics
@@ -732,7 +750,7 @@ impl Task {
         }
     }
 
-    /// Send what the node has to send, and give its events out.
+    /// Sends the datagrams of the node, and distributes its events.
     async fn flush(&mut self) {
         while let Some(transmit) = self.node.poll_transmit() {
             let to = match transmit.to {
@@ -757,7 +775,7 @@ impl Task {
             };
             match (event, ended) {
                 (Event::Response { request, message }, Some(reply)) => {
-                    // The caller dropped the future meanwhile
+                    // The future was dropped
                     if let Err(Ok((request, message))) = reply.send(Ok((request, message))) {
                         self.event(Event::Response { request, message });
                     }
@@ -820,9 +838,8 @@ mod tests {
         assert!(never.is_err());
     }
 
-    /// What a request takes in the incoming queue: its box, the entries of its lists, the
-    /// boxes of its grouped IEs and its kept IEs, and nothing of the values that it holds
-    /// in place or of their octets.
+    /// The size of a request in the incoming queue: its box, its lists, its boxed grouped IEs
+    /// and its raw IEs. Values in place, and their octets, do not count.
     #[test]
     fn what_a_request_holds() {
         use crate::*;

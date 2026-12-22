@@ -15,26 +15,45 @@
    limitations under the License.
 */
 
-//! The paths of the tree of a message, which [`select`] reads and [`set`] edits.
+//! Reads and edits the tree of a message by path.
 //!
-//! The tree uses the engine of oxirush-utils ([`tree`](mod@crate::tree)). A message, and
-//! each grouped IE, is an object whose members are its IEs, named and ordered as in its
-//! table. A row that repeats is a list, in the order of the wire. As in a JSON pointer, a
-//! `/` inside a name is written `~1`: `/pfcp/APN~1DNN`. An IE that the crate keeps as
-//! octets is `{"octets": ...}`, under the name of its row, of its type, or its number.
+//! [`select`] returns the values at a path, and [`set`] changes one:
 //!
-//! A tree lists the IEs in the order of the tables, whatever order they arrived in
-//! (§8.1.2 lets a receiver take them in any order), and a message encoded from a tree has
-//! them in that order. A decoded message keeps the order of the wire: decoding and
-//! encoding it again gives the same octets.
+//! ```
+//! use oxirush_pfcp::{paths, tree};
 //!
-//! Names in a path match in any case. A number selects an entry of a list, and `*` every
-//! entry. `/pfcp` is the list of IEs of the message; the path of each deviation of
-//! `check()` starts there. An IE without a row in its table, from a vendor or a later
-//! release, goes by its number or the name of its type. A path into an IE that the
-//! message does not have selects nothing; a misspelt name is an error only where the
-//! value exists. [`set`] creates the grouped IEs and the lists on the way, adds an entry
-//! at the position equal to the length of a list, and writes a missing value whole.
+//! let mut tree = tree!({
+//!     "message": "PFCP Session Modification Request",
+//!     "header": {"SEID": 1, "Sequence Number": 5},
+//!     "ies": {"Update FAR": [{"FAR ID": 1, "Apply Action": {"FORW": true}}]}
+//! });
+//! let ids = paths::select(&tree, "/pfcp/Update FAR/*/FAR ID")?;
+//! assert_eq!(ids, [&tree!(1)]);
+//!
+//! paths::set(&mut tree, "/pfcp/Update FAR/0/FAR ID", 2)?;
+//! # Ok::<(), tree::Error>(())
+//! ```
+//!
+//! # The tree
+//!
+//! - A message has the members `message`, `header` and `ies`.
+//! - `ies` and each grouped IE are objects. Their members are the IEs, with the names of their
+//!   table.
+//! - A row that can repeat is a list.
+//! - An IE that the message keeps as octets is `{"octets": ...}`. Its name is that of its row
+//!   or its type. If it has neither, the name is its number.
+//!
+//! A tree has the IEs in the order of the tables, and so has a message that is read from a tree. A
+//! receiver accepts any order (§8.1.2).
+//!
+//! # The path
+//!
+//! - `/pfcp` is short for the IEs of the message. The paths of [`Deviation`](crate::Deviation)
+//!   start with it.
+//! - Names match in upper and lower case.
+//! - A number selects an entry of a list, and `*` selects all entries.
+//! - An IE that its table does not have goes by the name or the number of its type.
+//! - A `/` in a name is written `~1`: `/pfcp/APN~1DNN`.
 
 use alloc::vec::Vec;
 
@@ -45,10 +64,10 @@ use crate::ie::RawIe;
 use crate::registry::IeTypeInfo;
 use crate::table::Row;
 
-/// The rules of the paths of PFCP, which `select` and `set` share: `/pfcp` is short for
-/// the IEs of the message, and each segment is checked against the tables and the members
-/// of the trees of the values ([`IeTypeInfo::members`]), then the tree is walked by the
-/// plain rule.
+/// The rules for the paths of PFCP, which `select` and `set` share.
+///
+/// `/pfcp` is short for the IEs of the message. Each name is compared with the tables and with
+/// the members of the values ([`IeTypeInfo::members`]).
 #[allow(non_upper_case_globals)]
 #[cfg(test)]
 const Paths: oxirush_utils::tables::Paths<Pfcp> = oxirush_utils::tables::Paths::new();
@@ -119,39 +138,37 @@ impl oxirush_utils::tables::TreeProtocol for Pfcp {
     }
 }
 
-/// The error of `from_value` of a message in `tree`, at the path of the place that it
-/// refuses, which [`select`] takes, and `/pfcp` for the IEs of the message.
+/// The error of a message that cannot be read from `tree`, with the path of the wrong value.
 pub(crate) fn located(tree: &Value, error: tree::Error) -> tree::Error {
     oxirush_utils::tables::located::<Pfcp>(tree, error)
 }
 
-/// The values at `path` in the tree of a message. A row of a table that a message or a
-/// grouped IE lacks, an IE of no row by its number or the name of its type, as
-/// [`Message::from_tree`](crate::Message::from_tree) reads it, and a member that a value
-/// or the header lacks of those that its tree may have, select nothing; a name that is
-/// none of them is an error. Below what is not there, and below an entry past the end of
-/// a list, nothing is selected, whatever the path names: a misspelt name there is not
-/// told. A value or a field whose tree is a scalar or an object takes the same names in
-/// either form.
+/// Returns the values at `path`.
+///
+/// Returns an empty list if the message does not have the IE, or if the list has no such entry.
+/// The names after that place are not checked.
 ///
 /// # Errors
 ///
-/// Those of `oxirush_utils::tree::select_in`: `NoSuchMember` for a name that the value at
-/// its place does not have and that its table or the members of its tree do not name
-/// either.
+/// [`NoSuchMember`](tree::ErrorKind::NoSuchMember): the table or the value at that place does not
+/// have the name.
 pub fn select<'v>(tree: &'v Value, path: &str) -> Result<Vec<&'v Value>, tree::Error> {
     oxirush_utils::tables::select::<Pfcp>(tree, path)
 }
 
-/// The row of a table and the IE type of the IE at `path` in the tree of a message, or of
-/// the list of them that a row is: the row that the tables of the message name at the
-/// path, which the message may lack, as may the grouped IEs above it. `None` for a path of
-/// the header, of a member of a value, or of an IE of no row.
+/// Returns the row and the type of the IE at `path`, also if the message does not have the IE.
+///
+/// Returns `None` for a path to the header, to a part of a value, or to an IE that its table
+/// does not have.
 ///
 /// ```
 /// use oxirush_pfcp::{paths, tree};
 ///
-/// let tree = tree!({"message": "PFCP Heartbeat Request", "header": {"Sequence Number": 1}, "ies": {"Recovery Time Stamp": 7}});
+/// let tree = tree!({
+///     "message": "PFCP Heartbeat Request",
+///     "header": {"Sequence Number": 1},
+///     "ies": {"Recovery Time Stamp": 7}
+/// });
 /// let (row, info) = paths::row_at(&tree, "/pfcp/Source IP Address")?.unwrap();
 /// assert_eq!((row.name, info.ie_type), ("Source IP Address", 192));
 /// assert!(paths::row_at(&tree, "/header/Sequence Number")?.is_none());
@@ -168,23 +185,23 @@ pub fn row_at(
     oxirush_utils::tables::row_at::<Pfcp>(tree, path)
 }
 
-/// Give the place at `path` the value `value`: a path that [`select`] takes, with the rows
-/// of grouped IEs and the lists that it lacks on the way added, an entry of a list at the
-/// position of its length too. A member of the object of a value or a field that the tree
-/// writes as a scalar writes the object, with the scalar as its member if it is one:
-/// `{"value": "minute", "Spare": 8}` from `"minute"`. The tree is left as it was when the
-/// edit fails.
+/// Sets the value at `path`.
 ///
-/// A value that a message lacks is written whole: a path below it is refused
-/// (`set(&mut tree, ".../Maximum Bitrate", tree!({"UL MBR": 5, "DL MBR": 6}))`). `set`
-/// checks the names of the path, and not the value, which
-/// [`Message::from_tree`](crate::Message::from_tree) reads.
+/// It adds the grouped IEs and lists that are missing on the way. A position equal to the length
+/// of a list adds an entry. If a value is written as text or a number, a path to one of its other
+/// members turns it into an object: `"minute"` becomes `{"value": "minute", "Spare": 8}`.
+///
+/// `set` does not check the value. [`Message::from_tree`](crate::Message::from_tree) does.
 ///
 /// # Errors
 ///
-/// Those of `oxirush_utils::tree::set_in`: `NoSuchMember` for a name that [`select`]
-/// refuses, the last of the path too, and `NothingSelected` for a path below what the tree
-/// does not have.
+/// The tree stays the same after an error.
+///
+/// - [`NoSuchMember`](tree::ErrorKind::NoSuchMember): the table or the value at that place does not
+///   have the name.
+/// - [`NothingSelected`](tree::ErrorKind::NothingSelected): the path goes into a value that the
+///   message does not have. Set the whole value instead:
+///   `set(&mut tree, ".../Maximum Bitrate", tree!({"UL MBR": 5, "DL MBR": 6}))`.
 pub fn set(tree: &mut Value, path: &str, value: impl Into<Value>) -> Result<(), tree::Error> {
     oxirush_utils::tables::set::<Pfcp>(tree, path, value)
 }

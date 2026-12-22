@@ -15,9 +15,7 @@
    limitations under the License.
 */
 
-//! Context for [`Message::check_with`](crate::Message::check_with): what the sender and
-//! the receiver of a message know and the message does not carry. The request that a
-//! response answers, and the features that the two functions announced.
+//! What [`Message::check_with`](crate::Message::check_with) knows besides the message.
 
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
@@ -32,36 +30,38 @@ use crate::{
     UeIpAddress, UpFunctionFeatures, UpdatedPdr,
 };
 
-/// Context that one message does not carry, for
-/// [`Message::check_with`](crate::Message::check_with). Every part is optional: a part
-/// that is `None` is not checked, and [`Message::check`](crate::Message::check) uses none.
-/// It borrows what the caller keeps for one check, and has no owned form.
+/// What you know about a message besides its content, for
+/// [`Message::check_with`](crate::Message::check_with).
+///
+/// Every part is optional. `check_with` leaves out the checks for a part that is `None`.
 ///
 /// ```
 /// use oxirush_pfcp::{Known, UpFunctionFeatures};
 ///
-/// // The UP function announced NORP only when the association was set up.
+/// // The UP function announced only NORP when the association was set up
 /// let features = UpFunctionFeatures {
 ///     norp: true,
 ///     ..Default::default()
 /// };
 /// let known = Known::default().with_up_features(&features);
-/// assert!(known.up_features.is_some() && known.request.is_none());
+/// assert!(known.up_features.is_some());
+/// assert!(known.request.is_none());
 /// ```
 #[derive(Debug, Clone, Copy, Default)]
 #[non_exhaustive]
 pub struct Known<'a> {
-    /// The request that the message answers, when the message is a response.
+    /// The request that the message answers.
     pub request: Option<&'a Message<'a>>,
-    /// The state of the session of the message, before the message.
+    /// The state of the session before the message.
     pub session: Option<&'a crate::SessionRules>,
-    /// The UP Function Features that the UP function announced in the association setup
-    /// or in its last association update. Pass the default value for a UP function that
-    /// sent no UP Function Features IE.
+    /// The features that the UP function announced in its last association setup or update.
+    ///
+    /// If it sent no UP Function Features IE, use the default value.
     pub up_features: Option<&'a UpFunctionFeatures>,
-    /// The CP Function Features that the CP function announced, in the same way. An
-    /// association setup message is checked against its own CP Function Features IE
-    /// instead, and so is an association update that carries one.
+    /// The features that the CP function announced, in the same way.
+    ///
+    /// If the message is an association setup or update with a CP Function Features IE, that IE is
+    /// used instead.
     pub cp_features: Option<&'a CpFunctionFeatures>,
 }
 
@@ -74,7 +74,7 @@ impl<'a> Known<'a> {
         }
     }
 
-    /// Sets the state of the session of the message, before the message.
+    /// Sets the state of the session before the message.
     pub fn with_session(self, session: &'a crate::SessionRules) -> Self {
         Self {
             session: Some(session),
@@ -103,11 +103,12 @@ impl<'a> Known<'a> {
 const UP: bool = false;
 const CP: bool = true;
 
-/// The rows of clause 7 that require an announced feature, such as "This IE may be
-/// present if the UP function supports the NORP feature": the table, the row, the
-/// function that announces the features, the features (any one of them allows the IE),
-/// and `several` when the feature is only required for more than one instance of the IE.
-/// The test `spec` compares this list with the rows extracted from the specification.
+/// The rows of clause 7 that require an announced feature, such as "This IE may be present if
+/// the UP function supports the NORP feature".
+///
+/// A row has the table, the name of the row, the function that announces the features, and the
+/// features. One of the features is enough. With `several`, only a second IE of the row requires
+/// the feature. The test `spec` compares this list with the specification.
 macro_rules! rows {
     ($($table:literal $row:literal $whose:ident [$($feature:literal),+] $($several:ident)?;)*) => {
         #[doc(hidden)]
@@ -331,13 +332,12 @@ fn at<'a>(parent: &'a Path<'a>, row: &'static str, nth: Option<usize>) -> Path<'
     Path::Row { parent, row, nth }
 }
 
-/// Reports each PDR or traffic endpoint of `asked` that the response returns nothing
-/// for: no IE of `row` with its ID among `returned`, or an IE without the allocation that
-/// was asked. The IE of `row` "shall be present if the cause is set to "success" and the
-/// UP function was requested to allocate a local F-TEID or a UE IP address/prefix or a
-/// Mapped N6 IP address" (Tables 7.5.3.1-1 and 7.5.5.1-1), and inside it "If the UP
-/// function allocates the F-TEID, this IE shall be present" (Tables 7.5.3.2-1, 7.5.3.5-1
-/// and 7.5.5.5-1).
+/// Reports each PDR or traffic endpoint of `asked` for which the response returns nothing:
+/// `returned` has no IE with its ID, or that IE has no allocation.
+///
+/// A request can ask the UP function to allocate an F-TEID, a UE IP address or a Mapped N6 IP
+/// address. An accepted response then has an IE of `row` (Tables 7.5.3.1-1 and 7.5.5.1-1). That IE
+/// has the allocation (Tables 7.5.3.2-1, 7.5.3.5-1 and 7.5.5.5-1).
 fn allocated(
     asked: &[(Option<u32>, Allocated)],
     returned: &Returned,
@@ -368,10 +368,10 @@ fn allocated(
     }
 }
 
-/// Reports what a response breaks with respect to the request that it answers, on
-/// `interface`: its message type, its Sequence Number, the SEID of a Session
-/// Establishment Response and, when the response accepts the request, the IEs that return
-/// what the request asked the UP function to allocate.
+/// Reports how a response differs from what its request needs: the message type, the Sequence
+/// Number, and the SEID of a Session Establishment Response.
+///
+/// If the response accepts the request, it also reports the allocations that are missing.
 pub(crate) fn against(
     response: &Message,
     request: &Message,

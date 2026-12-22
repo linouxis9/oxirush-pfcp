@@ -15,8 +15,7 @@
    limitations under the License.
 */
 
-//! The values of the layouts of clause 8.2 that their figures alone do not say, as their
-//! clauses give the conditions of their fields.
+//! The values of clause 8.2 with fields that depend on flags, a type or a length.
 
 use alloc::vec::Vec;
 use core::net::{Ipv4Addr, Ipv6Addr};
@@ -33,9 +32,9 @@ use crate::values::*;
 // ── Flags, then the fields that they announce ──────────────────────────────
 
 pfcp_layout! {
-    /// SDF Filter (§8.2.5). When SMMII is set, it ends with a list of (S)RTP Multiplexed
-    /// Media Identification Information entries, each a [`MediaIdentification`] behind
-    /// its length.
+    /// SDF Filter (§8.2.5).
+    ///
+    /// With `smmii`, it ends with a list of media flows, each a [`MediaIdentification`].
     pub struct SdfFilter<'a> "8.2.5" {
         flags(u8) { smmii "SMMII": 6, bid "BID": 5, fl "FL": 4, spi "SPI": 3, ttc "TTC": 2, fd "FD": 1 }
         spare_octet "Spare octet": Spare,
@@ -64,11 +63,11 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// One (S)RTP Multiplexed Media Identification Information entry of an SDF Filter
-    /// (Figure 8.2.5-2). Its flags say which fields are present, and the fields identify
-    /// one media flow. An entry with an RTCP Packet Type matches (S)RTCP traffic only, an
-    /// entry with a Payload Type matches (S)RTP traffic only, and an entry with neither
-    /// matches both (NOTE 4).
+    /// A media flow of an SDF Filter: an (S)RTP Multiplexed Media Identification Information entry
+    /// (Figure 8.2.5-2).
+    ///
+    /// An entry with an RTCP Packet Type matches only (S)RTCP, and one with a Payload Type only
+    /// (S)RTP. An entry with neither matches both (NOTE 4).
     pub struct MediaIdentification<'a> "8.2.5" part "(S)RTP Multiplexed Media Identification Information" {
         flags(u8) { rptpi "RPTPI": 5, rhidmpi "RHIDMPI": 4, midpi "MIDPI": 3, ptpi "PTPI": 2, ssrcpi "SSRCPI": 1 }
         ssrc "Synchronization Source (SSRC)": u32 if ssrcpi,
@@ -89,10 +88,9 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// Redirect Information (§8.2.20): the Redirect Address Type of Table 8.2.20-1 (0 IPv4,
-    /// 1 IPv6, 2 URL, 3 SIP URI, 4 IPv4 and IPv6, 5 Port, 6 IPv4 and Port, 7 IPv6 and
-    /// Port, 8 IPv4 and IPv6 and Port), the addresses, text of UTF-8, and the port. A Port
-    /// redirect has no Redirect Server Address, nor its length.
+    /// Redirect Information (§8.2.20): where to redirect the traffic.
+    ///
+    /// The Redirect Address Type says which fields it has. The type Port has no address.
     pub struct RedirectInformation<'a> "8.2.20" {
         flags(u8) { redirect_address_type "Redirect Address Type": 1 / 4 as RedirectAddressType }
         redirect_server_address "Redirect Server Address": TextLv16<'a> if redirect_address_type.value() != 5,
@@ -129,8 +127,7 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// Downlink Data Service Information (§8.2.27): the Paging Policy Indication value and
-    /// the QFI each in the six low bits of its octet, with its two spare bits.
+    /// Downlink Data Service Information (§8.2.27).
     pub struct DownlinkDataServiceInformation "8.2.27" {
         flags(u8) { dlpsi "DLPSI": 3, qfii "QFII": 2, ppi "PPI": 1 }
         paging_policy_indication "Paging Policy Indication value": SixBits if ppi,
@@ -140,9 +137,7 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// PFD contents (§8.2.39). The additional flow descriptions and URLs are lists of
-    /// text, and the additional domain names are a list of domain names with their
-    /// protocol (Figures 8.2.39-2, 8.2.39-3 and 8.2.39-4).
+    /// PFD contents (§8.2.39): how to detect the traffic of an application.
     pub struct PfdContents<'a> "8.2.39" {
         flags(u8) { adnp "ADNP": 8, aurl "AURL": 7, afd "AFD": 6, dnp "DNP": 5, cp "CP": 4, dn "DN": 3, url "URL": 2, fd "FD": 1 }
         spare_octet "Spare octet": Spare,
@@ -163,7 +158,7 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// Flow Information (§8.2.61): the Flow Direction of Table 8.2.61-1 and the flow.
+    /// Flow Information (§8.2.61): a flow and its direction.
     pub struct FlowInformation<'a> "8.2.61" {
         flags(u8) { flow_direction "Flow Direction": 1 / 3 as FlowDirection }
         flow_description "Flow Description": TextLv16<'a>,
@@ -175,8 +170,7 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// Packet Rate (§8.2.63): each rate after its time unit (Table 8.2.63.1), in bits 3 to
-    /// 1 of its octet, whose other bits are spare.
+    /// Packet Rate (§8.2.63): the maximum number of packets for each time unit.
     pub struct PacketRate "8.2.63" {
         flags(u8) { aprc "APRC": 3, dlpr "DLPR": 2, ulpr "ULPR": 1 }
         uplink_time_unit "Uplink Time Unit": Narrow<TimeUnit> if ulpr,
@@ -194,8 +188,7 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// Header Enrichment (§8.2.67): the Header Type of Table 8.2.67-1, the name and the
-    /// value of the header field.
+    /// Header Enrichment (§8.2.67): a header field that the UP function adds.
     pub struct HeaderEnrichment<'a> "8.2.67" {
         flags(u8) { header_type "Header Type": 1 / 5 as HeaderType }
         header_field_name "Header Field Name": Lv8<'a>,
@@ -212,8 +205,7 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// Failed Rule ID (§8.2.80): the Rule ID Type of Table 8.2.80-1 and the rule ID, of the
-    /// length of the ID of its type; the octets after it are a later release's.
+    /// Failed Rule ID (§8.2.80): the rule that the UP function could not create or change.
     pub struct FailedRuleId<'a> "8.2.80" {
         flags(u8) { rule_id_type "Rule ID Type": 1 / 5 as RuleIdType }
         rule_id_value "Rule ID value": Rest<'a> [rule_id_length(rule_id_type)],
@@ -236,8 +228,7 @@ fn rule_id_length(kind: RuleIdType) -> usize {
 }
 
 pfcp_layout! {
-    /// Time Quota Mechanism (§8.2.81): the Base Time Interval Type of Table 8.2.81-1 and the
-    /// interval, in seconds.
+    /// Time Quota Mechanism (§8.2.81): the interval, in seconds, and its type.
     pub struct TimeQuotaMechanism "8.2.81" {
         flags(u8) { btit "BTIT": 1 / 2 as BaseTimeIntervalType }
         base_time_interval "Base Time Interval": u32,
@@ -291,8 +282,9 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// PMF Control Information (§8.2.156): its flags, then, with PQPM, the number of QFIs and the QFIs,
-    /// each "the Octet 5 of the QFI IE" (§8.2.89), whose two bits above the QFI are spare.
+    /// PMF Control Information (§8.2.156).
+    ///
+    /// With `pqpm`, it has a list of QFIs. Each has the format of a [`Qfi`](crate::Qfi).
     pub struct PmfControlInformation "8.2.156" {
         flags(u8) { pqpm "PQPM": 3, drtti "DRTTI": 2, pmfi "PMFI": 1 }
         qfis "value of QFI": Counted<SixBits> if pqpm,
@@ -311,8 +303,10 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// Link-Specific Multipath IP Address (§8.2.158). The figure gives the IPv6 address for
-    /// non-3GPP access four octets; it is an IPv6 address, of sixteen.
+    /// Link-Specific Multipath IP Address (§8.2.158).
+    ///
+    /// The figure gives four octets to the IPv6 address for non-3GPP access. The crate uses
+    /// sixteen, the length of an IPv6 address.
     pub struct LinkSpecificMultipathIpAddress "8.2.158" {
         flags(u8) { nv6 "NV6": 4, nv4 "NV4": 3, v6 "V6": 2, v4 "V4": 1 }
         ipv4_for_3gpp_access "Link-Specific Multipath IPv4 Address for 3GPP Access": Ipv4Addr if v4,
@@ -359,8 +353,8 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// MBS Session Identifier (§8.2.206): the TMGI, the Source Specific IP Multicast
-    /// Address, and the NID, each as its flag says.
+    /// MBS Session Identifier (§8.2.206): the TMGI, the Source Specific IP Multicast Address and
+    /// the NID.
     pub struct MbsSessionIdentifier "8.2.206" {
         flags(u8) { nidi "NIDI": 3, ssmi "SSMI": 2, tmgi "TMGI": 1 }
         tmgi_field "TMGI field": Mac if tmgi,
@@ -393,8 +387,7 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// DSCP to PPI Mapping Information (§8.2.214): the PPI value, then its DSCP values,
-    /// each in the six low bits of an octet with two spare bits, at most 63 of them.
+    /// DSCP to PPI Mapping Information (§8.2.214): a PPI value, and at most 63 DSCP values for it.
     pub struct DscpToPpiMappingInformation "8.2.214" {
         flags(u8) { ppi_value "PPI Value": 1 / 3 }
         dscp_values "DSCP Value": Each<SixBits>,
@@ -437,8 +430,7 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// Reporting Suggestion Info (§8.2.229): the Reporting Urgency of Table 8.2.229-1, and
-    /// the time where it is "Delay tolerant".
+    /// Reporting Suggestion Info (§8.2.229). The time is there if the urgency is "Delay tolerant".
     pub struct ReportingSuggestionInfo "8.2.229" {
         flags(u8) { reporting_urgency "Reporting Urgency value": 1 / 4 as ReportingUrgencyValue }
         reporting_time_info "Reporting Time Info": u32 if reporting_urgency == ReportingUrgencyValue::DelayTolerant,
@@ -468,8 +460,7 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// On-path N6 Connection Information (§8.2.261): the Signaling method of Table
-    /// 8.2.261-1, then the destination of the connection.
+    /// On-path N6 Connection Information (§8.2.261): the signaling method and the destination.
     pub struct OnPathN6ConnectionInformation "8.2.261" {
         flags(u8) { pn "PN": 6, v6 "V6": 5, v4 "V4": 4, signaling_method "Signaling method": 1 / 3 as SignalingMethod }
         destination_ipv4 "Destination IPv4 (Connection Address)": Ipv4Addr if v4,
@@ -489,7 +480,7 @@ pfcp_layout! {
     pub struct UeIpAddressPoolIdentity<'a> "8.2.128" {
         fields { ue_ip_address_pool_identity "UE IP address Pool Identity": Lv16<'a> }
     }
-    /// SMF Set ID (§8.2.131): a spare octet, then the FQDN.
+    /// SMF Set ID (§8.2.131), as an FQDN.
     pub struct SmfSetId<'a> "8.2.131" { fields { spare_octet "Spare": Spare, fqdn "FQDN": Fqdn<'a> } }
     /// Offending IE Information (§8.2.185).
     pub struct OffendingIeInformation<'a> "8.2.185" {
@@ -499,14 +490,12 @@ pfcp_layout! {
     pub struct DnsQueryResponseFilter<'a> "8.2.201" {
         fields { domain_name_pattern "Domain Name Pattern": Lv16<'a> }
     }
-    /// Multicast Transport Information (§8.2.207): a spare octet, the Common Tunnel
-    /// Endpoint Identifier, then the IP multicast distribution address and the source
-    /// address, each after its type and length, kept as their octets.
+    /// Multicast Transport Information (§8.2.207): the common TEID, and the distribution and source
+    /// addresses.
     pub struct MulticastTransportInformation "8.2.207" {
         fields { spare_octet "Spare": Spare, common_tunnel_endpoint_identifier "Common Tunnel Endpoint Identifier": u32, ip_multicast_distribution_address "IP Multicast Distribution Address (IPv4 or IPv6)": TypedAddress, ip_source_address "IP Source Address (IPv4 or IPv6)": TypedAddress }
     }
-    /// Vendor-Specific Node Report Type (§8.2.217): the Enterprise ID and its octet of
-    /// flags, which the vendor defines.
+    /// Vendor-Specific Node Report Type (§8.2.217). The vendor defines the flags.
     pub struct VendorSpecificNodeReportType "8.2.217" {
         fields { enterprise_id "Enterprise ID": u16, flags "Flags": u8 }
     }
@@ -515,21 +504,16 @@ pfcp_layout! {
         let none = this.flags == 0 && this.extra.iter().all(|octet| *octet == 0);
         flag_rule(none, path, "8.2.217", "no bit is set", found);
     }
-    /// UE Level Measurements Configuration (§8.2.245): the Job Type (Table 8.2.245-1), the
-    /// Measurement Types after their number (Table 8.2.245-2), and the Time Period, in
-    /// seconds.
+    /// UE Level Measurements Configuration (§8.2.245). The Time Period is in seconds.
     pub struct UeLevelMeasurementsConfiguration "8.2.245" {
         fields { job_type "Job Type": JobType, measurement_types "Measurement Type": Counted<MeasurementType>, time_period "Time Period": U24 }
     }
 }
 
 pfcp_layout! {
-    /// L2TP User Authentication (§8.2.187): the Proxy Authen Type, then the name, the
-    /// challenge, the response and the ID that its flags announce, each as the Attribute
-    /// Value of its AVP (IETF RFC 2661). The response is the password of PAP in clear, or
-    /// what CHAP makes of it: `Debug` does not print it. With a wrong length, a part of it
-    /// is in another field, so `Debug` prints only the size of the name, the challenge and
-    /// the ID. Read their values in the fields.
+    /// L2TP User Authentication (§8.2.187): the values of the Proxy Authen AVPs (RFC 2661).
+    ///
+    /// The response can be a password in plain text. `Debug` does not print it.
     pub struct L2tpUserAuthentication<'a> "8.2.187" {
         fields { proxy_authen_type_value "Proxy Authen Type Value": u16 }
         flags(u8) { pai "PAI": 4, par "PAR": 3, pac "PAC": 2, pan "PAN": 1 }
@@ -550,12 +534,12 @@ pfcp_layout! {
 }
 
 pfcp_field! {
-    /// RAT Type (§8.2.186): its value of Table 8.2.186-1.
+    /// RAT Type (§8.2.186).
     RatType(RatTypeValue) "RAT Type" "8.2.186";
 }
 
 pfcp_octets! {
-    /// LNS Address (§8.2.188): an IPv4 or an IPv6 address, of its length.
+    /// LNS Address (§8.2.188): an IPv4 or IPv6 address, as octets.
     LnsAddress "LNS Address value" "8.2.188" lengths 4 | 16 => "an LNS Address value of neither 4 nor 16 octets";
     /// Binding Indication (§8.2.281).
     BindingIndication "Binding Indication" "8.2.281";
@@ -564,8 +548,9 @@ pfcp_octets! {
 // ── Octets of bits ─────────────────────────────────────────────────────────
 
 pfcp_bits! {
-    /// Additional Usage Reports Information (§8.2.91): AURI, and the number of additional
-    /// usage reports, its seven high bits in octet 5 and its eight low ones in octet 6.
+    /// Additional Usage Reports Information (§8.2.91): how many more usage reports follow.
+    ///
+    /// With `auri`, more reports follow, but the number is not given, and `number` is 0.
     pub struct AdditionalUsageReportsInformation "8.2.91" octets 2 min 2 {
         auri "AURI": 0 8 1, number "Number of Additional Usage Reports value": 0 1 7 + 1 1 8,
     }
@@ -579,8 +564,7 @@ pfcp_bits! {
 }
 
 pfcp_bits! {
-    /// C-TAG (§8.2.94): its flags, then the PCP value, the DEI flag and the C-VID value, its
-    /// four high bits in octet 6 and its eight low ones in octet 7.
+    /// C-TAG (§8.2.94): the PCP, DEI and C-VID of a VLAN tag.
     pub struct CTag "8.2.94" octets 3 min 3 {
         pcp "PCP": 0 1 1, dei "DEI": 0 2 1, vid "VID": 0 3 1,
         pcp_value "PCP value": 1 1 3, dei_flag "DEI Flag": 1 4 1, cvid "C-VID value": 1 5 4 + 2 1 8,
@@ -591,7 +575,7 @@ pfcp_bits! {
 }
 
 pfcp_bits! {
-    /// S-TAG (§8.2.95): as C-TAG, with the S-VID.
+    /// S-TAG (§8.2.95): the PCP, DEI and S-VID of a VLAN tag.
     pub struct STag "8.2.95" octets 3 min 3 {
         pcp "PCP": 0 1 1, dei "DEI": 0 2 1, vid "VID": 0 3 1,
         pcp_value "PCP value": 1 1 3, dei_flag "DEI Flag": 1 4 1, svid "S-VID value": 1 5 4 + 2 1 8,
@@ -602,7 +586,7 @@ pfcp_bits! {
 }
 
 pfcp_bits! {
-    /// UP Function Features (§8.2.25): the features of Table 8.2.25-1, each a bit.
+    /// UP Function Features (§8.2.25, Table 8.2.25-1).
     pub struct UpFunctionFeatures "8.2.25" octets 12 min 1 {
         bucp "BUCP": 0 1 1, ddnd "DDND": 0 2 1, dlbd "DLBD": 0 3 1, trst "TRST": 0 4 1,
         ftup "FTUP": 0 5 1, pfdm "PFDM": 0 6 1, heeu "HEEU": 0 7 1, treu "TREU": 0 8 1,
@@ -630,7 +614,7 @@ pfcp_bits! {
 }
 
 pfcp_bits! {
-    /// CP Function Features (§8.2.58): the features of Table 8.2.58-1, each a bit.
+    /// CP Function Features (§8.2.58, Table 8.2.58-1).
     pub struct CpFunctionFeatures "8.2.58" octets 3 min 1 {
         load "LOAD": 0 1 1, ovrl "OVRL": 0 2 1, epfar "EPFAR": 0 3 1, sset "SSET": 0 4 1,
         bundl "BUNDL": 0 5 1, mpas "MPAS": 0 6 1, ardr "ARDR": 0 7 1, uiaur "UIAUR": 0 8 1,
@@ -639,8 +623,7 @@ pfcp_bits! {
 }
 
 pfcp_layout! {
-    /// Key ID and Shared Secret (OWAMP or TWAMP) (§8.2.276), each a UTF8String, its text in
-    /// a tree: the shared secret is a passphrase, which `Debug` does not print.
+    /// Key ID and Shared Secret (OWAMP or TWAMP) (§8.2.276). `Debug` does not print the secret.
     pub struct KeyIdAndSharedSecret<'a> "8.2.276" {
         fields { key_id "Key ID": TextLv8<'a>, shared_secret "Shared Secret": SecretTextLv8<'a> }
     }
@@ -655,16 +638,15 @@ pfcp_layout! {
 }
 
 pfcp_octets! {
-    /// HMAC Key (STAMP) (§8.2.274): a key.
+    /// HMAC Key (STAMP) (§8.2.274). `Debug` does not print it.
     HmacKeyStamp "HMAC Key" "8.2.274" [secret];
-    /// Tunnel Password (§8.2.212): a password, a UTF8String, whose tree is its text.
+    /// Tunnel Password (§8.2.212). `Debug` does not print it.
     TunnelPassword "Tunnel Password value" "8.2.212" [password];
 }
 
 pfcp_layout! {
-    /// Trace Information (§8.2.108): the PLMN of the trace, as TS 29.274 writes MCC and MNC,
-    /// the Trace ID, the triggering events, the depth, the interfaces and the IP address of
-    /// the Trace Collection Entity.
+    /// Trace Information (§8.2.108): the PLMN and the ID of a trace, what it records, and the
+    /// address of the Trace Collection Entity.
     pub struct TraceInformation<'a> "8.2.108" {
         fields { mcc_mnc "MCC and MNC": PlmnId, trace_id "Trace ID": U24, triggering_events "Triggering Events": Lv8<'a>, session_trace_depth "Session Trace Depth": u8, list_of_interfaces "List of Interfaces": Lv8<'a>, ip_address_of_trace_collection_entity "IP Address of Trace Collection Entity": Lv8<'a>, }
     }
@@ -677,22 +659,20 @@ pfcp_layout! {
     }
 }
 
-/// FQ-CSID (§8.2.43): the node that allocated the PDN Connection Set Identifiers, by its
-/// Node-ID Type (0 an IPv4 address, 1 an IPv6 address, 2 MCC, MNC and a number), the
-/// identifiers, and the Node Type (Table 8.2.43-2) that a later release added.
+/// FQ-CSID (§8.2.43): the PDN Connection Set Identifiers of a node.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FqCsid<'a> {
-    /// The Node-ID Type, bits 8 to 5 of octet 5.
+    /// The Node-ID Type: 0 for an IPv4 address, 1 for an IPv6 address, and 2 for an MCC, an MNC
+    /// and a number.
     pub node_id_type: u8,
-    /// The Node-Address: four octets, or sixteen for an IPv6 address.
+    /// The Node-Address: 16 octets for an IPv6 address, otherwise 4.
     pub node_address: Octets<'a>,
-    /// The PDN Connection Set Identifiers, at most fifteen.
+    /// The PDN Connection Set Identifiers, at most 15.
     pub csids: Vec<u16>,
-    /// The octet of the Node Type, bits 4 to 1, and four spare bits: absent from a sender
-    /// of an earlier release.
+    /// The Node Type. Senders of an earlier release do not have it.
     pub node_type: Option<Narrow<NodeType>>,
-    /// The octets after them, which a later release adds: the unknown octets of §8.1.2,
-    /// `"unknown octets"` in a tree.
+    /// The octets after the known fields, from a later release (§8.1.2). A tree has them as
+    /// `"unknown octets"`.
     pub extra: Octets<'a>,
 }
 
@@ -978,9 +958,8 @@ impl oxirush_utils::tree::Tree for FqCsid<'_> {
     }
 }
 
-/// The MAC addresses of MAC Addresses Detected and MAC Addresses Removed (§8.2.103,
-/// §8.2.104): their number, the addresses, then the C-TAG and the S-TAG after their lengths,
-/// which a later release added.
+/// MAC Addresses Detected and Removed (§8.2.103, §8.2.104): a list of addresses, then a C-TAG
+/// and an S-TAG that a later release added.
 macro_rules! mac_addresses {
     ($($(#[$meta:meta])* $ty:ident $name:literal $clause:literal;)*) => {$(
         $(#[$meta])*
@@ -988,12 +967,11 @@ macro_rules! mac_addresses {
         pub struct $ty {
             /// The MAC addresses.
             pub mac_addresses: Vec<Mac>,
-            /// The C-TAG field, after its length: of no octets where it is absent and an
-            /// S-TAG follows, its length 0.
+            /// The C-TAG. It has no octets if it is absent and an S-TAG follows.
             pub c_tag: Option<Lv8<'static>>,
-            /// The S-TAG field, after its length.
+            /// The S-TAG.
             pub s_tag: Option<Lv8<'static>>,
-            /// The octets after them, which a later release adds.
+            /// The octets after the known fields, from a later release.
             pub extra: crate::fields::Extra,
         }
 
@@ -1111,12 +1089,12 @@ macro_rules! mac_addresses {
     )*};
 }
 
-/// A C-TAG and an S-TAG field of the IE of `clause`, which it encodes as the octets 5 to 7
-/// of the C-TAG and S-TAG IEs (§8.2.94, §8.2.95), checked as those IEs: of MAC Addresses
-/// Detected and Removed (§8.2.103, §8.2.104), after their lengths, and of Outer Header
-/// Creation (§8.2.56). A field of no octets is absent; one of fewer than three is
-/// `clause`'s fault, and the octets after the three are a later release's, as those of
-/// the IE (Table 8.1.2-1).
+/// Checks a C-TAG and an S-TAG field of the IE of `clause` as the C-TAG and S-TAG IEs (§8.2.94,
+/// §8.2.95).
+///
+/// They are in MAC Addresses Detected and Removed (§8.2.103, §8.2.104) and in Outer Header Creation
+/// (§8.2.56). A field without octets is absent. One with fewer than three breaks `clause`, and the
+/// octets after the third are ignored (Table 8.1.2-1).
 pub(crate) fn check_tags(
     c_tag: Option<&[u8]>,
     s_tag: Option<&[u8]>,
@@ -1184,14 +1162,12 @@ impl oxirush_utils::fields::IntoOwned for FqCsid<'_> {
 }
 
 impl FqCsid<'_> {
-    /// The same value, which borrows nothing and is kept as long as it is needed: a
-    /// `FqCsid<'static>`, which is the type to write in a struct. What the value borrowed
-    /// from the octets that it was decoded from is copied.
+    /// Copies the octets that the value borrows, so that you can keep it.
     #[doc(alias("to_owned", "owned", "keep"))]
     pub fn into_owned(self) -> FqCsid<'static> {
         oxirush_utils::fields::IntoOwned::into_owned(self)
     }
 }
 
-/// `FqCsid` that borrows nothing; see `into_owned`.
+/// A [`FqCsid`] that borrows nothing.
 pub type OwnedFqCsid = FqCsid<'static>;

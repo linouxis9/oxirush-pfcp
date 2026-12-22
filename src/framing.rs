@@ -15,73 +15,79 @@
    limitations under the License.
 */
 
-//! The IEs of a message or of a grouped IE as slices of its octets, without decoding or
-//! copying anything: for a fast path that reads a few IEs, a proxy that forwards them, or
-//! a fuzzer. The codec uses the same iterator.
+//! The IEs of a message as slices, without decoding their values.
+//!
+//! Use it to read a few IEs quickly, or to forward them.
 //!
 //! ```
 //! use oxirush_pfcp::framing;
 //!
-//! // A Heartbeat Request: its Recovery Time Stamp
-//! let octets = [0x20, 0x01, 0x00, 0x0c, 0x00, 0x00, 0x01, 0x00, 0x00, 0x60, 0x00, 0x04, 0xdf, 0xd5, 0x2c, 0x00];
+//! // The Recovery Time Stamp of a Heartbeat Request
+//! let octets = [
+//!     0x20, 1, 0, 12, 0, 0, 1, 0, // header
+//!     0, 96, 0, 4, 0xdf, 0xd5, 0x2c, 0, // Recovery Time Stamp
+//! ];
 //! let (header, message_type, ies) = framing::message_ies(&octets)?;
 //! assert_eq!((header.sequence, message_type), (1, 1));
-//! let stamp = ies.map(Result::unwrap).find(|ie| ie.ie_type == 96).unwrap();
-//! assert_eq!(stamp.value, [0xdf, 0xd5, 0x2c, 0x00]);
-//! # Ok::<(), oxirush_pfcp::Error>(())
+//!
+//! for ie in ies {
+//!     let ie = ie?;
+//!     if ie.ie_type == 96 {
+//!         assert_eq!(ie.value, [0xdf, 0xd5, 0x2c, 0]);
+//!     }
+//! }
+//! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
 use crate::Error;
 use crate::header::Header;
 use crate::ie::{IeFault, VENDOR};
 
-/// One IE, as a slice of the octets that hold it. It is a view of those octets, which
-/// has no owned form: [`RawIe`](crate::RawIe) is the IE that a message keeps.
+/// An IE of a buffer, whose value is not decoded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IeSlice<'a> {
     /// The IE type.
     pub ie_type: u16,
-    /// The Length of the IE header: the octets after it, the Enterprise ID included.
+    /// The Length. It includes the Enterprise ID.
     pub length: u16,
-    /// The Enterprise ID of a vendor IE that has one.
+    /// The Enterprise ID of a vendor IE.
     pub enterprise_id: Option<u16>,
-    /// The value: the octets after the Length, or after the Enterprise ID.
+    /// The octets after the Length, or after the Enterprise ID of a vendor IE.
     pub value: &'a [u8],
     content: &'a [u8],
 }
 
 impl<'a> IeSlice<'a> {
-    /// The IEs of a grouped IE, as slices too.
+    /// Returns the IEs inside a grouped IE.
     pub fn ies(&self) -> Ies<'a> {
         ies(self.value)
     }
 
-    /// The octets after the Length, the Enterprise ID included.
+    /// Returns the octets after the Length, with the Enterprise ID.
     pub fn content(&self) -> &'a [u8] {
         self.content
     }
 }
 
-/// The IEs of a scope, in the order of the wire. After a fault, it ends. It is a view of
-/// the octets of the scope, which has no owned form.
+/// An iterator over the IEs of a message or a grouped IE, from [`ies`] or [`message_ies`].
+///
+/// It ends after the first error.
 #[derive(Debug, Clone)]
 pub struct Ies<'a> {
     rest: &'a [u8],
 }
 
-/// The IEs of `octets`: the IEs of a message after its header, or the content of a
-/// grouped IE.
+/// Returns the IEs of `octets`: a message after its header, or the content of a grouped IE.
 pub fn ies(octets: &[u8]) -> Ies<'_> {
     Ies { rest: octets }
 }
 
-/// The header, the message type and the IEs of the first message of `octets`, whose
-/// Message Length is checked against the octets that it has.
+/// Returns the header, the message type and the IEs of the first message of `octets`.
 ///
 /// # Errors
 ///
-/// Octets shorter than a header, and a Message Length that runs past the octets
-/// (§7.6.3).
+/// - [`Error::TooShort`]: `octets` is shorter than a header.
+/// - [`Error::MessageLength`]: the Message Length is past the end of `octets` (§7.6.3).
 pub fn message_ies(octets: &[u8]) -> Result<(Header, u8, Ies<'_>), Error> {
     let (header, message_type, length) = Header::decode(octets).ok_or(Error::TooShort {
         octets: octets.len(),

@@ -15,11 +15,10 @@
    limitations under the License.
 */
 
-//! The dictionary of the fuzz targets that read octets, from the tables of the crate:
-//! the first two octets of the header of each message type of Table 7.3-1, and the
-//! type of each IE type of Table 8.1.2-1, with its length and a value of zeros when
-//! the table gives it a fixed number of octets, up to 16. The fuzzer inserts them, so
-//! that it writes messages and IEs that a decoder reads from their first octet.
+//! Prints the dictionary for the fuzz targets that read octets.
+//!
+//! It has the start of every message type and IE type, so that the fuzzer finds valid
+//! messages faster:
 //!
 //! ```sh
 //! cargo run --example fuzz_dictionary > fuzz/pfcp.dict

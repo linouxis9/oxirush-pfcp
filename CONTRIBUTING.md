@@ -1,14 +1,18 @@
 # Contributing to oxirush-pfcp
 
+## Pull requests
+
+Add a test for what you change. Sign off your commits with `git commit -s`: this
+means that you agree to the
+[Developer Certificate of Origin](https://developercertificate.org/).
+
 ## Tests
 
 ```sh
 cargo test --all-features
 ```
 
-[`tests/README.md`](tests/README.md) describes what each test checks against
-the specification and against lab captures, and what the crate reports in
-other implementations.
+[`tests/README.md`](tests/README.md) describes the tests.
 
 ## Fuzzing
 
@@ -17,17 +21,19 @@ cargo run --example fuzz_dictionary > fuzz/pfcp.dict
 cargo +nightly fuzz run tree -- -max_total_time=60 -dict=fuzz/pfcp.dict
 ```
 
-`fuzz/` has seven [cargo-fuzz](https://crates.io/crates/cargo-fuzz) targets.
-CI runs each for a minute at a push, an hour each day but Friday and
-Sunday, and four hours on Friday.
+| Target | Tests |
+|--------|-------|
+| `decode` | Messages and datagrams from any octets |
+| `owned` | `decode_owned` against `decode` |
+| `check` | The paths and the Causes of the deviations |
+| `tree` | Trees of messages, and messages from them |
+| `paths` | `paths::select` and `paths::set` with any path |
+| `edit` | Messages from trees with edited values |
+| `node` | An SMF set and a UPF, with any datagrams and calls |
+| `endpoint` | Two endpoints on the loopback |
+
+CI runs each target for a minute on every push, and for longer on most days.
 
 ## Benchmarks
 
-[`benches/README.md`](benches/README.md) has the figures and the commands.
-
-## Pull requests
-
-A pull request comes with a test for what it changes. Sign off your commits
-(`git commit -s`): by contributing you agree to the [Developer Certificate
-of Origin](https://developercertificate.org/). [SECURITY.md](SECURITY.md)
-says how to report a vulnerability.
+See [`benches/README.md`](benches/README.md).

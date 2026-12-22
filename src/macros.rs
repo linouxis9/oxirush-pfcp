@@ -15,29 +15,31 @@
    limitations under the License.
 */
 
-//! The macros that expand the tables of the registry: the IE types of Table 8.1.2-1, the
-//! layouts of clause 8.2, and the tables of clause 7.
+//! The macros that write the types of the crate from the registry and from the values.
 
-/// The IE types of Table 8.1.2-1, one line each: the type, its name, its form and the
-/// number of fixed octets that the table gives it, the clause or the table that defines
-/// it, and the types of the crate that are its values.
+/// The IE types of Table 8.1.2-1.
+///
+/// Each line has the type, its name, its form, its fixed length, its clause or table, and the
+/// types of the crate for its values.
 macro_rules! pfcp_ies {
     ($($ies:tt)*) => {
         oxirush_utils::ies! { protocol: crate::Pfcp, tree: "tree"; $($ies)* }
     };
 }
 
-/// A value of a layout of clause 8.2: fields that are always there, then an octet of
-/// flags and fields each present when its condition over the flags holds, then the octets
-/// that a later release adds ("present only if explicitly specified"), which the value
-/// keeps. A value of fields alone has no flags, and the tree of a value of one field
-/// alone is that field while it has no unknown octets. A field of a length that the flags
-/// give, `[length]` after its kind, is read from that many octets. Each field is written
-/// by [`put`](crate::fields::put), which refuses one that its bits cannot say. A layout
-/// that is a part of a value, of a second figure of its clause, and no IE, says `part` and
-/// its name: it is a field of that value after its length of two octets. A `check`
-/// block adds the rules of its clause, and a `placed` block those that its place in a
-/// table gives ([`Codec::check_placed`](crate::ie::Codec::check_placed)).
+/// A value with a layout of clause 8.2.
+///
+/// It has fields that are always there, an octet of flags, and fields that are there if their
+/// condition is met. The octets after them are kept, as a later release can add fields.
+///
+/// - `NAME[length]`: a field whose length comes from the flags.
+/// - `part NAME`: a part of another value, with its own figure and a length of two octets.
+/// - `check`: the rules of its clause.
+/// - `placed`: the rules that depend on its table
+///   ([`Codec::check_placed`](crate::ie::Codec::check_placed)).
+///
+/// The tree of a value with one field is that field, unless it has unknown octets.
+/// [`put`](crate::fields::put) writes each field, and refuses a value that does not fit.
 ///
 /// ```text
 /// pub struct FTeid "8.2.3" {
@@ -53,12 +55,14 @@ macro_rules! pfcp_layout {
     };
 }
 
-/// A value of octets of bits: flags of one bit and fields of a few, each at its octet
-/// (from 0), its lowest bit (from 1) and its width, in at most `N` octets of which the
-/// first `MIN` are always there; then the octets that a later release adds. The other
-/// bits are spare and kept, and so is how many of the `N` octets a decoded value had. A
-/// value of a table that only a flag gives meaning to, `if flag`, is checked where the
-/// flag is set. The rules of its clause on which flags go together follow it.
+/// A value of flags and of fields of a few bits.
+///
+/// Each field has the number of its octet (from 0), its lowest bit (from 1) and its width.
+/// `octets N min M` says that the value has at most `N` octets, and at least `M`. The value keeps
+/// how many it had, its spare bits, and the octets that a later release adds.
+///
+/// A field with `if flag` is checked only if the flag is set. The rules of the clause follow in
+/// `check`.
 ///
 /// ```text
 /// pub struct ApplyAction "8.2.26" octets 2 min 1 {
@@ -83,21 +87,17 @@ macro_rules! pfcp_messages {
     };
 }
 
-/// A message or the content of a grouped IE, from its table of clause 7: a struct with a
-/// field for each row, `new()` with the mandatory IEs, a `with_` builder for each row,
-/// the codec, the check and the tree.
+/// A table of clause 7. A row is `field: "Name" P TYPE [INTERFACES]`.
 ///
-/// A row is `field: "Name" P TYPE [INTERFACES]`, where `P` is `M`, `C` or `O`, followed by
-/// `*` for a list or `*N` for a list of at most N, and `TYPE` the type of its value, or
-/// `raw N` for an IE type that the crate keeps as octets. `Cb` and `Ob` are `C` and `O` of
-/// a grouped IE that the field boxes, as it is large and most scopes lack it. A field that several rows
-/// share, which the wire does not tell apart, lists them after `roles`, each with its
-/// presence and its interfaces, which are the row's; its own are those where a constructor
-/// takes it: where one of its rows is mandatory. A row whose condition the scope alone shows ends with
-/// `absent(|scope| condition)`, where `check()` reports it there, and `if |scope|
-/// condition`, where it reports it missing. A table whose rows are the scope above rows
-/// with a condition on its IEs begins with `@ function;`, which checks those conditions
-/// from it ([`crate::across`]).
+/// - `P` is the presence: `M`, `C` or `O`. A `*` after it is a list, and `*N` a list of at most N.
+///   `Cb` and `Ob` are a grouped IE in a box.
+/// - `TYPE` is the type of the value, or `raw N` for an IE type that the crate keeps as octets.
+/// - `roles` lists the rows that share one field, each with its presence and interfaces. The
+///   presence of the field itself is the one that a constructor uses.
+/// - `if |scope| condition`: `check()` reports the IE as missing if the condition is met.
+/// - `absent(|scope| condition)`: `check()` reports the IE if the condition is met.
+/// - `@ function;` at the start of a table: the function checks conditions on the IEs of the
+///   grouped IEs inside ([`crate::across`]).
 macro_rules! pfcp_table {
     ($($table:tt)*) => {
         oxirush_utils::table! {
@@ -107,11 +107,12 @@ macro_rules! pfcp_table {
     };
 }
 
-/// The values that a table of clause 8.2 names: a variant each, and `Other` for a value that
-/// the table has as spare or reserved, or does not have, kept as it is. A field of `bits`
-/// bits, or a whole octet whose other bits are spare. `reserved [..]` lists the values that
-/// the table reserves, and `rejected [from ..= to]` gives those that a note of the table
-/// has its receiver reject, which are reserved in effect (§7.6.8).
+/// The values that a table of clause 8.2 names. `Other` has every other value.
+///
+/// - `bits`: the width of the field.
+/// - `reserved [..]`: values that the table reserves.
+/// - `rejected [from ..= to]`: values that a receiver must reject.
+/// - `read [from ..= to as value]`: values that it reads as another one (§7.6.8).
 ///
 /// ```text
 /// pub enum Gate "Table 8.2.7-1 and Table 8.2.7-2" bits 2 {

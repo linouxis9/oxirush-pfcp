@@ -24,9 +24,9 @@ use core::time::Duration;
 use super::*;
 
 impl Node {
-    /// A new local SEID, non-zero, of no session and given by no call before: the SEID of
-    /// the F-SEID that the caller then sends. The node keeps nothing of it: the
-    /// establishment that sends it, or the answer that accepts one, makes the session.
+    /// Returns a local SEID for a new session. It is not 0, and the node never returned it before.
+    ///
+    /// Put it in the F-SEID that you send. The session exists after the establishment is accepted.
     pub fn new_session(&mut self) -> u64 {
         while self.next_seid == 0
             || self.sessions.contains_key(&self.next_seid)
@@ -39,22 +39,18 @@ impl Node {
         seid
     }
 
-    /// A session that the node did not establish, of the caller's own: one that an SMF of
-    /// a set takes over (§5.22), with the UP function at `peer` and its SEID. The node
-    /// then takes its requests and sends the caller's, to port 8805 of `peer` (§4.2.2), as
-    /// [`NodeConfig::request_port`] has it, whatever port the request that handed the
-    /// session over came from, which [`respond_as`](Self::respond_as) answers to the
-    /// session's SEID.
+    /// Adds a session that another SMF created, and that this node takes over (§5.22).
     ///
-    /// A `peer` without an association with the node is one whose association another
-    /// SMF of the set holds, as the caller knows (§5.22): the node routes the session, as
-    /// it takes the session's requests from the peer, outside the room of
-    /// [`NodeConfig::strangers`], and sends the caller's modifications and deletions to
-    /// it. The holder of the association heartbeats the peer.
+    /// `peer` is the UP function, and `peer_seid` its SEID. The node sends the requests of the
+    /// session to port 8805 of `peer`, or as [`NodeConfig::request_port`] says.
+    ///
+    /// The node needs no association with `peer`. In that case, another SMF of the set has the
+    /// association, and sends the heartbeats.
     ///
     /// # Errors
     ///
-    /// A local or peer's SEID of 0, and a local SEID that another session has.
+    /// - [`NodeError::SeidZero`]: one of the SEIDs is 0.
+    /// - [`NodeError::SeidInUse`]: another session has the local SEID.
     pub fn adopt_session(
         &mut self,
         local_seid: u64,
@@ -86,8 +82,9 @@ impl Node {
         Ok(())
     }
 
-    /// End the session of `local_seid` without a procedure: one that a Session Set
-    /// Deletion, a restart of the peer or the caller's own state ends.
+    /// Ends a session without a message to the peer, and returns it.
+    ///
+    /// Returns `None` if the node does not have the session.
     pub fn end_session(&mut self, local_seid: u64) -> Option<Session> {
         let session = self.sessions.remove(&local_seid);
         self.prune_controls();

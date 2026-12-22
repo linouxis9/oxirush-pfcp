@@ -30,10 +30,11 @@ use crate::ie::IeType;
 pub(crate) enum Effect {
     /// None besides what the answer itself says.
     Nothing,
-    /// An association setup: the addresses of the CP PFCP entities whose sessions the old
-    /// association of the Node ID keeps, `None` for no PFCP Session Retention
-    /// Information, and an empty list for all of them (§6.2.6.2.2); and the SMF set that
-    /// the CP function says.
+    /// An association setup.
+    ///
+    /// It has the addresses of the CP functions whose sessions stay (§6.2.6.2.2), and the SMF set
+    /// of the peer. The addresses are `None` without a PFCP Session Retention Information, and an
+    /// empty list keeps all sessions.
     Setup(Option<Vec<IpAddr>>, SetOf),
     /// An association update (§5.22.3): the features of the peer's new function features,
     /// `None` for none in the update, and the FQDN of a new SMF Set ID, `None` for none.
@@ -45,9 +46,9 @@ pub(crate) enum Effect {
 }
 
 impl Node {
-    /// Take a datagram that `from` sent: each of its messages, bundled with the FO flag,
-    /// on its own (§6.5): the reader of a datagram that the node also reads its own
-    /// answers by, as its peer does ([`respond_message`](Self::respond_message)).
+    /// Processes a datagram from `from`. The datagram can contain several messages (§6.5).
+    ///
+    /// Call [`poll_event`](Self::poll_event) and [`poll_transmit`](Self::poll_transmit) afterwards.
     pub fn handle_datagram(&mut self, now: Duration, from: SocketAddr, octets: &[u8]) {
         let from = canonical(from);
         self.prune(now);
@@ -426,11 +427,11 @@ impl Node {
         self.events.push_back(Event::Malformed { from, error });
     }
 
-    /// Answer a request that does not decode, when its header says that it is one:
-    /// "Invalid length" (§7.6.3, §7.6.7), with the IE when the node knows it, but a
-    /// Heartbeat Request, which has no Cause. A header of the node's own, which copies none
-    /// of the faults of the request's. One that the peer does not send was discarded first
-    /// (§7.6.5).
+    /// Answers a request that does not decode with "Invalid length" (§7.6.3, §7.6.7), and the IE if
+    /// it is known.
+    ///
+    /// A Heartbeat Request gets no answer, as its response has no Cause. The answer has a header of
+    /// its own, without the faults of the request.
     pub(super) fn reject_malformed(
         &mut self,
         from: SocketAddr,
@@ -709,12 +710,11 @@ pub(super) enum Part<'a> {
     Refused(&'a [u8], ViolationKind),
 }
 
-/// The messages of a datagram, as its receiver reads them: each of those that the FO flag
-/// bundles (§7.2.1A), on its own, where the receiver and the sender agreed on bundling,
-/// `bundling` says, `None` without an association. A bundle is of session messages of one
-/// address of the receiver's F-SEIDs (§6.5), which `local_address` gives of a SEID. The
-/// receiver of a response reads it so, and a node reads its own answer so as its peer
-/// does.
+/// Splits a datagram into its messages, as its receiver reads them (§6.5, §7.2.1A).
+///
+/// `bundling` says whether the two sides agreed on bundled messages, and `None` without an
+/// association. `local_address` returns the address of the receiver's F-SEID for a SEID: a
+/// bundle has only messages for one address.
 pub(super) fn read_datagram<'a>(
     octets: &'a [u8],
     bundling: impl FnOnce(&[&[u8]]) -> Option<bool>,

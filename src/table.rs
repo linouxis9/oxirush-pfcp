@@ -15,9 +15,8 @@
    limitations under the License.
 */
 
-//! The tables of clause 7: for a message or a grouped IE, the IEs that it can have, each
-//! with its presence, how many times it may be there and the interfaces that have it;
-//! and what a typed scope does with them, written once for every table.
+//! The tables of clause 7: the IEs of each message and grouped IE, with their presence, their
+//! number and their interfaces.
 
 use alloc::vec::Vec;
 
@@ -32,21 +31,20 @@ use {
     oxirush_utils::tables::{capacity, on_roles},
 };
 
-/// One row of a table of clause 7: an IE that the scope can have, a field of the scope. A
-/// field that several rows of one IE type share, which the wire does not tell apart, is
-/// one row of those roles.
+/// One row of a table of clause 7. It is a field of a message or of a grouped IE.
+///
+/// Some tables have several rows with the same IE type. A receiver cannot tell their IEs apart,
+/// so the crate has one `Row` for them, with a [`Role`] for each.
 pub type Row = oxirush_utils::tables::Row<crate::Pfcp>;
-/// A row of a table, as the field of a scope has it: the one of a field of its own, or one
-/// of the rows that share a field, which the wire does not tell apart.
+/// What one row of a table says: its name, its presence, its number and its interfaces.
 pub type Role = oxirush_utils::tables::Role<crate::Pfcp>;
-/// A table of clause 7: of a message, or of the content of a grouped IE in one place.
+/// The table of a message or a grouped IE.
 pub type Table = oxirush_utils::tables::Table<crate::Pfcp>;
 oxirush_utils::interfaces! {
-    /// The interfaces of a row: its Appl. columns. One of them, or a set of them that
-    /// [`BitOr`](core::ops::BitOr) makes.
+    /// A set of interfaces: the Appl. columns of a row. Combine them with `|`.
     ///
     /// ```compile_fail
-    /// // Not of bits of the caller's own: from_bits() refuses those of no interface.
+    /// // The bits are private
     /// let _ = oxirush_pfcp::Interfaces(0);
     /// ```
     pub struct Interfaces(u8) {
@@ -64,8 +62,9 @@ oxirush_utils::interfaces! {
 }
 
 impl Interfaces {
-    /// The combined Sxa/Sxb of a combined SGW/PGW (§5.2.6): a message may have the IEs
-    /// of either, and needs those that both need.
+    /// Sxa and Sxb together, for a combined SGW and PGW (§5.2.6).
+    ///
+    /// A message can have the IEs of both, and must have those that both need.
     pub const SXA_SXB: Self = Self::SXA.with(Self::SXB);
 }
 
@@ -158,10 +157,10 @@ mod tests {
         );
     }
 
-    /// The entries of a row, as the tree of its scope lists them: its values and the IEs
-    /// that the scope keeps of it, in the order of the wire as far as the scope keeps one,
-    /// which may name more values than the row has, and other rows; then the values and
-    /// the kept IEs that the order does not have.
+    /// The entries of a row are its values and the IEs that its scope keeps of it.
+    ///
+    /// They have the order of the wire if the scope keeps one. That order can name more values
+    /// than the row has, and other rows. The entries that it does not name come last.
     #[test]
     fn the_entries_of_a_row_are_its_values_and_its_kept_ies() {
         use crate::{CreatePdr, RawIe, SessionEstablishmentRequest};
@@ -249,9 +248,10 @@ mod tests {
         assert!(rows > 600, "{rows}");
     }
 
-    /// A message read in another order than its table's keeps that order, and one of an IE
-    /// of a row kept as octets has it after the values of its row: each is written once,
-    /// and a value added after those of its row.
+    /// A message with another order than its table keeps that order.
+    ///
+    /// Without an order, an IE that is kept as octets comes after the values of its row. Each
+    /// is written once, and an added value comes after those of its row.
     #[test]
     fn a_message_in_the_order_of_the_wire_or_of_its_rows_is_written_once() {
         use crate::{HeartbeatRequest, Message, NtpTime, RawIe, RecoveryTimeStamp};
@@ -285,12 +285,12 @@ mod tests {
         assert_eq!(written, [&header[..], &unknown, &stamp, &source].concat());
     }
 
-    /// A field that rows share is, on an interface, of the weakest presence of its rows
-    /// there, needs an IE for each of its mandatory rows there, and takes as many as they
-    /// allow; on a set of interfaces, it is of the weakest presence on each, of none where
-    /// one of them lacks it, needs the
-    /// fewest IEs that one of them needs, as each needs an IE of the field, which the wire
-    /// does not tell apart, and takes the IEs of the rows of any of them.
+    /// The presence and the number of a field that several rows share.
+    ///
+    /// - On one interface: the weakest presence of its rows, an IE for each mandatory row, and
+    ///   as many IEs as the rows allow together.
+    /// - On several interfaces: the weakest presence of any, none if one of them lacks the
+    ///   field, the smallest number that one of them needs, and all IEs that one allows.
     #[test]
     fn a_shared_field_on_each_interface_and_on_a_set() {
         const fn role(

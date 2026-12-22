@@ -15,8 +15,7 @@
    limitations under the License.
 */
 
-//! The information element of TS 29.244 §8.1.1, the IEs that a typed scope keeps as
-//! octets, and the order of a scope on the wire.
+//! The information element (IE) of §8.1.1, and the IEs that a message keeps as octets.
 
 use alloc::vec::Vec;
 
@@ -24,26 +23,30 @@ use crate::Error;
 use crate::octets::Octets;
 use oxirush_utils::fields::MakeOctets;
 
-/// The first IE type of a vendor (§8.1.1): from here an IE has an Enterprise ID.
+/// The first IE type of the vendors (§8.1.1). From here on, an IE has an Enterprise ID.
 pub const VENDOR: u16 = 0x8000;
 
 pub use oxirush_utils::tables::{Codec, IeFault, IeType};
 
-/// An IE that a scope keeps as its octets, in its place: one whose type the table of the
-/// scope does not have (§7.6.9) or that no release has, a vendor IE, one of a null
-/// length, one whose value does not decode as its type, and one that repeats an IE that
-/// the table has once (§7.6.10). `Debug` does not print the octets of a key.
+/// An IE that a message keeps as octets, in its field `raw`.
+///
+/// It is one of these:
+///
+/// - an IE that its table does not have (§7.6.9), an unknown IE or a vendor IE
+/// - an IE with the length 0, which removes a parameter of a rule (§5.6.3)
+/// - an IE whose value does not decode
+/// - one more IE of a row that allows only one (§7.6.10)
+///
+/// `Debug` does not print the octets of a key or a password.
 #[derive(Clone, PartialEq, Eq)]
 pub struct RawIe<'a> {
     /// The IE type.
     pub ie_type: u16,
-    /// The Enterprise ID of a vendor IE, which its octets follow.
+    /// The Enterprise ID of a vendor IE.
     pub enterprise_id: Option<u16>,
-    /// A Length to write in place of the one of the octets: a false length, which a test
-    /// sends on purpose, or the length of the content, which is kept as `Header::length`
-    /// is. A decoded IE never has one.
+    /// A Length to write instead of the right one, for tests. It is `None` in a decoded IE.
     pub length: Option<u16>,
-    /// The content after the Length, or after the Enterprise ID of a vendor IE.
+    /// The content: the octets after the Length, or after the Enterprise ID of a vendor IE.
     pub octets: Octets<'a>,
 }
 
@@ -59,7 +62,7 @@ impl oxirush_utils::fields::IntoOwned for RawIe<'_> {
     }
 }
 
-/// `RawIe` that borrows nothing; see `into_owned`.
+/// A [`RawIe`] that borrows nothing.
 pub type OwnedRawIe = RawIe<'static>;
 
 #[cfg(feature = "tree")]
@@ -82,8 +85,7 @@ impl core::fmt::Debug for RawIe<'_> {
 }
 
 impl<'a> RawIe<'a> {
-    /// The IE of `ie_type` whose content is `octets`, whatever they are: none for an IE
-    /// of a null length.
+    /// Creates an IE with any octets. Without octets, the IE has the length 0.
     pub fn new(ie_type: u16, octets: impl Into<Octets<'a>>) -> Self {
         Self {
             ie_type,
@@ -93,23 +95,23 @@ impl<'a> RawIe<'a> {
         }
     }
 
-    /// The same IE, which borrows nothing and is kept as long as it is needed: a
-    /// `RawIe<'static>`, which is the type to write in a struct. What the IE borrowed from
-    /// the octets that it was decoded from is copied.
+    /// Copies the octets that the IE borrows, so that you can keep it.
     #[doc(alias("to_owned", "owned", "keep"))]
     pub fn into_owned(self) -> RawIe<'static> {
         oxirush_utils::fields::IntoOwned::into_owned(self)
     }
 
-    /// Whether the IE has a null length.
+    /// Returns whether the IE has the length 0.
     pub fn is_null(&self) -> bool {
         self.enterprise_id.is_none() && self.octets.is_empty()
     }
 }
 
-/// An entry of the `order` of a scope, the order of the wire, which a decoded message keeps
-/// when its IEs are not in the order of their tables, so that it encodes back byte for
-/// byte: the next value of a field of an IE type, or the next IE of the scope's `raw`.
+/// One entry of the field `order` of a message or a grouped IE.
+///
+/// A decoded message has this field if its IEs are not in the order of their table, so that it
+/// encodes to the same octets. An entry is the next value of the field of an IE type, or the
+/// next IE of `raw`.
 pub type Placed = oxirush_utils::tables::Placed<u16>;
 
 /// What the tables of oxirush-utils keep of an IE as octets.

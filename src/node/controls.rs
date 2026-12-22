@@ -24,28 +24,27 @@ use core::time::Duration;
 
 use super::*;
 
-/// The load control information of a peer (§6.2.3.3).
+/// How loaded a peer is (§6.2.3.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LoadControl {
-    /// Its Load Control Sequence Number.
+    /// The Load Control Sequence Number.
     pub sequence: u32,
-    /// Its Load Metric, a percentage: of 0 to 100, a value above read as 0 (§8.2.34).
+    /// The load, from 0 to 100 percent (Load Metric).
     pub metric: u8,
 }
 
-/// The overload control information of a peer, while it holds (§6.2.4.3).
+/// How far a peer wants its requests reduced, because it is overloaded (§6.2.4.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OverloadControl {
-    /// The peer that sent it.
+    /// The peer.
     pub peer: SocketAddr,
-    /// Its Overload Control Sequence Number.
+    /// The Overload Control Sequence Number.
     pub sequence: u32,
-    /// Its Overload Reduction Metric: the percentage of the requests to throttle, of 0 to
-    /// 100, a value above read as 0 (§8.2.34).
+    /// The percentage of requests not to send, from 0 to 100 (Overload Reduction Metric).
     pub metric: u8,
-    /// Its Period of Validity: `None` for an infinite one.
+    /// How long it is valid. `None` means without end.
     pub validity: Option<Duration>,
-    /// When its period of validity ends: `None` for never.
+    /// The time at which it ends. `None` means never.
     pub until: Option<Duration>,
     /// What the "Loss" algorithm owes, in hundredths of a request.
     pub(crate) credit: u32,
@@ -131,23 +130,21 @@ impl Overloads {
 }
 
 impl Node {
-    /// The load control information that the node keeps, and whose.
+    /// Returns the load of every peer that announced it.
     pub fn loads(&self) -> impl Iterator<Item = (ControlScope, LoadControl)> + '_ {
         self.load
             .iter()
             .map(|(scope, load)| (control_scope(scope), *load))
     }
 
-    /// The overload control information that the node keeps, and whose, which
-    /// [`overload_control`](Self::overload_control) gives of a peer.
+    /// Returns every overload that is valid now.
     pub fn overloads(&self) -> impl Iterator<Item = (ControlScope, OverloadControl)> + '_ {
         self.overload
             .iter()
             .map(|(scope, overload)| (control_scope(scope), *overload))
     }
 
-    /// The latest load control information of a peer, by the Node ID of its association
-    /// (§6.2.3.3.1), kept while the association lasts.
+    /// Returns the last load that a peer announced, by the Node ID of its association.
     pub fn load_control(&self, peer: SocketAddr) -> Option<LoadControl> {
         let association = self.association_of(canonical(peer))?;
         self.load
@@ -155,11 +152,11 @@ impl Node {
             .copied()
     }
 
-    /// The overload control information that still holds for the requests to `peer`: of
-    /// its address, as the UP F-SEID of a session has it, or of its Node ID (§6.2.4.3.1).
-    /// The node keeps it while its period of validity lasts and a session of the address,
-    /// or the association, remains: what the last of them takes with it ends without
-    /// [`Event::OverloadEnded`].
+    /// Returns the overload that applies to requests to `peer`: of its address, or of its Node ID
+    /// (§6.2.4.3.1).
+    ///
+    /// The node forgets it at the end of its validity. It also forgets it, without an
+    /// [`Event::OverloadEnded`], when the last session and the association with the peer end.
     pub fn overload_control(&self, peer: SocketAddr) -> Option<OverloadControl> {
         let peer = canonical(peer);
         let node = self
@@ -221,10 +218,11 @@ impl Node {
         }
     }
 
-    /// Whose controls a message of the session of `local_seid` from `from` carries: the
-    /// Node ID of the association of the session, from its peer or the address of its
-    /// F-SEID, and of no other host, which would fill the maps or throttle a peer; and the
-    /// address of its UP F-SEID. `None` for a host of no association.
+    /// Whose load and overload a message contains: the Node ID of the association, and the address
+    /// of the UP F-SEID.
+    ///
+    /// `None` if the message comes from another host than the peer of the association or of the
+    /// session of `local_seid`.
     fn control_scopes(
         &self,
         from: SocketAddr,

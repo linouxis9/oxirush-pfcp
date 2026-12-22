@@ -4,10 +4,9 @@
 [![Documentation](https://docs.rs/oxirush-pfcp/badge.svg)](https://docs.rs/oxirush-pfcp)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-Decode, build, check and encode every PFCP message and IE of N4, N4mb, Sxa,
-Sxb and Sxc, edit them as JSON, and run a PFCP node on your own socket or on
-Tokio, in Rust (3GPP TS 29.244). PFCP runs between the control plane and the
-user plane of 5G and 4G cores. The crate is `no_std`.
+PFCP in Rust (3GPP TS 29.244, Release 19), the protocol between the control plane
+and the user plane of a 5G or 4G core network. The crate decodes, builds, checks
+and encodes messages, and runs a PFCP node.
 
 ```rust
 use std::net::Ipv4Addr;
@@ -15,40 +14,65 @@ use std::net::Ipv4Addr;
 use oxirush_pfcp::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // An SMF builds a Session Establishment Request with one uplink PDR and its FAR.
-    // The UPF chooses the F-TEID. `new()` takes the mandatory IEs (a list for one that
-    // repeats; `new_n4()` when they differ between interfaces), and `with_*()` adds the
-    // others
+    // An SMF creates a session. PDR 1 matches the packets that come from the base
+    // station, and asks the UPF to choose the tunnel endpoint (F-TEID)
     let smf = Ipv4Addr::new(10, 0, 0, 1);
     let access = SourceInterface::new(SourceInterfaceValue::Access);
     let pdi = Pdi::new(access).with_local_f_teid(FTeid::choose_ipv4());
     let pdr = CreatePdr::new_n4(PdrId::new(1), Precedence::new(255), pdi)
         .with_far_id(FarId::new(1));
-    let to = ForwardingParameters::new(DestinationInterface::new(DestinationInterfaceValue::Core));
+
+    // FAR 1 forwards these packets to the data network
+    let to_core = DestinationInterface::new(DestinationInterfaceValue::Core);
     let forward = ApplyAction { forw: true, ..Default::default() };
-    let far = CreateFar::new(FarId::new(1), forward).with_forwarding_parameters(to);
+    let far = CreateFar::new(FarId::new(1), forward)
+        .with_forwarding_parameters(ForwardingParameters::new(to_core));
+
+    // SEID 0x1001 names the session at the SMF. The header has SEID 0, because the
+    // UPF has not chosen its own yet. The sequence number is 7
     let cp_f_seid = FSeid::ipv4(0x1001, smf);
     let request = SessionEstablishmentRequest::new_n4(NodeId::Ipv4(smf), cp_f_seid, [pdr], [far]);
     let octets = Message::session(0, 7, request).encode()?;
-    assert_eq!((octets.len(), &hex::encode(&octets)[..8]), (109, "21320069"));
+    assert_eq!(octets.len(), 109);
 
-    // The UPF decodes it and reads its IEs. Each IE has an accessor, whose error names
-    // the IE that a message lacks
+    // The UPF decodes the message and reads its IEs
     let message = Message::decode(&octets)?;
     assert_eq!(message.to_string(), "PFCP Session Establishment Request (SEID 0x0, sequence 7)");
     let request = message.as_session_establishment_request()?;
-    let from = request.create_pdr()?[0].pdi()?.source_interface()?;
-    assert_eq!((request.create_pdr()?.len(), from), (1, SourceInterfaceValue::Access));
+    let pdr = &request.create_pdr()?[0];
+    assert_eq!(pdr.pdi()?.source_interface()?, SourceInterfaceValue::Access);
 
-    // check() reports nothing on N4. On Sxa, a Create PDR has no Precedence
+    // The message follows the specification
     assert!(message.check(Interfaces::N4).is_empty());
-    let on_sxa: Vec<_> = message.check(Interfaces::SXA).iter().map(ToString::to_string).collect();
-    let precedence = "Precedence is not on this interface (TS 29.244 Table 7.5.2.2-1), \
-                      at /pfcp/Create PDR/0/Precedence";
-    assert_eq!(on_sxa, [precedence]);
     Ok(())
 }
 ```
+
+- **Messages**: every message and IE of N4, N4mb, Sxa, Sxb and Sxc, as typed structs.
+- **Checks**: what breaks the specification, where, and the Cause to answer with.
+- **A node**: associations, heartbeats, retransmissions and load control, in your own
+  loop or on Tokio.
+- **JSON**: a message as a JSON tree, with paths to read and edit values.
+- `no_std`, and no `unsafe`.
+
+## Terms
+
+| Term | Meaning |
+|------|---------|
+| SMF, UPF | The control plane and the user plane of a 5G core. The SMF tells the UPF how to forward the packets of each subscriber |
+| CP function, UP function | The same two roles in 5G and 4G. In 4G, they are the SGW-C, PGW-C and TDF-C, and the SGW-U, PGW-U and TDF-U |
+| N4, N4mb | The interfaces between the two in 5G. N4mb is for multicast |
+| Sxa, Sxb, Sxc | The interfaces in 4G, for an SGW, a PGW and a TDF |
+| Association | What a CP function and a UP function set up first. Sessions need one |
+| Session | The rules for one connection of a subscriber |
+| SEID, F-SEID | The number of a session. Each side chooses its own. An F-SEID also has the IP address |
+| PDR, FAR | Rules of a session. A PDR selects packets, and its FAR says whether to forward, buffer or drop them |
+| QER, URR, BAR | Rules for the bit rates, the usage reports and the buffering |
+| F-TEID | An endpoint of a GTP-U tunnel: a number (TEID) and an IP address |
+| IE | An information element: one field of a message. A grouped IE contains other IEs |
+| Cause | The result in a response, such as "Request accepted" |
+
+A clause such as §6.5 is a clause of TS 29.244.
 
 ## Installation
 
@@ -58,29 +82,34 @@ Version 0.2 is not released yet. Until then, take it from Git:
 [dependencies]
 oxirush-pfcp = { git = "https://github.com/linouxis9/oxirush-pfcp", features = ["tree", "endpoint"] }
 hex = "0.4" # for the examples of this page
+tokio = { version = "1", features = ["rt"] }
 ```
 
 The documentation on docs.rs is that of 0.1. For this version, run
 `cargo doc -p oxirush-pfcp --open`.
 
-| Feature | Adds | Needs |
-|---------|------|-------|
-| `tree` | Messages and IEs as JSON trees, with reads and edits by path | |
-| `node` | `Node`, a PFCP node without I/O | |
-| `endpoint` | `Endpoint`, a `Node` on a UDP socket | `std`, a Tokio runtime |
+| You want to | Use | Feature |
+|-------------|-----|---------|
+| Build, read and check messages | `Message` | none |
+| Convert messages to JSON | `Message::to_tree`, `paths` | `tree` |
+| Run a PFCP node with your own sockets and timers | `node::Node` | `node` |
+| Run a PFCP node on Tokio | `endpoint::Endpoint` | `endpoint` |
 
-The crate is `no_std` with `alloc`, and is written with the fields and tables
-of oxirush-utils 0.6. The minimum supported Rust version is 1.88.
+No feature is enabled by default. `endpoint` needs `std`, and enables `node`. Without
+it, the crate needs only an allocator. The minimum supported Rust version is 1.88.
 
 ## Set up an association between an SMF and a UPF
 
-A `Node` is a PFCP node without I/O. You give it datagrams and the current
-time, and it gives you datagrams to send, events and the next timer. It assigns
-sequence numbers, retransmits requests, matches responses, answers heartbeats
-and retransmitted requests, handles bundled messages (§6.5), and tracks
-associations, sessions and the load of each peer. It rejects the requests that
-the specification says to reject, such as a session request without an
-association. Every other request is an event that you answer with `respond()`.
+A `Node` does the PFCP procedures, but no I/O. You give it the datagrams that
+arrive and the current time. It gives you datagrams to send, events, and the time
+at which to call it again.
+
+| The node does | You do |
+|---------------|--------|
+| Assigns sequence numbers, and sends a request again if no response comes | Send and receive the datagrams |
+| Answers heartbeats and retransmitted requests | Answer every other request with `respond()` |
+| Rejects a request that does not decode, or that names no association or session of the node | Decide what a valid request does |
+| Tracks associations, sessions, and the load and overload of its peers | Store the rules of each session |
 
 ```rust
 use std::net::{Ipv4Addr, SocketAddr};
@@ -94,21 +123,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let upf_id = NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 2));
     let smf_address: SocketAddr = "10.0.0.1:8805".parse()?;
     let upf_address: SocketAddr = "10.0.0.2:8805".parse()?;
-    // When the two started. PFCP counts from 1900, and the clock from 1970
+    // A node tells its peers when it started
     let unix = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?.as_secs();
     let started = NtpTime::from_unix(unix);
     let mut smf = Node::new(NodeConfig::new(smf_id.clone(), Function::Cp, started));
     let mut upf = Node::new(NodeConfig::new(upf_id.clone(), Function::Up, started));
     let now = Duration::ZERO;
 
-    // The SMF sets up an association. The node assigns the sequence number and starts T1
+    // The SMF sets up an association. The next timer is the retransmission
     let setup = AssociationSetupRequest::new(smf_id, RecoveryTimeStamp::new(started));
     smf.request(now, upf_address, Message::node(0, setup))?;
     let datagram = smf.poll_transmit().ok_or("nothing to send")?;
     assert_eq!((datagram.to, datagram.octets.len()), (upf_address, 25));
     assert_eq!(smf.poll_timeout(), Some(Duration::from_secs(3)));
 
-    // The UPF receives the datagram, and the application answers the request
+    // The UPF receives the datagram, and you answer the request
     upf.handle_datagram(now, smf_address, &datagram.octets);
     let Some(Event::Request { request, message }) = upf.poll_event() else { unreachable!() };
     assert_eq!(message.to_string(), "PFCP Association Setup Request (sequence 1)");
@@ -116,7 +145,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let recovery = RecoveryTimeStamp::new(started);
     upf.respond(now, &request, AssociationSetupResponse::new(upf_id, accepted, recovery))?;
 
-    // The SMF receives the response. The request is complete and the association exists
+    // The SMF receives the response. The association exists
     let answer = upf.poll_transmit().ok_or("no answer")?;
     smf.handle_datagram(now, upf_address, &answer.octets);
     let mut events = Vec::new();
@@ -134,16 +163,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The remaining timer is the first heartbeat to the UPF. Protocol errors of a
-peer are reported as events too.
+The last timer is the first heartbeat to the UPF. If a response does not come, the
+node sends the request again after 3 seconds, up to 3 times, and then reports
+`Event::Failed`. An error of a peer is an `Event::Violation` or an `Event::Malformed`.
 
-## Run a node on a socket
+## Run a node on Tokio
 
-An `Endpoint` runs a node on a UDP socket in its own task. Requests from peers
-arrive through `incoming()`. A `Handle` is cheap to clone: use it from any task
-to send requests and to read the state of the node (`with`). By default a node
-sends requests to port 8805. With `request_port: None`, it sends them to the
-port the peer sent from.
+An `Endpoint` runs a node on a UDP socket, in a task of its own. `incoming()`
+returns the requests of the peers, and `event()` the other events. A `Handle` can be
+cloned: use it in any task to send requests.
+
+The node sends the requests of a session to port 8805 of the peer, the port of PFCP.
+For tests on other ports, set `request_port: None` in the `NodeConfig`. The node then
+sends them to the port that the peer used.
 
 ```rust
 use std::net::Ipv4Addr;
@@ -161,7 +193,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let smf = Endpoint::bind("127.0.0.1:0".parse()?, config(Function::Cp)).await?;
         let upf = Endpoint::bind("127.0.0.1:0".parse()?, config(Function::Up)).await?;
 
-        // The node of the UPF answers a heartbeat by itself
+        // The node of the UPF answers a heartbeat for you
         let heartbeat = HeartbeatRequest::new(RecoveryTimeStamp::new(started));
         let message = Message::node(0, heartbeat);
         let response = smf.handle().request(upf.handle().local_addr(), message).await?;
@@ -173,8 +205,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Read and change the IEs of a message
 
-Each IE has an accessor that names it when a message lacks it, and an IE of one
-field gives its value. `set_`, `push_` and `clear_` change a message in place.
+Each IE has a method of its name. It returns the value, or an error if the message
+lacks the IE. An optional IE is also a field, which is `None` if the IE is absent.
+`set_`, `push_` and `clear_` change a message in place.
 
 ```rust
 use std::net::Ipv4Addr;
@@ -182,7 +215,7 @@ use std::net::Ipv4Addr;
 use oxirush_pfcp::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // The response of a UPF: its Node ID, the Cause and the F-SEID that it chose
+    // The response of a UPF, with its Node ID, a Cause and an F-SEID
     let response = "2133002b000000000000100100000700003c0005000a0000020013000101\
                     0039000d0200000000000020010a000002";
     let octets = hex::decode(response)?;
@@ -197,7 +230,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let up_f_seid = response.up_f_seid()?;
     assert_eq!((up_f_seid.seid, up_f_seid.ipv4), (0x2001, Some(Ipv4Addr::new(10, 0, 0, 2))));
 
-    // A test changes it in place: a rejection, without the F-SEID
+    // Turn it into a rejection, which has no F-SEID
     let response = message.as_session_establishment_response_mut()?;
     response.set_cause(Cause::new(CauseValue::NoResourcesAvailable));
     response.clear_up_f_seid();
@@ -206,7 +239,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(rejected.cause(), Some(CauseValue::NoResourcesAvailable));
     assert!(rejected.check(Interfaces::N4).is_empty());
 
-    // Without its Cause, the response is refused by name
+    // The error of a missing IE names it
     let response = message.as_session_establishment_response_mut()?;
     response.clear_cause();
     let missing = "missing mandatory Cause in PFCP Session Establishment Response \
@@ -216,15 +249,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-An IE that the crate cannot decode is kept as raw octets in its position, so
-decoding a message and encoding it again returns the same bytes.
+The crate keeps an IE that it cannot decode as octets, at its place. Encoding a
+decoded message returns the same octets.
 
 ## Remove a parameter of a rule
 
-An Update IE changes the parameters that it has, and leaves the others as they
-are. To remove a parameter, the SMF sends its IE with length 0 (§5.6.3).
-`push_null()` adds such an IE. `has_null()` finds it, as the accessor of the IE
-only says that there is no value.
+An Update IE changes only the parameters that it contains. To remove a parameter, the
+SMF sends its IE with length 0 (§5.6.3). `push_null()` adds such an IE, and `has_null()`
+finds it. The method of the IE returns an error, as for an absent IE.
 
 ```rust
 use oxirush_pfcp::*;
@@ -236,7 +268,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let request = SessionModificationRequest::default().with_update_urr(urr);
     let octets = Message::session(0x2001, 8, request).encode()?;
 
-    // The UPF reads the update: the volume quota goes, and the time quota stays
+    // The UPF reads the update: remove the volume quota, keep the time quota
     let message = Message::decode(&octets)?;
     let urr = &message.as_session_modification_request()?.update_urr()?[0];
     assert!(urr.volume_quota().is_err() && urr.time_quota().is_err());
@@ -248,13 +280,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Receive datagrams into one buffer
 
-`Message::decode` borrows the octets of its IEs from the buffer that it reads,
-and copies none of them. `into_owned()` copies them for a message that you
-keep after the buffer is reused: an `OwnedMessage` is `Send + 'static`, and
-octets of up to 22 are kept in place. A program that keeps each message that it
-receives, as a `Node` does, decodes it with `Message::decode_owned`, which
-copies each octet value as it reads it, in one pass. A part of a message is
-kept with `part.clone().into_owned()`: the clone copies no octets.
+| Use | To |
+|-----|----|
+| `Message::decode` | Read a message while its buffer exists. It borrows the octets |
+| `Message::decode_owned` | Decode a message and keep it. It copies the octets |
+| `into_owned()` | Keep a message, or a part of one, that you decoded with `decode` |
+
+An `OwnedMessage` can go to another thread or stay in a struct.
 
 ```rust
 use std::net::{Ipv4Addr, UdpSocket};
@@ -273,8 +305,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let request = SessionEstablishmentRequest::new_n4(smf_id, cp_f_seid, [], []);
     smf.send_to(&Message::session(0, 2, request).encode()?, upf.local_addr()?)?;
 
-    // One buffer for every datagram. The UPF reads the heartbeat in place, and keeps
-    // the request after the next datagram
+    // The UPF uses one buffer. It reads the heartbeat in place, and keeps the request
     let mut buffer = vec![0; 65_535];
     let mut kept: Vec<OwnedMessage> = Vec::new();
     for _ in 0..2 {
@@ -294,15 +325,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Check a message, and answer a faulty one
 
-`check()` validates one message against TS 29.244 on an interface, or on a set
-of interfaces. Each deviation has the path of the IE, the clause that is broken
-and the Cause to answer with. `check_with()` also validates a response against
-its request, a message against the features that the two functions announced
-(`Node::known()` gives them), and a message against the state of its session.
-[Limits](#limits) says what they do not cover.
+`check()` compares a message with the specification, for one interface. Each
+deviation has the path of the IE, the clause, and the Cause to answer with.
+`check_with()` finds more, if you give it one of these:
 
-When the mandatory IEs of a table differ between interfaces, the struct has one
-constructor for each, such as `CreatePdr::new_sxa()` and `new_n4()`.
+- the request, to check a response;
+- the features that both functions announced (`Node::known()` returns them);
+- the rules of the session (`SessionRules`).
+
+Some mandatory IEs differ between interfaces. The struct then has one constructor for
+each case, such as `CreatePdr::new_sxa()` and `CreatePdr::new_n4()`.
 
 ```rust
 use std::net::Ipv4Addr;
@@ -310,8 +342,7 @@ use std::net::Ipv4Addr;
 use oxirush_pfcp::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // A modification that creates PDR 3 and also removes it, and a second Create PDR
-    // without its PDR ID
+    // Two errors: the request creates and removes PDR 3, and a Create PDR has no PDR ID
     let core = Pdi::new(SourceInterface::new(SourceInterfaceValue::Core));
     let mut pdr = CreatePdr::new_n4(PdrId::new(3), Precedence::new(32), core)
         .with_far_id(FarId::new(3));
@@ -327,7 +358,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "the message changes PDR 3 more than once (TS 29.244 6.3.3.2), at /pfcp",
     ]);
 
-    // Build the response from the first deviation that has a Cause and an offending IE
+    // Answer with the first deviation that has a Cause and an IE to name
     let checked = request.check(Interfaces::N4);
     let first = checked.iter().find_map(|found| Some((found.cause?, found.offending_ie()?)));
     let (cause, ie) = first.ok_or("none")?;
@@ -344,10 +375,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Edit a message as JSON
 
-With the `tree` feature, a message converts to a tree that prints as JSON and
-uses the names of the specification, and a tree converts back to a message.
-The tree contains keys and passwords, such as the Tunnel Password. `Debug` and
-the tree errors hide them, but the tree itself does not: do not log it.
+A tree is a JSON value with the names of the specification. This needs the `tree`
+feature.
+
+A tree contains the keys and passwords of a message, such as the Tunnel Password. Do
+not log it. `Debug` of a message and the errors do not show them.
 
 ```rust
 use oxirush_pfcp::Message;
@@ -368,7 +400,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }));
 
-    // A tree written by hand: names match without case or punctuation
+    // Write a tree by hand. Case, spaces and hyphens in a name do not matter
     let written = tree!({
         "message": "PFCP Heartbeat Request",
         "header": {"Sequence Number": 9},
@@ -381,15 +413,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-A tree lists the IEs in the order of the tables of the specification. The
-encoded message keeps the order in which the IEs were received.
+A tree has the IEs in the order of the tables of the specification. A message that you
+encode has the order in which it was received.
 
 ## Read and edit by path
 
-`paths::select` and `paths::set` read and change the tree of a message by path.
-`/pfcp` is the list of IEs, a repeated IE is addressed by its position, and `*`
-matches every entry. Names are not case sensitive. The documentation of `paths`
-describes the syntax.
+In a path, `/pfcp` is the list of IEs. Use a number for one of several IEs, such as
+`/pfcp/Create PDR/0`, and `*` for all of them. Upper and lower case do not matter.
 
 ```rust
 use oxirush_pfcp::*;
@@ -411,31 +441,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`ie_type_info()` gives one IE type as Table 8.1.2-1 has it, and the tree
-that its value takes;
-[its documentation](https://docs.rs/oxirush-pfcp/latest/oxirush_pfcp/type.IeTypeInfo.html)
-has an example.
+`ie_type_info()` describes an IE type: its name, its clause, and the members of its tree.
 
 ## Limits
 
-- `check()` follows TS 29.244 V19.6.0: IEs of a later release are kept as
-  octets and reported as unknown.
-- `check()` does not check what only the sender knows (its intent, what the
-  UE supports), nor that UR-SEQN values increase: usage reports can arrive
-  out of order.
-- A SEID of 0 is accepted where the sender may not know its peer's SEID yet.
-- `check()` does not look into a DNS Query/Response Filter or the content
-  of containers.
-- `encode()` writes malformed messages on purpose, for tests: it refuses
-  only a value that would not decode back to itself.
-- A `Node` is one PFCP entity. A request for a session that another SMF of
-  its set (§5.22) owns is not answered by the node: the application gets it
-  as `Received::stranger` and decides.
-- A `Node` knows a retransmission by its sequence number, its length and a
-  64-bit hash of its octets, which has no key. Two requests that differ by
-  accident have one hash with odds of 2^-64. A sender that knows a request
-  can make another with its hash: the node takes it for a retransmission
-  and sends the first answer again.
+- `check()` covers TS 29.244 V19.6.0. It reports an IE of a later release as unknown.
+- `check()` cannot know what only the sender knows, such as what a phone supports. It
+  does not check that the numbers of usage reports (UR-SEQN) increase.
+- `check()` accepts a SEID of 0 if the sender may not know the SEID of its peer yet.
+- `check()` does not read a DNS Query/Response Filter or the content of a container.
+- `encode()` also writes malformed messages, so that you can test a peer. It returns an
+  error only if the octets would not decode to the same value.
+- A `Node` is one PFCP entity. If an SMF asks for the session of another SMF of its set
+  (§5.22), you decide: the node sets `Received::stranger`.
+- A `Node` recognizes a retransmission by its sequence number, its length and a 64-bit
+  hash without a key. A sender can create two requests with the same hash. The node then
+  answers the second one with the first answer.
 
 ## Performance
 
@@ -450,40 +471,32 @@ has an example.
 | `to_tree` | 49.4 µs | |
 | `from_tree` | 191 µs | |
 
-Medians of ten rounds, the two in turns, on one core of an Intel Xeon E5-2680 v4 (a KVM
-guest, Linux 7.0, Rust 1.100.0, Go 1.27.4), at 4a06bbe on 2026-12-19, and
-`Node::handle_datagram` at 583d295 on 2026-12-20. The go-pfcp cell says how much slower
-go-pfcp is than this crate: the medians differ by more than 10 % and the ten times of
-the two do not overlap. A Heartbeat Request is slower than before the borrowed decode:
-`decode` takes 99 ns and `decode` then read 102 ns, in place of 92 ns for each.
-[`benches/README.md`](benches/README.md) has their ranges, the other messages, the
-allocations, and the commands that reproduce each figure.
+Measured on one core of an Intel Xeon E5-2680 v4 with Rust 1.100 and Go 1.27, at
+commit 4a06bbe, and `Node::handle_datagram` at 583d295. See
+[`benches/README.md`](benches/README.md) for all figures and the commands.
 
-## Tests and fuzzing
+## Tests
 
 ```sh
 cargo test --all-features
 ```
 
-Each example of this page checks what it gives with `assert_eq!`, and runs
-as a documentation test. [`tests/README.md`](tests/README.md) describes what
-each test checks against the specification and against lab captures, and
-what the crate reports in other implementations.
-
-[CONTRIBUTING.md](CONTRIBUTING.md) has the fuzz targets and how to
-contribute. [SECURITY.md](SECURITY.md) says how to report a vulnerability.
+[`tests/README.md`](tests/README.md) says what the tests compare with the
+specification, with captures and with other implementations.
+[CONTRIBUTING.md](CONTRIBUTING.md) has the fuzz targets, and
+[SECURITY.md](SECURITY.md) how to report a vulnerability.
 
 ## The OxiRush family
 
-- [oxirush-utils](https://github.com/linouxis9/oxirush-utils): the 3GPP identities, the JSON tree with its paths, and the fields and tables that the codecs are laid out on.
-- [oxirush-aper](https://github.com/linouxis9/oxirush-aper): aligned PER, the runtime of the NGAP and S1AP codecs.
-- [oxirush-nas](https://github.com/linouxis9/oxirush-nas): the NAS messages of 5GS and EPS.
-- [oxirush-security](https://github.com/linouxis9/oxirush-security): NAS security, AKA and the derivation of keys.
+- [oxirush-utils](https://github.com/linouxis9/oxirush-utils): 3GPP identities and JSON trees.
+- [oxirush-aper](https://github.com/linouxis9/oxirush-aper): the aligned PER codec of NGAP and S1AP.
+- [oxirush-nas](https://github.com/linouxis9/oxirush-nas): the NAS messages of 5G and 4G.
+- [oxirush-security](https://github.com/linouxis9/oxirush-security): NAS security, AKA and key derivation.
 - [oxirush-ngap](https://github.com/linouxis9/oxirush-ngap): NGAP, between a gNB and an AMF.
 - [oxirush-s1ap](https://github.com/linouxis9/oxirush-s1ap): S1AP, between an eNB and an MME.
-- [oxirush-gtp-u](https://github.com/linouxis9/oxirush-gtp-u): GTP-U tunnels, with a user-plane test peer.
-- [oxirush-pfcp](https://github.com/linouxis9/oxirush-pfcp): PFCP, between the control plane and the user plane.
-- [oxirush-sctp](https://github.com/linouxis9/oxirush-sctp): SCTP sockets, which carry NGAP and S1AP.
+- [oxirush-gtp-u](https://github.com/linouxis9/oxirush-gtp-u): GTP-U tunnels and a test UPF.
+- [oxirush-pfcp](https://github.com/linouxis9/oxirush-pfcp): PFCP, between an SMF and a UPF.
+- [oxirush-sctp](https://github.com/linouxis9/oxirush-sctp): SCTP sockets for NGAP and S1AP.
 
 ## License
 

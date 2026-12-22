@@ -15,8 +15,9 @@
    limitations under the License.
 */
 
-//! The values that the tables of clause 8.2 name, one enumeration each: written from the
-//! tables by a script. Tables of the same values share one.
+//! The values that the tables of clause 8.2 name, with one enumeration for each table.
+//!
+//! Tables with the same values share an enumeration. A script writes this file from the tables.
 
 use crate::macros::pfcp_enum;
 
@@ -129,10 +130,10 @@ pfcp_enum! {
         3 Day "day",
         4 Week "week",
     }
-    /// Outer Header Removal Description (Table 8.2.64-1): a value that the table does not
-    /// name, 9 to 255, is spare, and "If the UP function receives an unknown value, it shall
-    /// reject the request message with the cause set to "Mandatory IE incorrect" together
-    /// with the Offending IE set to the IE type of Outer Header Removal IE" (NOTE 7).
+    /// Outer Header Removal Description (Table 8.2.64-1).
+    ///
+    /// The UP function rejects a request with an unknown value, 9 to 255, with "Mandatory IE
+    /// incorrect" (NOTE 7).
     pub enum OuterHeaderRemovalDescription "Table 8.2.64-1" bits 8 rejected [9 ..= 255] {
         0 GtpUUdpIpv4 "GTP-U/UDP/IPv4",
         1 GtpUUdpIpv6 "GTP-U/UDP/IPv6",

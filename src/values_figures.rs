@@ -15,8 +15,7 @@
    limitations under the License.
 */
 
-//! The values of the layouts of clause 8.2 that are numbers, octets of bits, or octets, as
-//! their figures lay them out, which the test `spec` compares them with.
+//! The values of clause 8.2 that are numbers, flags or octets, as their figures show them.
 
 use alloc::vec::Vec;
 use core::net::{Ipv4Addr, Ipv6Addr};
@@ -122,9 +121,7 @@ pfcp_field! {
     MinimumWaitTime(u32) "Minimum Wait Time" "8.2.170";
     /// DL Data Packets Size (§8.2.173).
     DlDataPacketsSize(u16) "DL Data Packets Size" "8.2.173";
-    /// NF Instance ID (§8.2.175): "a Universally Unique Identifier (UUID) version 4, as
-    /// specified in IETF RFC 9562", whose version is the four high bits of its seventh
-    /// octet, and whose variant, of two bits, the high bits of its ninth, 10.
+    /// NF Instance ID (§8.2.175): a UUID of version 4 (RFC 9562).
     NfInstanceId(OctetArray16) "NF Instance ID" "8.2.175" check(this, path, found) {
         let version_4 = this.value[6] >> 4 == 4 && this.value[8] >> 6 == 0b10;
         flag_rule(!version_4, path, "8.2.175", "an NF Instance ID that is no UUID of version 4", found);
@@ -172,8 +169,7 @@ pfcp_field! {
 }
 
 pfcp_layout! {
-    /// Multiplier (§8.2.84): the Value-Digits (Integer64) and the Exponent (Integer32) of the
-    /// Unit-Value AVP of TS 32.299.
+    /// Multiplier (§8.2.84): a number, as digits and an exponent (Unit-Value AVP, TS 32.299).
     pub struct Multiplier "8.2.84" {
         fields { value_digits "Value-Digits": i64, exponent "Exponent": i32 }
     }
@@ -233,7 +229,7 @@ pfcp_bits! {
 }
 
 impl Timer {
-    /// A timer of `value` in `unit` (Table 8.2.35.1): of up to 31.
+    /// Creates a timer of `value` times `unit`. The maximum value is 31.
     pub fn new(unit: TimerUnit, value: u8) -> Self {
         Self {
             timer_unit: unit,
@@ -785,8 +781,7 @@ pfcp_bits! {
 }
 
 pfcp_bits! {
-    /// PDU Set Importance for N6-unmarked PDUs (§8.2.282): a PSI value "within the range
-    /// (inclusive) of values 1 to 15".
+    /// PDU Set Importance for N6-unmarked PDUs (§8.2.282), from 1 to 15.
     pub struct PduSetImportanceForN6UnmarkedPDUs "8.2.282" octets 1 min 1 {
         psi_value "PSI value": 0 1 4,
     }
@@ -892,10 +887,10 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// Remote GTP-U Peer (§8.2.70). Its Destination Interface field is "encoded as the same
-    /// as Destination Interface IE (from octet 5 ...)", which check() checks as that IE; its
-    /// Network Instance field, as a Network Instance IE (§8.2.4), is any octets, and its tree
-    /// that of a Network Instance.
+    /// Remote GTP-U Peer (§8.2.70).
+    ///
+    /// Its Destination Interface and its Network Instance have the format of the IEs with these
+    /// names.
     pub struct RemoteGtpUPeer<'a> "8.2.70" {
         flags(u8) { rts "RTS": 5, ni "NI": 4, di "DI": 3, v4 "V4": 2, v6 "V6": 1 }
         ipv4_address "IPv4 address": Ipv4Addr if v4,
@@ -933,8 +928,7 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// User ID (§8.2.101): the IMSI, the IMEI and the MSISDN as their digits, the others as
-    /// text.
+    /// User ID (§8.2.101). The IMSI, the IMEI and the MSISDN are digits, and the others text.
     pub struct UserId<'a> "8.2.101" {
         flags(u8) { peif "PEIF": 7, gpsif "GPSIF": 6, supif "SUPIF": 5, naif "NAIF": 4, msisdnf "MSISDNF": 3, imeif "IMEIF": 2, imsif "IMSIF": 1 }
         imsi "IMSI": DigitsLv8<'a> if imsif,

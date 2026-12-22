@@ -1,8 +1,8 @@
-//! `measure WORKLOAD MESSAGE ROUNDS`: a workload on a message (frame, decode, read, owned,
-//! keep, clone, encode, check, with the feature `tree` to_tree and from_tree, and with the
-//! feature `node` node), ROUNDS times, and the time of a round, which is a note and no
-//! measurement; with the feature `heap`, the allocations of one round, by dhat: for
-//! `node`, of the second round, the UPF having taken one request before it.
+//! `measure WORKLOAD MESSAGE ROUNDS`: runs a workload on a message, and prints the time of a
+//! round.
+//!
+//! With the feature `heap`, it prints the allocations of one round instead. The README lists the
+//! workloads and the messages.
 
 use std::hint::black_box;
 #[cfg(not(feature = "heap"))]
@@ -249,9 +249,10 @@ fn main() {
     }
 }
 
-/// `node`: a UPF whose association with the SMF is set up takes the message, a Session
-/// Establishment Request of `establishment` (`ser-4`, `ser-16`), as a request of a new
-/// sequence number each round, gives it as its event, and forgets it.
+/// A UPF with an association with an SMF, for the workload `node`.
+///
+/// In each round, it takes the message as a new request, returns the event, and forgets the
+/// request. With `heap`, the second round counts.
 #[cfg(feature = "node")]
 struct Upf {
     node: oxirush_pfcp::node::Node,

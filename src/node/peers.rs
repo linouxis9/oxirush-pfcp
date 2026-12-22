@@ -71,9 +71,10 @@ impl Node {
             .and_then(|key| self.associations.get(key))
     }
 
-    /// Whether two addresses are of one peer: of one IP address when the node sends its
-    /// requests to port 8805, whatever port a peer sends from (§4.2.2), and of one address
-    /// and port for a node without `request_port`, whose peers have ports of their own.
+    /// Whether two addresses belong to one peer (§4.2.2).
+    ///
+    /// A peer has one IP address and any port. For a node without `request_port`, it also has one
+    /// port.
     pub(super) fn same_peer(&self, one: SocketAddr, other: SocketAddr) -> bool {
         self.peer_key(one) == self.peer_key(other)
     }
@@ -98,11 +99,11 @@ impl Node {
         SocketAddr::new(from.ip(), self.config.request_port.unwrap_or(from.port()))
     }
 
-    /// Whether a request of `message_type` of `from` to the SEID `seid`, which
-    /// [`screen`](Self::screen) lets through, waits in the room of
-    /// [`NodeConfig::strangers`]: from a host without an association, but for a session
-    /// request of a session whose peer the host is, as the address of its F-SEID
-    /// (§7.2.2.4.1 NOTE) or of a session adopted from it, which does not wait.
+    /// Whether a request counts against [`NodeConfig::strangers`]: it comes from a host without an
+    /// association.
+    ///
+    /// A session request does not count if the host is the peer of the session, by its F-SEID
+    /// (§7.2.2.4.1 NOTE) or because the session was adopted from it.
     pub(super) fn unassociated(
         &self,
         from: SocketAddr,
@@ -117,13 +118,13 @@ impl Node {
         self.association_of(from).is_none() && !of_its_session
     }
 
-    /// Whether `from` may bundle the messages `parts` (§6.5): as the association of the
-    /// host has it, when both it and the node announced BUNDL, or that of the session of the
-    /// first of them that names one, whatever the host, whose messages are then taken as
-    /// they would be alone: a host of the session's F-SEID address, another SMF of the set.
-    /// The peer of a session adopted without an association, whose features the holder of
-    /// its association knows, as the node last announced BUNDL. `None` for a host of
-    /// neither.
+    /// Whether `from` may send the bundled messages `parts` (§6.5). `None` for a host without an
+    /// association or a session.
+    ///
+    /// - With an association: whether both sides announced BUNDL.
+    /// - For a session: the same of the association of the session. The host can be another SMF of
+    ///   the set.
+    /// - For an adopted session without an association: whether the node last announced BUNDL.
     pub(super) fn bundling_with(&self, from: SocketAddr, parts: &[&[u8]]) -> Option<bool> {
         let agreed =
             |association: &Association| association.own.bundl && association.set.features.bundl;
@@ -458,9 +459,10 @@ impl Node {
         });
     }
 
-    /// What an update changes of the association of `key` (§5.22.3, bullet 1): the
-    /// features of the peer's function, the FQDN of its SMF Set ID, and the features that
-    /// the node announces, each taken if the update carried it, and the rest kept.
+    /// Applies an update to the association of `key` (§5.22.3, bullet 1).
+    ///
+    /// The features of the peer, its SMF Set ID and the features of the node change only if the
+    /// update has them.
     pub(super) fn update_set(
         &mut self,
         key: &[u8],
@@ -482,10 +484,9 @@ impl Node {
         }
     }
 
-    /// End the association with `peer`, as [`association`](Self::association) finds it,
-    /// without a procedure, with its
-    /// sessions, as after [`Event::PeerDown`]: an [`Event::Released`] says what ended.
-    /// `false` for a peer without an association.
+    /// Ends the association with `peer` and its sessions, without a message to the peer.
+    ///
+    /// An [`Event::Released`] lists the sessions. Returns `false` if there is no association.
     pub fn end_association(&mut self, peer: SocketAddr) -> bool {
         let Some(key) = self
             .association_of(canonical(peer))
@@ -498,9 +499,10 @@ impl Node {
         true
     }
 
-    /// End every session with `peer`, as after its restart: those of its association,
-    /// whatever the address of their F-SEIDs, and those of its address. Their local
+    /// Ends every session with `peer`, without a message to the peer, and returns their local
     /// SEIDs.
+    ///
+    /// These are the sessions of the association with `peer`, and those with its address.
     pub fn end_sessions_of(&mut self, peer: SocketAddr) -> Vec<u64> {
         let peer = canonical(peer);
         let key = self

@@ -15,40 +15,58 @@
    limitations under the License.
 */
 
-//! An implementation of PFCP, the 3GPP protocol between the control plane and the user
-//! plane (TS 29.244 V19.6.0, Release 19). It covers N4 between an SMF and a UPF, N4mb,
-//! and Sxa, Sxb and Sxc in the EPC.
+//! PFCP (3GPP TS 29.244 V19.6.0), the protocol between the control plane and the user
+//! plane of a 5G or 4G core network.
 //!
-//! - [`Message`] decodes and encodes a message, byte for byte. Its [`Body`] is a struct
-//!   for each message type of Table 7.3-1, with one field for each row of its table:
-//!   an `Option` of a row there once, a `Vec` of a list, the struct of a grouped IE.
-//!   Each IE has its own type, with the fields of its figure in clause 8.2, and codes
-//!   are named values.
-//! - A message or a grouped IE is built with `new()`, which takes its mandatory IEs (a
-//!   list for one that repeats), and `with_<row>()`; `set_<row>()`, `push_<row>()` and
-//!   `clear_<row>()` change it in place. Each row has an accessor of its name, which
-//!   gives the value of an IE of one field, or the IE, and [`Error::Missing`] where a
-//!   received message lacks it; the field stays for an IE that may be absent. A message
-//!   gives the message of a type with `as_<message>()`, or [`Error::WrongMessage`], and
-//!   [`Message::cause`], [`Message::node_id`] and [`Message::recovery_time_stamp`] read
-//!   those IEs of any message.
-//! - [`Message::check`] validates one message against TS 29.244 on an interface: the
-//!   IE tables of clause 7 and the values of clause 8.2. It returns each deviation with
-//!   its clause and the Cause of the answer. [`Message::check_with`] also validates a
-//!   response against its request, a message against the features that the two
-//!   functions announced, and a message against the state of its session
-//!   ([`SessionRules`]). Their documentation lists what is and is not checked.
-//! - With the `tree` feature, a message converts to and from a tree that prints as JSON
-//!   ([`tree`](mod@tree)), and [`paths`] reads and edits the tree by path. A tree
-//!   implements `Serialize` and `Deserialize`: any format of serde writes it.
-//! - [`framing`] iterates over the IEs of a message as byte slices, without decoding
-//!   them.
+//! ```
+//! use oxirush_pfcp::*;
 //!
-//! The values, the tables and the trees are written with the `fields` and `tables` of
-//! oxirush-utils, whose tables take PFCP as [`Pfcp`].
+//! // Build a message, and check it for the N4 interface
+//! let started = RecoveryTimeStamp::new(NtpTime::from_unix(1_700_000_000));
+//! let message = Message::node(7, HeartbeatRequest::new(started));
+//! assert!(message.check(Interfaces::N4).is_empty());
 //!
-//! The [README](https://github.com/linouxis9/oxirush-pfcp#readme) has an example of
-//! each.
+//! // Encode it, decode it, and read an IE
+//! let octets = message.encode()?;
+//! let message = Message::decode(&octets)?;
+//! assert_eq!(message.to_string(), "PFCP Heartbeat Request (sequence 7)");
+//! let request = message.as_heartbeat_request()?;
+//! assert_eq!(request.recovery_time_stamp()?.unix(), 1_700_000_000);
+//! # Ok::<(), Error>(())
+//! ```
+//!
+//! The [README](https://github.com/linouxis9/oxirush-pfcp#readme) explains the terms of
+//! PFCP and has an example of each task.
+//!
+//! # Where to start
+//!
+//! | To | Use | Feature |
+//! |----|-----|---------|
+//! | Decode, build and encode a message | [`Message`] | none |
+//! | Find what breaks the specification | [`Message::check`], [`Message::check_with`] | none |
+//! | Read the IEs of a message without decoding them | [`framing`] | none |
+//! | Convert a message to JSON and back | [`tree`](mod@tree), [`paths`] | `tree` |
+//! | Run a PFCP node with your own sockets and timers | [`node`] | `node` |
+//! | Run a PFCP node on Tokio | [`endpoint`] | `endpoint` |
+//!
+//! No feature is enabled by default. The crate is `no_std` and needs an allocator. The
+//! feature `endpoint` needs `std`.
+//!
+//! # Messages and IEs
+//!
+//! Each message type, grouped IE and IE has a struct. A message and a grouped IE have
+//! these methods, here for the Create PDR:
+//!
+//! | Method | Does |
+//! |--------|------|
+//! | `CreatePdr::new_n4(..)` | Creates it from its mandatory IEs. It is `new(..)` if these are the same on every interface |
+//! | `with_far_id(..)` | Adds an IE, and returns the value |
+//! | `set_far_id(..)`, `clear_far_id()` | Changes or removes an IE |
+//! | `push_urr_id(..)` | Adds one more of an IE that can repeat |
+//! | `far_id()` | Returns an IE, or [`Error::Missing`] if it is absent |
+//! | `into_owned()` | Copies the octets that it borrows, so that you can keep it |
+//!
+//! The field `far_id` is an `Option`. The field of an IE that can repeat is a list.
 
 #![no_std]
 #![deny(unsafe_code)]
@@ -110,23 +128,20 @@ pub use values::*;
 pub use values_clauses::*;
 pub use values_figures::*;
 
-/// The trees of oxirush-utils, of the version that this crate is built with: a message
-/// and each IE as JSON whose members keep the order of the specification,
-/// [`tree::Value`], and `tree!`, which writes one in the code as `serde_json::json!` does.
-/// A crate that reads or writes them takes them from here; [`paths`] reads and edits them
-/// by path.
+/// JSON trees, re-exported from oxirush-utils.
+///
+/// A [`Value`](tree::Value) is a JSON value, and `tree!` creates one from a literal. Use
+/// [`paths`] for the paths of a message.
 #[cfg(feature = "tree")]
 #[cfg_attr(docsrs, doc(cfg(feature = "tree")))]
 pub use oxirush_utils::tree;
 
-/// The examples of the README, which the documentation tests compile and run: each
-/// checks what it gives with `assert_eq!`.
+/// Compiles and runs the examples of the README.
 #[cfg(all(doctest, feature = "tree", feature = "endpoint"))]
 #[doc = include_str!("../README.md")]
 struct Readme;
 
-/// PFCP as the tables of oxirush-utils take it: an IE is keyed by its IE type, framed as
-/// §8.1.1 has it, and one of a null length or of a vendor is kept as octets.
+/// The type that stands for PFCP in the macros and traits of oxirush-utils.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Pfcp;
 
@@ -157,17 +172,18 @@ impl oxirush_utils::tables::Protocol for Pfcp {
 
 pub use oxirush_utils::tables::{Missing, WrongMessage};
 
-/// Why a message does not decode or encode.
+/// An error of decoding, encoding or reading a message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
-    /// Fewer octets than the header that their S flag says (§7.6.3).
+    /// The message is shorter than its header (§7.6.3).
     TooShort {
-        /// How many there are.
+        /// The number of octets.
         octets: usize,
     },
-    /// A Message Length that is not the length of the octets after the first four
-    /// (§7.6.3): the receiver of a request answers with the Cause "Invalid Length".
+    /// The Message Length differs from the length of the message (§7.6.3).
+    ///
+    /// The answer to such a request has the Cause "Invalid length".
     MessageLength {
         /// The header.
         header: Header,
@@ -175,69 +191,67 @@ pub enum Error {
         message_type: u8,
         /// The Message Length.
         length: u16,
-        /// The octets after the first four.
+        /// The number of octets after the first four, which the Message Length should be.
         available: usize,
     },
-    /// IEs whose framing does not fit the message (§7.6.7).
+    /// The Length of an IE does not fit the message (§7.6.7).
     Ies {
         /// The header.
         header: Header,
         /// The message type.
         message_type: u8,
-        /// Where and how.
+        /// The IE and its fault.
         fault: IeFault,
     },
-    /// The content of an IE longer than its Length can say.
+    /// An IE is too long for its 16-bit Length.
     TooLong {
         /// The IE type.
         ie_type: u16,
-        /// The length of the content.
+        /// The number of octets of its content.
         length: usize,
     },
-    /// A message longer than its Message Length can say (§7.2.2.4.1).
+    /// A message is too long for its 16-bit Message Length.
     MessageTooLong {
-        /// Its message type.
+        /// The message type.
         message_type: u8,
-        /// Its octets after the first 4, which the Message Length counts.
+        /// The number of octets after the first four.
         length: usize,
     },
-    /// A message of a version of PFCP other than 1 (§7.6.2).
+    /// The version of PFCP is not 1 (§7.6.2).
     Version {
         /// The version.
         version: u8,
     },
-    /// A field of the header whose value its bits cannot hold (§7.2.2).
+    /// A value does not fit in its bits of the header (§7.2.2).
     HeaderField {
         /// The field.
         field: &'static str,
-        /// Its value.
+        /// The value.
         value: u64,
     },
-    /// A field longer than its length, its number or its type can say.
+    /// A field is too long for its own length or number.
     FieldLength {
-        /// The IE type.
+        /// The name of the IE.
         ie: &'static str,
         /// The field.
         field: &'static str,
     },
-    /// A value that [`Message::encode`] cannot write so that it decodes back to the same
-    /// value. A field is present without its flag, or missing with it; a field is missing
-    /// before a later field or before unknown octets, which a decoder would read as the
-    /// missing field; unknown octets follow a field that runs to the end of the IE; or
-    /// the length of a field differs from the length that its flags give.
+    /// A field contradicts the flags or the other fields of its IE. The octets would
+    /// decode to another value.
+    ///
+    /// See [`Message::encode`] for the cases.
     Inconsistent {
-        /// The IE type.
+        /// The name of the IE.
         ie: &'static str,
         /// The field.
         field: &'static str,
-        /// The clause.
+        /// The clause of the IE.
         clause: &'static str,
     },
-    /// An IE that a message lacks, which its accessor requires
-    /// (`request.cp_f_seid()`).
+    /// The IE that you asked for is absent, as in `request.cp_f_seid()?`.
     Missing(Missing),
-    /// A message of another type than the one that its accessor asks for
-    /// (`message.as_session_establishment_request()`).
+    /// The message has another type than the one that you asked for, as in
+    /// `message.as_heartbeat_request()?`.
     WrongMessage(WrongMessage),
 }
 
@@ -311,8 +325,7 @@ impl From<fields::FieldError> for Error {
     }
 }
 
-/// What `f` gives, of a thread that has 10 s to end: a loop of the crate that does not end
-/// fails the test that runs it, rather than holding the tests.
+/// Runs `f` in a thread, and fails the test if it takes more than 10 s.
 #[cfg(test)]
 pub(crate) fn ends<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
     let (given, taken) = std::sync::mpsc::channel();

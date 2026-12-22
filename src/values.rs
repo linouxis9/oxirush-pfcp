@@ -15,8 +15,7 @@
    limitations under the License.
 */
 
-//! The values that the others are written after: numbers, the layouts with conditional
-//! octets, and the Node ID; and the macros of a value of one field and of octets.
+//! The Node ID, the values of one number, and the values with flags that the other files need.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -64,15 +63,16 @@ pfcp_field! {
 }
 
 pfcp_bits! {
-    /// Source Interface (§8.2.2): where the packets of a PDR come from (Table 8.2.2-1).
+    /// Source Interface (§8.2.2): where the packets of a PDR come from.
     pub struct SourceInterface "8.2.2" octets 1 min 1 {
         interface_value "Interface value": 0 1 4 as SourceInterfaceValue,
     }
 }
 
 pfcp_layout! {
-    /// F-TEID (§8.2.3): a TEID with its addresses, or a request that the UP function
-    /// choose one (CH).
+    /// F-TEID (§8.2.3): a TEID and its IP addresses.
+    ///
+    /// With `ch`, it has no TEID and no address, and asks the UP function to choose them.
     pub struct FTeid "8.2.3" {
         flags(u8) { chid "CHID": 4, ch "CH": 3, v6 "V6": 2, v4 "V4": 1 }
         teid "TEID": u32 if !ch,
@@ -103,7 +103,7 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// F-SEID (§8.2.37): a SEID with the addresses of its node.
+    /// F-SEID (§8.2.37): the SEID of a session and the IP addresses of its node.
     pub struct FSeid "8.2.37" {
         flags(u8) { v4 "V4": 2, v6 "V6": 1 }
         seid "SEID": u64,
@@ -118,8 +118,9 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// UE IP Address (§8.2.62): an address of the UE, or a request that the UP function
-    /// choose one (CHV4, CHV6).
+    /// UE IP Address (§8.2.62).
+    ///
+    /// With `chv4` or `chv6`, it asks the UP function to choose the address.
     pub struct UeIpAddress "8.2.62" {
         flags(u8) {
             ip6pl "IP6PL": 7, chv6 "CHV6": 6, chv4 "CHV4": 5, ipv6d "IPv6D": 4,
@@ -162,7 +163,7 @@ pfcp_layout! {
 }
 
 impl FSeid {
-    /// An F-SEID of an IPv4 address.
+    /// Creates an F-SEID with an IPv4 address.
     pub fn ipv4(seid: u64, address: Ipv4Addr) -> Self {
         Self {
             v4: true,
@@ -172,7 +173,7 @@ impl FSeid {
         }
     }
 
-    /// An F-SEID of an IPv6 address.
+    /// Creates an F-SEID with an IPv6 address.
     pub fn ipv6(seid: u64, address: Ipv6Addr) -> Self {
         Self {
             v6: true,
@@ -184,7 +185,7 @@ impl FSeid {
 }
 
 impl FTeid {
-    /// An F-TEID of an IPv4 address.
+    /// Creates an F-TEID with an IPv4 address.
     pub fn ipv4(teid: u32, address: Ipv4Addr) -> Self {
         Self {
             v4: true,
@@ -194,7 +195,7 @@ impl FTeid {
         }
     }
 
-    /// An F-TEID of an IPv6 address.
+    /// Creates an F-TEID with an IPv6 address.
     pub fn ipv6(teid: u32, address: Ipv6Addr) -> Self {
         Self {
             v6: true,
@@ -204,7 +205,7 @@ impl FTeid {
         }
     }
 
-    /// A request that the UP function choose an F-TEID with an IPv4 address.
+    /// Asks the UP function to choose an F-TEID with an IPv4 address.
     pub fn choose_ipv4() -> Self {
         Self {
             v4: true,
@@ -213,7 +214,7 @@ impl FTeid {
         }
     }
 
-    /// A request that the UP function choose an F-TEID with an IPv6 address.
+    /// Asks the UP function to choose an F-TEID with an IPv6 address.
     pub fn choose_ipv6() -> Self {
         Self {
             v6: true,
@@ -226,16 +227,18 @@ impl FTeid {
 /// Node ID (§8.2.38): an IPv4 address, an IPv6 address or an FQDN.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NodeId<'a> {
-    /// Node ID Type 0.
+    /// An IPv4 address (type 0).
     Ipv4(Ipv4Addr),
-    /// Node ID Type 1.
+    /// An IPv6 address (type 1).
     Ipv6(Ipv6Addr),
-    /// Node ID Type 2: the labels of the FQDN, as RFC 1035 writes them without the last
-    /// zero octet.
+    /// An FQDN (type 2), as labels without the last zero octet (RFC 1035).
+    ///
+    /// Use [`from_fqdn`](Self::from_fqdn) and [`fqdn`](Self::fqdn) for text.
     Fqdn(Octets<'a>),
-    /// Any other octets, kept as they are: a Node ID Type that Table 8.2.38-2 has as
-    /// spare, spare bits that are set, a value shorter than its type, octets after the
-    /// value, an empty FQDN. [`effective`](Self::effective) reads it as a receiver does.
+    /// Any other Node ID: the first octet and the octets after it.
+    ///
+    /// This keeps a Node ID with an unknown type, a wrong length, or spare bits that are not 0.
+    /// [`effective`](Self::effective) reads it as a receiver does.
     Other(u8, Octets<'a>),
 }
 
@@ -327,9 +330,7 @@ impl<'a> Codec<'a> for NodeId<'a> {
 impl<'a> NodeId<'a> {
     /// The names of its fields.
     pub(crate) const FIELDS: &'static [&'static str] = &["Node ID Type", "Node ID value"];
-    /// The members that its tree may have: the FQDN, or the Node ID Type and the octets of
-    /// the value of a Node ID that is no text, apart from the form of an IE kept as octets.
-    /// The tree of an address is the address alone.
+    /// The members of its tree, if it is an object. The tree of an IP address is text.
     pub(crate) const MEMBERS: &'static [&'static str] = &["FQDN", "Node ID Type", "Node ID value"];
     /// What its tree takes: an address, an FQDN, or the octets of another Node ID.
     #[cfg(feature = "tree")]
@@ -367,7 +368,7 @@ impl<'a> NodeId<'a> {
         }
     }
 
-    /// The Node ID Type (Table 8.2.38-2).
+    /// Returns the Node ID Type (Table 8.2.38-2).
     pub fn node_id_type(&self) -> NodeIdType {
         match self {
             Self::Ipv4(_) => NodeIdType::Ipv4Address,
@@ -377,9 +378,10 @@ impl<'a> NodeId<'a> {
         }
     }
 
-    /// The Node ID as its receiver takes it: the spare bits of its type and the octets
-    /// after its value ignored (§8.1.2, an Extendable IE); `None` for a spare Node ID
-    /// Type, a value shorter than its type, and an empty FQDN.
+    /// Returns the Node ID as a receiver reads it: without the spare bits, and without octets after
+    /// the value (§8.1.2).
+    ///
+    /// Returns `None` if the type is unknown, the value is too short, or the FQDN is empty.
     pub fn effective(&self) -> Option<Self> {
         let Self::Other(first, rest) = self else {
             return Some(self.clone());
@@ -394,17 +396,17 @@ impl<'a> NodeId<'a> {
         }
     }
 
-    /// A Node ID of an FQDN from its text, `upf.example`: its labels as RFC 1035 writes
-    /// them, each after its length (§8.2.38). `None` for a text with an empty label, a
-    /// label of more than 63 octets, or labels of more than 255 octets with the trailing
-    /// zero byte that the IE leaves out (RFC 1035 §2.3.4): a text of more than 253.
+    /// Creates a Node ID from an FQDN, for example `upf.example`.
+    ///
+    /// Returns `None` if a label is empty or longer than 63 octets, or if the name is longer than
+    /// 253 octets.
     pub fn from_fqdn(name: &str) -> Option<Self> {
         fqdn_of(name).map(|labels| Self::Fqdn(labels.into()))
     }
 
-    /// The FQDN as text, its labels with dots: `None` for labels that are not each of 1
-    /// to 63 octets of UTF-8 without a dot, or of more than 255 octets with the trailing
-    /// zero byte (RFC 1035 §2.3.4), which the text could not give back.
+    /// Returns the FQDN as text, for example `upf.example`.
+    ///
+    /// Returns `None` if the Node ID is no FQDN, or if its labels are not a domain name in UTF-8.
     pub fn fqdn(&self) -> Option<String> {
         let Self::Fqdn(octets) = self else {
             return None;
@@ -516,8 +518,9 @@ pfcp_field! {
     AveragingWindow(u32) "Averaging Window" "8.2.115";
 }
 
-/// A value that is octets that its clause does not split: a Network Instance, as a
-/// domain name or an APN (§8.2.4).
+/// Network Instance (§8.2.4): the name of a network, as octets.
+///
+/// The name can be a domain name or an APN. Use [`from_name`](Self::from_name) for that.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NetworkInstance<'a>(pub Octets<'a>);
 
@@ -547,10 +550,12 @@ impl<'a> NetworkInstance<'a> {
 }
 
 impl<'a> NetworkInstance<'a> {
-    /// A Network Instance of a domain name or an APN from its text, `internet`: its labels
-    /// as RFC 1035 writes them, each after its length (§8.2.4, TS 23.003 clause 9.1).
-    /// `None` for a text with an empty label, a label of more than 63 octets, or of more
-    /// than 253 octets.
+    /// Creates a Network Instance from a domain name or an APN, for example `internet`.
+    ///
+    /// The name is encoded as labels (§8.2.4, TS 23.003 clause 9.1).
+    ///
+    /// Returns `None` if a label is empty or longer than 63 octets, or if the name is longer than
+    /// 253 octets.
     pub fn from_name(name: &str) -> Option<Self> {
         fqdn_of(name).map(|labels| Self(labels.into()))
     }
@@ -604,9 +609,9 @@ pub(crate) const NAME_TAKES: &oxirush_utils::tree::Takes = &oxirush_utils::tree:
 ]);
 
 pfcp_layout! {
-    /// MBR (§8.2.8): the maximum bitrates of the uplink and of the downlink, in kbps.
+    /// MBR (§8.2.8): the maximum bit rates, in kbps.
     pub struct Mbr "8.2.8" { fields { ul_mbr "UL MBR": U40, dl_mbr "DL MBR": U40 } }
-    /// GBR (§8.2.9): the guaranteed bitrates of the uplink and of the downlink, in kbps.
+    /// GBR (§8.2.9): the guaranteed bit rates, in kbps.
     pub struct Gbr "8.2.9" { fields { ul_gbr "UL GBR": U40, dl_gbr "DL GBR": U40 } }
 }
 
@@ -650,8 +655,9 @@ pfcp_layout! {
 }
 
 pfcp_layout! {
-    /// Outer Header Creation (§8.2.56): the outer headers to create, from the bits of its
-    /// description (Table 8.2.56-1), octet 5 in the high octet.
+    /// Outer Header Creation (§8.2.56): the outer headers to add to a packet.
+    ///
+    /// The flags are the bits of Table 8.2.56-1.
     pub struct OuterHeaderCreation "8.2.56" {
         flags(u16) {
             gtpu_udp_ipv4 "GTP-U/UDP/IPv4": 9, gtpu_udp_ipv6 "GTP-U/UDP/IPv6": 10,
@@ -699,15 +705,15 @@ pfcp_bits! {
 }
 
 pfcp_bits! {
-    /// Destination Interface (§8.2.24): its Interface value (Table 8.2.24-1).
+    /// Destination Interface (§8.2.24): where the packets of a FAR go.
     pub struct DestinationInterface "8.2.24" octets 1 min 1 {
         interface_value "Interface value": 0 1 4 as DestinationInterfaceValue,
     }
 }
 
 pfcp_bits! {
-    /// Outer Header Removal (§8.2.64): its description (Table 8.2.64-1), and the GTP-U
-    /// extension headers to delete (Table 8.2.64-2), which a later release added.
+    /// Outer Header Removal (§8.2.64): the outer header to remove, and the GTP-U extension headers
+    /// to delete with it.
     pub struct OuterHeaderRemoval "8.2.64" octets 2 min 1 {
         outer_header_removal_description "Outer Header Removal Description": 0 1 8 as OuterHeaderRemovalDescription,
         pdu_session_container "PDU Session Container": 1 1 1,
@@ -739,7 +745,7 @@ pfcp_bits! {
 }
 
 pfcp_bits! {
-    /// Gate Status (§8.2.7): the UL Gate and the DL Gate, 0 OPEN and 1 CLOSED.
+    /// Gate Status (§8.2.7): whether the uplink and the downlink of a QER are open.
     pub struct GateStatus "8.2.7" octets 1 min 1 {
         dl_gate "DL Gate": 0 1 2 as Gate, ul_gate "UL Gate": 0 3 2 as Gate,
     }
@@ -767,19 +773,20 @@ pfcp_bits! {
 }
 
 pfcp_bits! {
-    /// 3GPP Interface Type (§8.2.118): its Interface Type value (Table 8.2.118-1).
+    /// 3GPP Interface Type (§8.2.118).
     pub struct InterfaceType3gpp "8.2.118" octets 1 min 1 {
         interface_type_value "Interface Type value": 0 1 6 as InterfaceTypeValue,
     }
 }
 
-/// A value that is octets that its clause does not split, of the lengths that it gives, if
-/// it gives some, and with the rules of its clause in a `check` block; `[secret]` for a
-/// key, which `Debug` does not print, nor an error of its
-/// tree: their number alone; `[name]` for the labels of a name, whose tree is that of a
-/// Network Instance, with its own field; `[text]` for a UTF8String, whose tree is its
-/// text, or its octets in an object of its field ([`text_tree`]), and `[password]` for one
-/// that is a secret.
+/// A value of octets that its clause does not split.
+///
+/// It can have lengths, and the rules of its clause in a `check` block. These words change it:
+///
+/// - `[secret]`: a key. Neither `Debug` nor an error of its tree prints it.
+/// - `[name]`: the labels of a name. Its tree is that of a Network Instance.
+/// - `[text]`: a UTF8String. Its tree is the text, or an object with the octets ([`text_tree`]).
+/// - `[password]`: a text that is a secret.
 macro_rules! pfcp_octets {
     ($( $(#[$meta:meta])* $ty:ident $name:literal $clause:literal $(lengths $lengths:pat => $rule:literal)? $([$secret:ident])? $(check($this:ident, $path:ident, $found:ident) $rules:block)?; )*) => {$(
         $(#[$meta])*
@@ -796,7 +803,7 @@ macro_rules! pfcp_octets {
         }
 
         impl $ty<'_> {
-            #[doc = concat!("The same value, which borrows nothing and is kept as long as it is needed: a `", stringify!($ty), "<'static>`, which is the type to write in a struct. What the value borrowed from the octets that it was decoded from is copied.")]
+            /// Copies the octets that the value borrows, so that you can keep it.
             #[doc(alias("to_owned", "owned", "keep"))]
             pub fn into_owned(self) -> $ty<'static> {
                 $ty(self.0.into_owned())
@@ -804,7 +811,7 @@ macro_rules! pfcp_octets {
         }
 
         oxirush_utils::fields::__pastey::paste! {
-            #[doc = concat!("`", stringify!($ty), "` that borrows nothing; see `into_owned`.")]
+            #[doc = concat!("A [`", stringify!($ty), "`] that borrows nothing.")]
             pub type [<Owned $ty>] = $ty<'static>;
         }
 
@@ -943,16 +950,14 @@ impl oxirush_utils::fields::IntoOwned for NodeId<'_> {
 }
 
 impl NodeId<'_> {
-    /// The same value, which borrows nothing and is kept as long as it is needed: a
-    /// `NodeId<'static>`, which is the type to write in a struct. What the value borrowed
-    /// from the octets that it was decoded from is copied.
+    /// Copies the octets that the value borrows, so that you can keep it.
     #[doc(alias("to_owned", "owned", "keep"))]
     pub fn into_owned(self) -> NodeId<'static> {
         oxirush_utils::fields::IntoOwned::into_owned(self)
     }
 }
 
-/// `NodeId` that borrows nothing; see `into_owned`.
+/// A [`NodeId`] that borrows nothing.
 pub type OwnedNodeId = NodeId<'static>;
 
 impl oxirush_utils::fields::IntoOwned for NetworkInstance<'_> {
@@ -963,14 +968,12 @@ impl oxirush_utils::fields::IntoOwned for NetworkInstance<'_> {
 }
 
 impl NetworkInstance<'_> {
-    /// The same value, which borrows nothing and is kept as long as it is needed: a
-    /// `NetworkInstance<'static>`, which is the type to write in a struct. What the value
-    /// borrowed from the octets that it was decoded from is copied.
+    /// Copies the octets that the value borrows, so that you can keep it.
     #[doc(alias("to_owned", "owned", "keep"))]
     pub fn into_owned(self) -> NetworkInstance<'static> {
         oxirush_utils::fields::IntoOwned::into_owned(self)
     }
 }
 
-/// `NetworkInstance` that borrows nothing; see `into_owned`.
+/// A [`NetworkInstance`] that borrows nothing.
 pub type OwnedNetworkInstance = NetworkInstance<'static>;

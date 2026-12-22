@@ -15,9 +15,9 @@
    limitations under the License.
 */
 
-//! The conditions of a row that the IEs of its own scope do not show, and that a scope
-//! above it does: the tables of clause 7 that name an IE of the grouped IE or of the
-//! message that holds theirs. Each is checked from the scope that holds both.
+//! Conditions on an IE that depend on a grouped IE above its own.
+//!
+//! Each is checked from the scope that has both IEs.
 
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
@@ -33,8 +33,7 @@ use crate::values_figures::{
     EventQuota, EventThreshold, SubsequentTimeQuota, SubsequentVolumeQuota,
 };
 
-/// Tell the row of `T` in the table of `S`, at `scope`, as there where a scope above it
-/// has it absent, on an interface that has the row.
+/// Reports the row of `T` in `scope` as an IE that must not be there.
 fn excluded<'s, S: Scope<'s>, T: IeType>(
     scope: &Path<'_>,
     context: Context,
@@ -57,8 +56,7 @@ fn excluded<'s, S: Scope<'s>, T: IeType>(
     }
 }
 
-/// Tell the row of `T` in the table of `S`, at `scope`, as missing where a scope above it
-/// has its condition hold (§7.6.6), on an interface that has the row.
+/// Reports the row of `T` in `scope` as missing (§7.6.6).
 fn missing<'s, S: Scope<'s>, T: IeType>(
     scope: &Path<'_>,
     context: Context,
@@ -86,9 +84,8 @@ fn missing<'s, S: Scope<'s>, T: IeType>(
     }
 }
 
-/// The subsequent thresholds and quotas of an Additional Monitoring Time "may be present
-/// if" the measurement of their kind "is used" (Table 7.5.2.4-3), which the Measurement
-/// Method of the URR above it says: one of another kind is told.
+/// Reports a subsequent threshold or quota that the Measurement Method of the URR does not have
+/// (Table 7.5.2.4-3): it "may be present if" that measurement "is used".
 fn additional_monitoring_time<'s, S: Scope<'s>>(
     urr: &S,
     method: &MeasurementMethod,
@@ -122,7 +119,7 @@ fn additional_monitoring_time<'s, S: Scope<'s>>(
     }
 }
 
-/// A Create URR: the Additional Monitoring Times by its Measurement Method.
+/// Checks the Additional Monitoring Times of a Create URR against its Measurement Method.
 pub(crate) fn create_urr(
     urr: &CreateUrr,
     path: &Path<'_>,
@@ -135,7 +132,7 @@ pub(crate) fn create_urr(
     }
 }
 
-/// An Update URR that has a Measurement Method: its Additional Monitoring Time by it.
+/// Checks the Additional Monitoring Time of an Update URR, if it has a Measurement Method.
 pub(crate) fn update_urr(
     urr: &UpdateUrr,
     path: &Path<'_>,
@@ -148,12 +145,13 @@ pub(crate) fn update_urr(
     }
 }
 
-/// A Create MAR: the Weight and the Priority of the forwarding action information of
-/// each access, by its Steering Mode (Tables 7.5.2.8-2 and 7.5.2.8-3). The Weight "shall
-/// be present if steering mode is set to "Load Balancing""; the Priority "shall be present
-/// if the steering mode is set to "Active-Standby" or "Priority-based"", "may be present
-/// if the steering mode is set to "Redundant"", has a value of its mode, and the two
-/// accesses "shall set different values" (NOTE 2).
+/// Checks the Weight and the Priority of each access of a Create MAR against its Steering Mode
+/// (Tables 7.5.2.8-2 and 7.5.2.8-3).
+///
+/// - The Weight "shall be present if steering mode is set to "Load Balancing"".
+/// - The Priority "shall be present if the steering mode is set to "Active-Standby" or
+///   "Priority-based"", and "may be present if the steering mode is set to "Redundant"".
+/// - The Priority has a value of its mode, and the accesses "shall set different values" (NOTE 2).
 pub(crate) fn create_mar(
     mar: &CreateMar,
     path: &Path<'_>,
@@ -255,7 +253,9 @@ pub(crate) fn create_mar(
     }
 }
 
-/// The traffic endpoints that have QFIs, of the ID of each and whether it has QFIs.
+/// Returns the IDs of the traffic endpoints that have QFIs.
+///
+/// Each item is the ID of an endpoint, and whether it has QFIs.
 fn with_qfis<'e>(
     endpoints: impl Iterator<Item = (&'e Option<TrafficEndpointId>, bool)>,
 ) -> BTreeSet<u8> {
@@ -265,9 +265,10 @@ fn with_qfis<'e>(
         .collect()
 }
 
-/// The PDIs of a list of PDRs with one of `endpoints`, which have QFIs: the QFI of the PDI
-/// "shall not be present if Traffic Endpoint ID is present and the QFI(s) are included in
-/// the Traffic Endpoint" (Table 7.5.2.2-2).
+/// Reports the QFIs of a PDI whose Traffic Endpoint is one of `endpoints`, which have QFIs.
+///
+/// They "shall not be present if Traffic Endpoint ID is present and the QFI(s) are included in the
+/// Traffic Endpoint" (Table 7.5.2.2-2).
 fn pdi_qfis<'s, 'p, S: Scope<'s>, P: Scope<'p> + IeType>(
     scope: &S,
     pdrs: &[P],
@@ -293,9 +294,10 @@ fn pdi_qfis<'s, 'p, S: Scope<'s>, P: Scope<'p> + IeType>(
     }
 }
 
-/// A Session Establishment Request: the Tunnel Preference of each L2TP Tunnel
-/// Information, which "shall be present if multiple L2TP Tunnel Information IEs are
-/// included in the message" (Table 7.5.2.1-2), and the QFIs of its PDIs.
+/// Checks a Session Establishment Request: the QFIs of its PDIs, and the Tunnel Preferences.
+///
+/// A Tunnel Preference "shall be present if multiple L2TP Tunnel Information IEs are included in
+/// the message" (Table 7.5.2.1-2).
 pub(crate) fn establishment(
     request: &SessionEstablishmentRequest,
     path: &Path<'_>,
@@ -323,7 +325,7 @@ pub(crate) fn establishment(
     );
 }
 
-/// A Session Modification Request: the QFIs of the PDIs of its PDRs.
+/// Checks the QFIs of the PDIs of a Session Modification Request.
 pub(crate) fn modification(
     request: &SessionModificationRequest,
     path: &Path<'_>,

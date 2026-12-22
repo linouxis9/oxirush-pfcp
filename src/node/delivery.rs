@@ -15,8 +15,8 @@
    limitations under the License.
 */
 
-//! The node's requests, their retransmissions and responses, and its answers to the peers'
-//! requests, kept for their retransmissions (§6.4).
+//! The requests of the node, with their retransmissions and responses, and the answers to the
+//! requests of peers (§6.4).
 
 use alloc::vec::Vec;
 use core::net::{IpAddr, SocketAddr};
@@ -24,32 +24,32 @@ use core::time::Duration;
 
 use super::*;
 
-/// What the response to a request of the node changes, besides the association.
+/// What the response to a request changes, besides an association.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum Change {
-    /// None.
+    /// Nothing.
     #[default]
     Nothing,
     /// The session of the request ends: a deletion, or a report of a session that the UP
     /// function deleted (PSDBU, §5.18).
     Ends,
-    /// The session goes to another local SEID: a modification of the CP F-SEID.
+    /// The session moves to another local SEID: a modification of the CP F-SEID.
     Moves(u64),
 }
 
 /// What the node keeps of a request that it sends, besides its message.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Pending {
-    /// A heartbeat of the node's own, whose response goes to no event.
+    /// A heartbeat of the node itself, whose response causes no event.
     pub(crate) heartbeat: bool,
-    /// The local SEID of the session of a session request.
+    /// The session of the request, by its local SEID.
     pub(crate) local_seid: Option<u64>,
-    /// The mark of the session when the request is sent.
+    /// The mark of the session when the request was sent.
     pub(crate) mark: Option<u64>,
     pub(crate) change: Change,
-    /// The address of the node's F-SEID that the request gives the peer.
+    /// The address in the F-SEID of the node that the request sends.
     pub(crate) local_address: Option<IpAddr>,
-    /// The features of the node's function that an association setup or update announces.
+    /// The features that an association setup or update of the node announces.
     pub(crate) features: Option<Features>,
 }
 
@@ -63,37 +63,42 @@ pub(crate) struct Outstanding {
     pub(crate) deadline: Duration,
     pub(crate) attempts: u8,
     pub(crate) priority: u8,
-    /// A heartbeat of the node's own, whose response goes to no event.
+    /// A heartbeat of the node itself, whose response causes no event.
     pub(crate) heartbeat: bool,
-    /// The local SEID of the session of a session request.
+    /// The session of the request, by its local SEID.
     pub(crate) local_seid: Option<u64>,
-    /// The mark of the session when the request was sent, so its response acts on that
-    /// session only.
+    /// The mark of the session when the request was sent. The response acts on that session only.
     pub(crate) mark: Option<u64>,
     pub(crate) change: Change,
-    /// The address of the node's F-SEID that the request gives the peer: of the CP F-SEID
-    /// of an establishment or a modification, of the family of the peer.
+    /// The address in the F-SEID of the node that the request sends, of the address family of the
+    /// peer.
     pub(crate) local_address: Option<IpAddr>,
-    /// The features of the node's function that an association setup or update announces.
+    /// The features that an association setup or update of the node announces.
     pub(crate) features: Option<Features>,
 }
 
 impl Node {
-    /// Send a request to `to`, with the next sequence number. A session request needs an
-    /// association with the peer, but that of a session adopted without one (§5.22.2,
-    /// §5.22.3), and may be throttled for its overload. The SEID of the
-    /// CP F-SEID of an establishment is the local SEID of its session, from
-    /// [`new_session`](Self::new_session) or of the caller's own, which no other session
-    /// then takes until the establishment ends. The new SEID of a modification that changes
-    /// the CP F-SEID is the session's from when it is sent: the UP function's requests to
-    /// it before the response are of the session (Table 7.5.4.1-1, CP F-SEID).
+    /// Sends a request to `to`. The result comes as [`Event::Response`] or [`Event::Failed`].
+    ///
+    /// The node chooses the sequence number, and ignores the one in `message`.
+    ///
+    /// A session request needs an association with the peer. The exception is a session that you
+    /// took over with [`adopt_session`](Self::adopt_session).
+    ///
+    /// For an establishment, the SEID in the CP F-SEID is the local SEID of the session. Take it
+    /// from [`new_session`](Self::new_session), or choose your own. If a modification changes the
+    /// CP F-SEID, the session has its new local SEID as soon as the request is sent.
     ///
     /// # Errors
     ///
-    /// A session request without an association or throttled, a message that is no
-    /// request or that the function of the node does not send, an establishment of a
-    /// local SEID of 0 or that a session or another establishment has, or a modification
-    /// to it, no free sequence number, and a message that does not encode.
+    /// - [`NodeError::NotARequest`] and [`NodeError::WrongDirection`]: this node does not send
+    ///   such a message.
+    /// - [`NodeError::NoAssociation`]: a session request to a peer without an association.
+    /// - [`NodeError::Throttled`]: the peer is overloaded.
+    /// - [`NodeError::SeidZero`] and [`NodeError::SeidInUse`]: the local SEID of an
+    ///   establishment or modification cannot be used.
+    /// - [`NodeError::NoSequence`]: no sequence number is free.
+    /// - [`NodeError::Encode`]: the message cannot be encoded.
     pub fn request(
         &mut self,
         now: Duration,
@@ -194,10 +199,11 @@ impl Node {
         Ok(id)
     }
 
-    /// What a request holds once it is sent: the session of `made`, where none is, the SEID
-    /// of an establishment or the new SEID of a move, `held`, and that new SEID for the
-    /// session of `mark`, as the UP function may send to it before the response (Table
-    /// 7.5.4.1-1, CP F-SEID).
+    /// Reserves the local SEID of a request that was sent: of an establishment, or the new one of
+    /// a session that moves.
+    ///
+    /// A moved session has its new SEID at once, as the UP function may use it before its response
+    /// (Table 7.5.4.1-1, CP F-SEID).
     fn hold(
         &mut self,
         to: SocketAddr,
@@ -232,10 +238,10 @@ impl Node {
         }
     }
 
-    /// What the response to a session request changes of its session, which needs an
-    /// association with the peer, but that of a session adopted from a peer whose
-    /// association another SMF of the set holds (§5.22), and which throttling may drop. An
-    /// establishment needs an association (§6.2.6.2.1).
+    /// What the response to a session request will change.
+    ///
+    /// Fails without an association with the peer, unless the session was adopted (§5.22), and if
+    /// the request is throttled.
     fn session_change(
         &mut self,
         to: SocketAddr,
@@ -315,11 +321,12 @@ impl Node {
         }
     }
 
-    /// Send a session request to the peer of the session of `local_seid`, to its SEID.
+    /// Sends a request to the peer of a session. The node writes the header.
     ///
     /// # Errors
     ///
-    /// As [`request`](Self::request), and a session that the node does not have.
+    /// Those of [`request`](Self::request), and [`NodeError::NoSession`] if the node does not have
+    /// the session.
     pub fn session_request<'b>(
         &mut self,
         now: Duration,
@@ -336,8 +343,10 @@ impl Node {
         )
     }
 
-    /// Stop sending a request again, and forget it: a response that comes after is late.
-    /// `false` for a request that is not outstanding.
+    /// Gives up a request. It is not sent again, and its response causes no
+    /// [`Event::Response`].
+    ///
+    /// Returns `false` if the request has already ended.
     pub fn cancel(&mut self, now: Duration, request: RequestId) -> bool {
         let Some(&sequence) = self.ids.get(&request) else {
             return false;
@@ -350,26 +359,31 @@ impl Node {
         true
     }
 
-    /// A sequence number that the node will not give, for a probe that sends its own,
-    /// until [`release_sequence`](Self::release_sequence) gives it back.
+    /// Reserves a sequence number that the node does not use, for tests that send their own
+    /// messages.
+    ///
+    /// Use [`release_sequence`](Self::release_sequence) to give it back.
     ///
     /// # Errors
     ///
-    /// Every sequence number is outstanding, reserved or recent.
+    /// [`NodeError::NoSequence`] if no sequence number is free.
     pub fn reserve_sequence(&mut self) -> Result<u32, NodeError> {
         let sequence = self.next_free_sequence()?;
         self.reserved.insert(sequence);
         Ok(sequence)
     }
 
-    /// Give back a sequence number of [`reserve_sequence`](Self::reserve_sequence): the
-    /// node gives it again. `false` for one that is not reserved.
+    /// Gives a reserved sequence number back to the node.
+    ///
+    /// Returns `false` if it was not reserved.
     pub fn release_sequence(&mut self, sequence: u32) -> bool {
         self.reserved.remove(&sequence)
     }
 
-    /// Send octets as they are: no sequence number, no retransmission, no matching. A
-    /// response to a reserved sequence number is then a violation, as any unknown one.
+    /// Sends octets as they are, for tests.
+    ///
+    /// The node does not send them again, and does not expect a response. A response causes an
+    /// [`Event::Violation`].
     pub fn send_raw(&mut self, to: SocketAddr, priority: u8, octets: Vec<u8>) {
         self.queue(Transmit {
             to: canonical(to),
@@ -567,14 +581,18 @@ impl Node {
             octets: octets.to_vec().into(),
         });
     }
-    /// Answer a request with its response, with its sequence number and priority, to the
-    /// SEID of its session; the answer is kept for the request's retransmissions.
+    /// Answers a request.
+    ///
+    /// The sequence number, the SEID and the priority come from the request. The node keeps the
+    /// answer and sends it again if the peer sends the request again.
     ///
     /// # Errors
     ///
-    /// A body of another type than the response of the request, a request answered
-    /// already or no longer waiting, an establishment's answer of a local SEID of 0 or of
-    /// another session, and a body that does not encode.
+    /// - [`NodeError::WrongResponse`]: the body is not the response of the request.
+    /// - [`NodeError::Answered`] and [`NodeError::Forgotten`]: the request no longer waits.
+    /// - [`NodeError::SeidZero`] and [`NodeError::SeidInUse`]: the local SEID in the answer to
+    ///   an establishment cannot be used.
+    /// - [`NodeError::Encode`]: the body cannot be encoded.
     pub fn respond<'b>(
         &mut self,
         now: Duration,
@@ -607,13 +625,15 @@ impl Node {
         self.respond_with(now, request, header, body, Delivery::Send, plain)
     }
 
-    /// [`respond`](Self::respond) to a request as one of the session of `local_seid`, to
-    /// the peer's SEID of that session: the request of SEID 0 that hands a session over
-    /// (§5.22.2), whose session the caller adopted ([`adopt_session`](Self::adopt_session)).
+    /// Answers a request that hands a session over from another SMF (§5.22.2).
+    ///
+    /// `local_seid` is the session that you created for it with
+    /// [`adopt_session`](Self::adopt_session). The answer goes to the peer's SEID of that session.
     ///
     /// # Errors
     ///
-    /// A request that hands no session over, and those of [`respond`](Self::respond).
+    /// Those of [`respond`](Self::respond), and [`NodeError::NotAHandover`] if the request does
+    /// not hand a session over.
     pub fn respond_as<'b>(
         &mut self,
         now: Duration,
@@ -644,24 +664,25 @@ impl Node {
         }
     }
 
-    /// Answer a request with a message as it is, delivered as `delivery` says: a probe,
-    /// which may answer any number of times, and with anything. The node reads the octets
-    /// that it sends as its peer reads a datagram ([`handle_datagram`](Self::handle_datagram)),
-    /// of what it knows of the peer: the bundling that they agreed (§6.5), and the requests
-    /// of the peer that wait for their response. A response of version 1, of a request
-    /// that waits, of its sequence number and of the type of its response, whose Message
-    /// Length and IEs decode, changes the node as the answer of that request; one of
-    /// another version, or that does not decode, ends its request unread (§7.6.1-§7.6.3),
-    /// and a Version Not Supported Response ends every request of the peer (§7.2.1A,
-    /// §7.4.4.7, §7.6.2). The peer discards the rest, and takes the next (§6.4, §7.6.4,
-    /// §7.6.5). A request ended takes no answer after: a later one changes nothing. An
-    /// answer after [`Delivery::Forget`], which forgets the request, or once the node
-    /// forgot it, `keep` after it came, is not kept. A later answer replaces the one kept
-    /// for the retransmissions while the node keeps it.
+    /// Answers a request with any message, for tests.
+    ///
+    /// `delivery` says whether the node sends and keeps the message. You can call this more than
+    /// once for a request. The last message that the node keeps is the one for retransmissions.
+    ///
+    /// The node changes as if it were the peer that reads the message:
+    ///
+    /// | Message | Effect |
+    /// |---------|--------|
+    /// | The response of a request that waits | It answers the request, as [`respond`](Self::respond) does |
+    /// | A response with another version, or that does not decode | The request ends, and nothing else changes |
+    /// | A Version Not Supported Response | Every request of the peer ends |
+    /// | Any other | None |
+    ///
+    /// After a request has ended, a further message has no effect on the node.
     ///
     /// # Errors
     ///
-    /// A message that does not encode.
+    /// [`NodeError::Encode`] if the message cannot be encoded.
     pub fn respond_message(
         &mut self,
         now: Duration,
@@ -734,11 +755,10 @@ impl Node {
         Ok(())
     }
 
-    /// What `peer` does with the octets of an answer, as a node reads a datagram, with the
-    /// requests of its own that wait for their response from the node: the node's
-    /// association with it says the bundling that they agreed (§6.5), and the address of
-    /// the peer's F-SEID of a session is the one that the node knows. Without an
-    /// association, the peer takes no bundle.
+    /// What `peer` does with the octets of an answer.
+    ///
+    /// The peer reads them as a node reads a datagram. It accepts bundled messages if both sides
+    /// announced BUNDL (§6.5).
     fn peer_reads<'o>(&self, peer: SocketAddr, octets: &'o [u8]) -> Vec<Read<'o>> {
         let parts = read_datagram(
             octets,
@@ -784,8 +804,9 @@ impl Node {
         reads
     }
 
-    /// Forget a request that the caller does not answer, as one that it dropped: a
-    /// retransmission of it comes again as a request.
+    /// Forgets a request that you do not answer.
+    ///
+    /// If the peer sends it again, you get it again.
     pub fn forget(&mut self, request: &Received) {
         let key = (request.from, request.sequence);
         if self.answers.waits(&key, request.id) {
