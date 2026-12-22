@@ -22,6 +22,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
+use crate::OwnedFailedRuleId;
 use crate::enums::CauseValue;
 use crate::ie::{Codec, IeType, VENDOR};
 use crate::registry::ie_type_info;
@@ -49,10 +50,13 @@ pub struct Deviation {
     pub kind: DeviationKind,
     /// The Cause to answer a request with (§7.6, Table 8.2.1-1).
     ///
-    /// It is `None` if the receiver ignores the deviation, and in a response.
+    /// It is `None` in a response, and if the receiver ignores the deviation. It is also `None` for
+    /// another version of PFCP, as its answer is a Version Not Supported Response.
     pub cause: Option<CauseValue>,
     /// The IE type of the IE at `path`, if the deviation is in its value.
     pub(crate) ie_type: Option<u16>,
+    /// The rule that the request cannot create or change.
+    pub(crate) rule: Option<OwnedFailedRuleId>,
 }
 
 /// What is wrong in a [`Deviation`].
@@ -221,6 +225,22 @@ impl Deviation {
             kind,
             cause: None,
             ie_type: None,
+            rule: None,
+        }
+    }
+
+    /// Creates a deviation of a request that cannot create or change `rule`: "indicating the
+    /// first Rule ID of the Rule causing the error" (§6.3.3.3).
+    pub(crate) fn of_rule(
+        path: impl fmt::Display,
+        clause: &'static str,
+        kind: DeviationKind,
+        rule: Option<OwnedFailedRuleId>,
+    ) -> Self {
+        Self {
+            cause: Some(CauseValue::RuleCreationModificationFailure),
+            rule,
+            ..Self::new(path, clause, kind)
         }
     }
 
@@ -237,6 +257,13 @@ impl Deviation {
             _ => self.ie_type,
         };
         self.cause.and(ie_type)
+    }
+
+    /// Returns the rule to put in the Failed Rule ID of an answer with the Cause "Rule
+    /// creation/modification Failure": the rule that the request cannot create or change
+    /// (Table 7.5.3.1-1).
+    pub fn failed_rule_id(&self) -> Option<OwnedFailedRuleId> {
+        self.rule.clone()
     }
 }
 

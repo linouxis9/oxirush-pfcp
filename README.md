@@ -355,7 +355,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(found, [
         "the mandatory PDR ID is missing (TS 29.244 Table 7.5.2.2-1), at /pfcp/Create PDR/1/PDR ID: \
          the answer is \"Conditional IE missing\"",
-        "the message changes PDR 3 more than once (TS 29.244 6.3.3.2), at /pfcp",
+        "the message changes PDR 3 more than once (TS 29.244 6.3.3.2), at /pfcp: \
+         the answer is \"Rule creation/modification Failure\"",
     ]);
 
     // Answer with the first deviation that has a Cause and an IE to name

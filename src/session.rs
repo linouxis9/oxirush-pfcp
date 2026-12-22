@@ -22,10 +22,11 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use crate::check::{Deviation, DeviationKind};
+use crate::enums::CauseValue;
 use crate::ie::IeType;
 use crate::message::{Body, Message};
 use crate::table::{Scope, entries, keeps, place};
-use crate::{CreatePdr, Pdi, RuleIdType, UpdatePdr};
+use crate::{CreatePdr, FailedRuleId, OwnedFailedRuleId, Pdi, RuleIdType, UpdatePdr};
 
 /// The kinds of rules and other objects that a session creates by ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -53,6 +54,20 @@ impl Kind {
             Self::Mar => "MAR ID",
             Self::Srr => "SRR ID",
         }
+    }
+
+    /// The Failed Rule ID of the rule `id`. A traffic endpoint is no rule, and has none.
+    fn failed(self, id: u32) -> Option<OwnedFailedRuleId> {
+        Some(match self {
+            Self::Pdr => FailedRuleId::pdr(id as u16),
+            Self::Far => FailedRuleId::far(id),
+            Self::Urr => FailedRuleId::urr(id),
+            Self::Qer => FailedRuleId::qer(id),
+            Self::Bar => FailedRuleId::bar(id as u8),
+            Self::Mar => FailedRuleId::mar(id as u16),
+            Self::Srr => FailedRuleId::srr(id as u8),
+            Self::TrafficEndpoint => return None,
+        })
     }
 
     /// Whether `id` is a predefined rule (§8.2.54, §8.2.74, §8.2.75): the UP function is
@@ -164,8 +179,12 @@ enum Change {
     Remove,
 }
 
+/// The ID of a rule of the request, if the rule has it.
+type Owner = (Kind, Option<u32>);
+
 /// An ID that a rule of the request refers to.
 struct Ref {
+    of: Owner,
     kind: Kind,
     id: u32,
     at: At,
@@ -209,9 +228,10 @@ impl Request {
         }
     }
 
-    fn reference(&mut self, kind: Kind, id: u32, at: At, clause: &'static str) {
+    fn reference(&mut self, of: Owner, kind: Kind, id: u32, at: At, clause: &'static str) {
         if !kind.predefined(id) {
             self.refs.push(Ref {
+                of,
                 kind,
                 id,
                 at,
@@ -224,9 +244,11 @@ impl Request {
     /// at `at`.
     fn pdi(&mut self, pdr: Option<u16>, pdi: &Pdi, at: At) {
         let clause = Pdi::table().id;
+        let of = (Kind::Pdr, pdr.map(u32::from));
         for (nth, endpoint) in entries(pdi, &pdi.traffic_endpoint_id) {
             let here = at.entry("Traffic Endpoint ID", nth);
-            self.reference(Kind::TrafficEndpoint, endpoint.value.into(), here, clause);
+            let id = endpoint.value.into();
+            self.reference(of, Kind::TrafficEndpoint, id, here, clause);
         }
         let endpoints: Vec<u8> = pdi.traffic_endpoint_id.iter().map(|id| id.value).collect();
         if !pdi.qfi.is_empty() && !endpoints.is_empty() {
@@ -256,10 +278,12 @@ impl Request {
             at.row(pdr, "PDR ID", pdr.pdr_id.as_ref()),
             "5.2.1",
         );
-        self.rule_refs(pdr, at, pdr.far_id.as_ref(), &pdr.urr_id, &pdr.qer_id);
+        let of = (Kind::Pdr, id.map(u32::from));
+        self.rule_refs(of, pdr, at, pdr.far_id.as_ref(), &pdr.urr_id, &pdr.qer_id);
         if let Some(mar) = &pdr.mar_id {
             let here = at.row(pdr, "MAR ID", Some(mar));
-            self.reference(Kind::Mar, mar.value.into(), here, CreatePdr::table().id);
+            let clause = CreatePdr::table().id;
+            self.reference(of, Kind::Mar, mar.value.into(), here, clause);
         }
         if let Some(pdi) = &pdr.pdi {
             self.pdi(id, pdi, at.row(pdr, "PDI", Some(pdi)));
@@ -276,7 +300,8 @@ impl Request {
             at.row(pdr, "PDR ID", pdr.pdr_id.as_ref()),
             UpdatePdr::table().id,
         );
-        self.rule_refs(pdr, at, pdr.far_id.as_ref(), &pdr.urr_id, &pdr.qer_id);
+        let of = (Kind::Pdr, id.map(u32::from));
+        self.rule_refs(of, pdr, at, pdr.far_id.as_ref(), &pdr.urr_id, &pdr.qer_id);
         if let Some(pdi) = pdr.pdi.as_deref() {
             self.pdi(id, pdi, at.row(pdr, "PDI", Some(pdi)));
         }
@@ -285,6 +310,7 @@ impl Request {
     /// The FAR ID, the URR IDs and the QER IDs of the PDR `pdr`, at `at`.
     fn rule_refs<'s, S: Scope<'s>>(
         &mut self,
+        of: Owner,
         pdr: &S,
         at: At,
         far: Option<&crate::FarId>,
@@ -294,13 +320,13 @@ impl Request {
         let clause = S::TABLE.id;
         if let Some(far) = far {
             let here = at.row(pdr, "FAR ID", Some(far));
-            self.reference(Kind::Far, far.value, here, clause);
+            self.reference(of, Kind::Far, far.value, here, clause);
         }
         for (nth, urr) in entries(pdr, urrs) {
-            self.reference(Kind::Urr, urr.value, at.entry("URR ID", nth), clause);
+            self.reference(of, Kind::Urr, urr.value, at.entry("URR ID", nth), clause);
         }
         for (nth, qer) in entries(pdr, qers) {
-            self.reference(Kind::Qer, qer.value, at.entry("QER ID", nth), clause);
+            self.reference(of, Kind::Qer, qer.value, at.entry("QER ID", nth), clause);
         }
     }
 }
@@ -340,19 +366,23 @@ fn request_of(body: &Body) -> Option<Request> {
     // Adds the FAR ID and the URR IDs of each access of a list of MARs
     macro_rules! mars {
         ($body:ident, $list:ident $mar:literal, $( $access:ident $row:literal ),* $(,)?) => {
-            for (nth, mar) in entries(&**$body, &$body.$list) {$(
+            for (nth, mar) in entries(&**$body, &$body.$list) {
+                let of = (Kind::Mar, mar.mar_id.as_ref().map(|id| id.value.into()));
+                $(
                 if let Some(access) = mar.$access.as_deref() {
                     let at = At::PFCP.entry($mar, nth).row(mar, $row, Some(access));
                     let clause = rule_table(access);
                     if let Some(far) = &access.far_id {
                         let here = at.row(access, "FAR ID", Some(far));
-                        request.reference(Kind::Far, far.value, here, clause);
+                        request.reference(of, Kind::Far, far.value, here, clause);
                     }
                     for (inner, urr) in entries(access, &access.urr_id) {
-                        request.reference(Kind::Urr, urr.value, at.entry("URR ID", inner), clause);
+                        let here = at.entry("URR ID", inner);
+                        request.reference(of, Kind::Urr, urr.value, here, clause);
                     }
                 }
-            )*}
+                )*
+            }
         };
     }
     match body {
@@ -482,7 +512,8 @@ fn far_refs<'a, 's, T: FarLike + Scope<'s> + 'a>(
         if let Some(bar) = far.bar() {
             let at = At::PFCP.entry(row, nth);
             let at = at.row(far, "BAR ID", Some(bar));
-            request.reference(Kind::Bar, bar.value.into(), at, T::TABLE.id);
+            let of = (Kind::Far, far.id().map(|id| id.value));
+            request.reference(of, Kind::Bar, bar.value.into(), at, T::TABLE.id);
         }
     }
 }
@@ -495,13 +526,14 @@ fn urr_refs<'a, 's, T: UrrLike + Scope<'s> + 'a>(
 ) {
     for (nth, urr) in urrs {
         let at = At::PFCP.entry(row, nth);
+        let of = (Kind::Urr, urr.id().map(|id| id.value));
         for (inner, linked) in entries(urr, urr.linked()) {
             let here = at.entry("Linked URR ID", inner);
-            request.reference(Kind::Urr, linked.value, here, T::TABLE.id);
+            request.reference(of, Kind::Urr, linked.value, here, T::TABLE.id);
         }
         if let Some(far) = urr.quota_far() {
             let here = at.row(urr, "FAR ID for Quota Action", Some(far));
-            request.reference(Kind::Far, far.value, here, T::TABLE.id);
+            request.reference(of, Kind::Far, far.value, here, T::TABLE.id);
         }
     }
 }
@@ -519,11 +551,13 @@ fn endpoints<'a>(
 
 /// A Create FAR or an Update FAR.
 trait FarLike {
+    fn id(&self) -> Option<&crate::FarId>;
     fn bar(&self) -> Option<&crate::BarId>;
 }
 
 /// A Create URR or an Update URR.
 trait UrrLike {
+    fn id(&self) -> Option<&crate::UrrId>;
     fn linked(&self) -> &[crate::LinkedUrrId];
     fn quota_far(&self) -> Option<&crate::FarId>;
 }
@@ -531,9 +565,11 @@ trait UrrLike {
 macro_rules! rule_like {
     ($($far:ident)*; $($urr:ident)*) => {
         $(impl FarLike for crate::$far<'_> {
+            fn id(&self) -> Option<&crate::FarId> { self.far_id.as_ref() }
             fn bar(&self) -> Option<&crate::BarId> { self.bar_id.as_ref() }
         })*
         $(impl UrrLike for crate::$urr<'_> {
+            fn id(&self) -> Option<&crate::UrrId> { self.urr_id.as_ref() }
             fn linked(&self) -> &[crate::LinkedUrrId] { &self.linked_urr_id }
             fn quota_far(&self) -> Option<&crate::FarId> { self.far_id_for_quota_action.as_ref() }
         })*
@@ -693,7 +729,16 @@ pub(crate) fn check(
                 _ => (!rules.has(op.kind, op.id), missing(op.kind)),
             };
             if broken && !op.kind.predefined(op.id) {
-                found.push(Deviation::new(op.at, op.clause, Rule(text)));
+                let failed = op.kind.failed(op.id);
+                let endpoint = failed.is_none();
+                let mut deviation = Deviation::of_rule(op.at, op.clause, Rule(text), failed);
+                if endpoint {
+                    // A mandatory IE that "carries an invalid or unexpected value" (Table
+                    // 8.2.1-1), as the answer cannot name a traffic endpoint as a rule.
+                    deviation.cause = Some(CauseValue::MandatoryIeIncorrect);
+                    deviation.ie_type = Some(crate::TrafficEndpointId::IE_TYPE);
+                }
+                found.push(deviation);
             }
         }
         // An ID refers to a rule of the session that the message does not remove, or to
@@ -702,10 +747,12 @@ pub(crate) fn check(
             let (kind, id) = (reference.kind, reference.id);
             let stays = rules.has(kind, id) && !removed((kind, id));
             if !stays && !created((kind, id)) {
-                found.push(Deviation::new(
+                let (of, owner) = reference.of;
+                found.push(Deviation::of_rule(
                     reference.at,
                     reference.clause,
                     Rule(refers_to_nothing(kind)),
+                    owner.and_then(|id| of.failed(id)),
                 ));
             }
         }
@@ -728,10 +775,11 @@ pub(crate) fn check(
                 let here = *of != *pdr || *several;
                 *several = here;
                 if earlier || here {
-                    found.push(Deviation::new(
+                    found.push(Deviation::of_rule(
                         at,
                         "8.2.5",
                         Rule("another PDR of the session has this SDF Filter ID"),
+                        Kind::Pdr.failed((*pdr).into()),
                     ));
                 }
             }
@@ -777,11 +825,13 @@ pub(crate) fn check(
         _ => Vec::new(),
     };
     for at in wide {
-        found.push(Deviation::new(
-            at,
-            "8.2.142",
-            Rule("the NW-TT Port Number of a bridge is more than 16 bits"),
-        ));
+        let rule = Rule("the NW-TT Port Number of a bridge is more than 16 bits");
+        let mut deviation = Deviation::new(at, "8.2.142", rule);
+        if crate::message::is_request(message.body.message_type()) {
+            deviation.cause = Some(CauseValue::MandatoryIeIncorrect);
+            deviation.ie_type = Some(crate::NwTtPortNumber::IE_TYPE);
+        }
+        found.push(deviation);
     }
     // A usage report is for a URR of the session. A modification response may report on
     // a URR that its request removes or creates.

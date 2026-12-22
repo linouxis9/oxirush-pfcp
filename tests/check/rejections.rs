@@ -75,6 +75,38 @@ fn the_cause_follows_the_presence_of_the_grouped_ie() {
     );
 }
 
+/// The Cause of a request that no single IE makes wrong: a rule that changes twice, which the
+/// answer names (§6.3.3.3), and SEID 0, which no session has (§7.2.2.4.2).
+#[test]
+fn the_cause_of_a_request_whose_ies_do_not_go_together() {
+    let told = |message: &Message| -> Vec<_> {
+        let found = message.check(Interfaces::N4).into_iter();
+        let told = |found: Deviation| (found.cause, found.offending_ie(), found.failed_rule_id());
+        found.map(told).collect()
+    };
+    let failure = Some(CauseValue::RuleCreationModificationFailure);
+    let twice = SessionModificationRequest::default()
+        .with_create_far(far(4))
+        .with_remove_far(RemoveFar::new(FarId::new(4)));
+    assert_eq!(
+        told(&Message::session(0x2002, 8, twice)),
+        [(failure, None, Some(FailedRuleId::far(4)))]
+    );
+    let unknown = Some(CauseValue::SessionContextNotFound);
+    for body in [
+        Body::from(SessionModificationRequest::default()),
+        SessionDeletionRequest::default().into(),
+        SessionReportRequest::new(ReportType {
+            uisr: true,
+            ..Default::default()
+        })
+        .into(),
+    ] {
+        let message = Message::session(0, 8, body);
+        assert_eq!(told(&message), [(unknown, None, None)], "{message:?}");
+    }
+}
+
 /// §7.2.3.2: a rejection carries the Cause, the Node ID, the Offending IE, the Load and
 /// Overload Control Information and the Failed Rule ID, and lacks the other mandatory IEs.
 #[test]

@@ -26,6 +26,7 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 - `UeIpAddress::ipv4()`, `OuterHeaderCreation::gtpu_ipv4()`, `VolumeThreshold::total()`,
   `VolumeMeasurement::octets()`, `FailedRuleId::pdr()` and the like create these IEs. They set the
   flag of each field.
+- `Deviation::failed_rule_id()`: the rule to name in the answer to a request.
 - `NetworkInstance::name()`, `ApnDnn::from_name()` and `ApnDnn::name()` convert a name from and to
   text.
 
@@ -89,6 +90,9 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 
 - `check_with()` and `SessionRules::apply()` no longer skip a rule with an unknown or a
   vendor IE. They can report deviations that 0.1 did not.
+- `check_with()` gives a Cause for a request with a rule that does not fit the session, such as a
+  PDR whose FAR does not exist. A UP function that answers with the first Cause accepted it.
+- `check()` gives a Cause for a rule that a request changes twice, and for a request to SEID 0.
 - `SessionRules::apply()` skips the rules that the UP function reported as failed (§5.2.9).
 - `SessionRules::apply()` removes the PDRs of a removed traffic endpoint.
 - `SessionRules::apply()` forgets the QFIs of a traffic endpoint that an update removes with a QFI

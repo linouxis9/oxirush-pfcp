@@ -1205,6 +1205,91 @@ fn a_rule_that_a_request_creates_and_removes_is_gone() {
     assert_eq!(rules, before);
 }
 
+/// "This cause shall be used by the UP function if a received Rule failed to be stored and be
+/// applied" (Table 8.2.1-1), with the Failed Rule ID of the rule: the one that a request
+/// creates or changes, or the one whose IDs name no rule. A traffic endpoint is no rule, so its ID
+/// is an incorrect mandatory IE. The answer that this makes has no deviation.
+#[test]
+fn a_rule_that_does_not_fit_the_session_has_a_cause() {
+    let rules = established(tree!({
+        "Create PDR": [pdr_with(1, tree!({"SDF Filter": [{"BID": true, "SDF Filter ID": 8}]}))],
+        "Create FAR": [far_with(1)], "Create Traffic Endpoint": [{"Traffic Endpoint ID": 4}],
+    }));
+    let failure = Some(CauseValue::RuleCreationModificationFailure);
+    let told = |message: &Message| {
+        let known = Known::default().with_session(&rules);
+        let plain = message.check(Interfaces::N4);
+        let found = message.check_with(Interfaces::N4, &known).into_iter();
+        let mut found = found.filter(|deviation| !plain.contains(deviation));
+        let first = found.next().unwrap();
+        assert_eq!(found.next(), None);
+        let mut response = SessionModificationResponse::new(Cause::new(first.cause.unwrap()));
+        response.offending_ie = first.offending_ie().map(OffendingIe::new);
+        response.failed_rule_id = first.failed_rule_id();
+        let answer = Message::session(0x1001, 8, response);
+        assert_eq!(answer.check(Interfaces::N4), []);
+        (first.cause, first.offending_ie(), first.failed_rule_id())
+    };
+    let mut pdr = pdr_with(2, tree!({}));
+    pdr["FAR ID"] = tree!(9);
+    let filter = tree!({"SDF Filter": [{"BID": true, "SDF Filter ID": 8}]});
+    let access = tree!({"FAR ID": 9});
+    let cases = [
+        (tree!({"Create PDR": [pdr]}), FailedRuleId::pdr(2)),
+        (
+            tree!({"Create PDR": [pdr_with(2, filter)]}),
+            FailedRuleId::pdr(2),
+        ),
+        (
+            tree!({"Create PDR": [pdr_with(2, tree!({"Traffic Endpoint ID": [5]}))]}),
+            FailedRuleId::pdr(2),
+        ),
+        (tree!({"Create FAR": [far_with(1)]}), FailedRuleId::far(1)),
+        (
+            tree!({"Update FAR": [{"FAR ID": 1, "BAR ID": 3}]}),
+            FailedRuleId::far(1),
+        ),
+        (tree!({"Update URR": [{"URR ID": 5}]}), FailedRuleId::urr(5)),
+        (tree!({"Remove QER": [{"QER ID": 6}]}), FailedRuleId::qer(6)),
+        (tree!({"Remove BAR": {"BAR ID": 7}}), FailedRuleId::bar(7)),
+        (tree!({"Remove SRR": [{"SRR ID": 7}]}), FailedRuleId::srr(7)),
+        (
+            tree!({"Create MAR": [{
+                "MAR ID": 3, "Steering Functionality": "ATSSS-LL",
+                "Steering Mode": "Smallest Delay",
+                "3GPP Access Forwarding Action Information": access,
+            }]}),
+            FailedRuleId::mar(3),
+        ),
+    ];
+    for (ies, failed) in cases {
+        let message = modification_of(ies);
+        assert_eq!(told(&message), (failure, None, Some(failed)), "{message:?}");
+    }
+    let incorrect = Some(CauseValue::MandatoryIeIncorrect);
+    for ies in [
+        tree!({"Create Traffic Endpoint": [{"Traffic Endpoint ID": 4}]}),
+        tree!({"Remove Traffic Endpoint": [{"Traffic Endpoint ID": 5}]}),
+    ] {
+        let message = modification_of(ies);
+        assert_eq!(told(&message), (incorrect, Some(131), None), "{message:?}");
+    }
+    // Neither is the port of a bridge a rule (§8.2.142)
+    let ports =
+        tree!([{"Port Management Information Container": "00", "NW-TT Port Number": 0x1_0000}]);
+    let message = modification_of(tree!({"TSC Management Information": ports}));
+    let bridge = established(tree!({
+        "Create PDR": [pdr_with(1, tree!({}))], "Create FAR": [far_with(1)],
+        "Create Bridge/Router Info": {"BII": true},
+    }));
+    let found = message.check_with(Interfaces::N4, &Known::default().with_session(&bridge));
+    let causes: Vec<_> = found
+        .iter()
+        .map(|deviation| (deviation.cause, deviation.offending_ie()))
+        .collect();
+    assert_eq!(causes, [(incorrect, Some(197))]);
+}
+
 /// "All the PDRs that refer to the removed Traffic Endpoint shall be deleted" (Table
 /// 7.5.4.1-1): their IDs and their SDF Filter IDs are free again, in the same message for the
 /// second. A PDR that moved to another traffic endpoint stays.

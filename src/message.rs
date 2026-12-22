@@ -19,7 +19,6 @@
 
 use alloc::vec::Vec;
 
-use crate::Error;
 use crate::check::{Context, Deviation, DeviationKind};
 use crate::enums::CauseValue;
 use crate::fields::NtpTime;
@@ -29,6 +28,7 @@ use crate::macros::pfcp_messages;
 use crate::registry::*;
 use crate::table::{Interfaces, Presence};
 use crate::values::NodeId;
+use crate::{Error, OwnedFailedRuleId};
 use oxirush_utils::fields::{Borrowing, Copying, MakeOctets};
 
 pfcp_messages! {
@@ -516,12 +516,9 @@ impl<'a> Message<'a> {
         } else {
             "6.3.3.2"
         };
-        for (rule, id) in self.body.rules_changed_twice(interface) {
-            found.push(Deviation::new(
-                "/pfcp",
-                clause,
-                DeviationKind::RuleChangedTwice { rule, id },
-            ));
+        for (rule, id, failed) in self.body.rules_changed_twice(interface) {
+            let kind = DeviationKind::RuleChangedTwice { rule, id };
+            found.push(Deviation::of_rule("/pfcp", clause, kind, Some(failed)));
         }
         found
     }
@@ -596,6 +593,15 @@ impl<'a> Message<'a> {
         let mut found: Vec<Deviation> = broken
             .map(|(_, path, clause, kind)| Deviation::new(path, clause, kind))
             .collect();
+        // "if SEID in the PFCP header is not known, it shall respond with "Session context not
+        // found"" (§7.2.2.4.2), and no session has SEID 0.
+        if context.request && session && message_type != 50 && seid.unwrap_or(0) == 0 {
+            for deviation in &mut found {
+                if matches!(&deviation.path[..], "/header/SEID" | "/pfcp/Old CP F-SEID") {
+                    deviation.cause = Some(CauseValue::SessionContextNotFound);
+                }
+            }
+        }
         // A Message Length that is not the length of the octets after the first four: the
         // receiver of a request answers "Invalid Length" (§7.6.3).
         let after = header.encoded_len() - 4 + self.body.encoded_len();
@@ -794,13 +800,16 @@ impl<'a> Body<'a> {
 
     /// Each rule that the message creates, updates or removes more than once (§5.2.1,
     /// §6.3.3.2), by the name of its type and its ID.
-    fn rules_changed_twice(&self, interface: Interfaces) -> Vec<(&'static str, u32)> {
+    fn rules_changed_twice(
+        &self,
+        interface: Interfaces,
+    ) -> Vec<(&'static str, u32, OwnedFailedRuleId)> {
         let mut twice = Vec::new();
         let mut ids = Ids::default();
         // The IDs of the rules of a type, of each of the lists of the message that change
         // them on the interface, and those that are there twice.
         macro_rules! rules {
-            ($body:ident: $($rule:literal [$($list:ident: $of:ident),+] $id:ident),+ $(,)?) => {{$(
+            ($body:ident: $($rule:literal $new:ident [$($list:ident: $of:ident),+] $id:ident),+ $(,)?) => {{$(
                 $(
                     let taken = self.takes(<$of as crate::ie::IeType>::IE_TYPE, interface);
                     for rule in $body.$list.iter().filter(|_| taken) {
@@ -809,28 +818,29 @@ impl<'a> Body<'a> {
                         }
                     }
                 )+
-                twice.extend(ids.repeated().into_iter().map(|id| ($rule, id)));
+                let repeated = ids.repeated().into_iter();
+                twice.extend(repeated.map(|id| ($rule, id, OwnedFailedRuleId::$new(id as _))));
                 ids.clear();
             )+}};
         }
         use crate::registry::*;
         match self {
             Self::SessionEstablishmentRequest(body) => rules!(body:
-                "PDR" [create_pdr: CreatePdr] pdr_id,
-                "FAR" [create_far: CreateFar] far_id,
-                "URR" [create_urr: CreateUrr] urr_id,
-                "QER" [create_qer: CreateQer] qer_id,
-                "MAR" [create_mar: CreateMar] mar_id,
-                "SRR" [create_srr: CreateSrr] srr_id,
+                "PDR" pdr [create_pdr: CreatePdr] pdr_id,
+                "FAR" far [create_far: CreateFar] far_id,
+                "URR" urr [create_urr: CreateUrr] urr_id,
+                "QER" qer [create_qer: CreateQer] qer_id,
+                "MAR" mar [create_mar: CreateMar] mar_id,
+                "SRR" srr [create_srr: CreateSrr] srr_id,
             ),
             Self::SessionModificationRequest(body) => rules!(body:
-                "PDR" [create_pdr: CreatePdr, update_pdr: UpdatePdr, remove_pdr: RemovePdr] pdr_id,
-                "FAR" [create_far: CreateFar, update_far: UpdateFar, remove_far: RemoveFar] far_id,
-                "URR" [create_urr: CreateUrr, update_urr: UpdateUrr, remove_urr: RemoveUrr] urr_id,
-                "QER" [create_qer: CreateQer, update_qer: UpdateQer, remove_qer: RemoveQer] qer_id,
-                "BAR" [create_bar: CreateBar, update_bar: UpdateBar, remove_bar: RemoveBar] bar_id,
-                "MAR" [create_mar: CreateMar, update_mar: UpdateMar, remove_mar: RemoveMar] mar_id,
-                "SRR" [create_srr: CreateSrr, update_srr: UpdateSrr, remove_srr: RemoveSrr] srr_id,
+                "PDR" pdr [create_pdr: CreatePdr, update_pdr: UpdatePdr, remove_pdr: RemovePdr] pdr_id,
+                "FAR" far [create_far: CreateFar, update_far: UpdateFar, remove_far: RemoveFar] far_id,
+                "URR" urr [create_urr: CreateUrr, update_urr: UpdateUrr, remove_urr: RemoveUrr] urr_id,
+                "QER" qer [create_qer: CreateQer, update_qer: UpdateQer, remove_qer: RemoveQer] qer_id,
+                "BAR" bar [create_bar: CreateBar, update_bar: UpdateBar, remove_bar: RemoveBar] bar_id,
+                "MAR" mar [create_mar: CreateMar, update_mar: UpdateMar, remove_mar: RemoveMar] mar_id,
+                "SRR" srr [create_srr: CreateSrr, update_srr: UpdateSrr, remove_srr: RemoveSrr] srr_id,
             ),
             _ => {}
         }
