@@ -524,8 +524,8 @@ pub enum NodeError {
     /// it as its peer read it, as the response that a bundle carried, or a Version Not
     /// Supported Response (§6.5, §7.2.1A).
     Answered,
-    /// An answer to a request that is no longer waiting: it expired past `keep`, or the
-    /// caller forgot it.
+    /// An answer to a request that the node no longer keeps: it is older than `keep`, the
+    /// caller forgot it, or the peer restarted after the answer.
     Forgotten,
     /// An answer of another type than the response of the request.
     WrongResponse,

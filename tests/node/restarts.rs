@@ -384,6 +384,76 @@ fn a_host_does_not_speak_for_another_peer() {
     assert_eq!(done(&mut upf, SMF, 5, beat_of(hidden, 1000)), ANSWERED);
 }
 
+/// §6.4: a peer that restarted numbers its requests from the start again. An establishment
+/// of the octets and the sequence number of one from before is a new request, and not the
+/// retransmission of the old one, whose answer names a session that ended: after its new
+/// association, and after a restart that a heartbeat tells. A retransmission of the setup
+/// itself still gets its answer.
+#[test]
+fn a_peer_that_restarted_numbers_its_requests_from_the_start() {
+    let mut upf = upf();
+    let mut request = establishment_of(Ipv4Addr::new(10, 0, 0, 1), 1000);
+    request.recovery_time_stamp = None;
+    let request = Message::session(0, 2, request).encode().unwrap();
+    let establish = |upf: &mut Node, up_seid: Option<u64>| {
+        upf.handle_datagram(at(2), SMF, &request);
+        let events = events(upf);
+        let Some(up_seid) = up_seid else {
+            let retransmission = Event::Retransmission {
+                from: SMF,
+                sequence: 2,
+                answered: true,
+            };
+            assert_eq!(events, [retransmission]);
+            assert_eq!(sent(upf).len(), 1);
+            return;
+        };
+        let [Event::Request { request, .. }] = &events[..] else {
+            panic!("{events:?}")
+        };
+        let f_seid = FSeid::ipv4(up_seid, Ipv4Addr::new(10, 0, 0, 2));
+        let answer = SessionEstablishmentResponse::new(node_id(UPF), accepted());
+        upf.respond(at(2), request, answer.with_up_f_seid(f_seid))
+            .unwrap();
+        sent(upf);
+    };
+    establish(&mut upf, Some(7));
+    establish(&mut upf, None);
+    // A peer sends its requests from any port (§4.2.2)
+    let (setup, port) = (setup_of(SMF, 1, 2000), SocketAddr::new(SMF.ip(), 9000));
+    upf.handle_datagram(at(3), port, &setup);
+    let (received, _) = super::request(&mut upf);
+    upf.respond(at(3), &received, setup_answer()).unwrap();
+    let answer = sent(&mut upf);
+    events(&mut upf);
+    establish(&mut upf, Some(8));
+    establish(&mut upf, None);
+    upf.handle_datagram(at(4), port, &setup);
+    assert_eq!(sent(&mut upf), answer);
+    events(&mut upf);
+    // The restart, told by a heartbeat
+    assert_eq!(done(&mut upf, SMF, 8, beat(1000)), ANSWERED);
+    let restarted = with_restart(ANSWERED, SMF, 1001);
+    assert_eq!(done(&mut upf, SMF, 9, beat(1001)), restarted);
+    assert_eq!(upf.end_sessions_of(SMF), [8]);
+    establish(&mut upf, Some(9));
+}
+
+/// A rejection of a host without an association goes with its association too: the same
+/// request is then taken.
+#[test]
+fn a_request_again_after_the_association_that_it_lacked() {
+    let mut upf = node(UPF, Function::Up);
+    let own = Ipv4Addr::new(10, 0, 0, 1);
+    let rejected = (1, 0, vec![], vec![ViolationKind::SessionWithoutAssociation]);
+    assert_eq!(
+        done(&mut upf, SMF, 2, establishment_of(own, 1000)),
+        rejected
+    );
+    associate(&mut upf, SMF, 1, 1000);
+    assert_eq!(done(&mut upf, SMF, 2, establishment_of(own, 1000)), ASKED);
+}
+
 /// The load and the overload of a peer start again with its new association, whose sequence
 /// numbers may too (§6.2.3.3.2, §6.2.4.3.2).
 #[test]

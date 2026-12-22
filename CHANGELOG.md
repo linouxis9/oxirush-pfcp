@@ -139,6 +139,9 @@ Every crate of a program that takes oxirush-utils moves to its 0.6 at once: with
   octets, such as a vendor's IE or an IE of a later release. The same holds for a usage
   report and for what a response returns, such as a Created PDR. A message can have
   deviations that 0.1 did not report.
+- A `Node` forgets its old answers to a peer that restarts or sets up a new association.
+  Before, a request with the sequence number and the octets of an old one got the old
+  answer.
 - The path of an ID has its position if another ID of the same row is kept as octets:
   `/pfcp/Create PDR/0/URR ID/1`.
 - `check_with()` no longer takes a time that grows with the square of the number of rules.

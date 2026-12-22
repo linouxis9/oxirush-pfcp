@@ -118,6 +118,8 @@ impl Node {
                     );
                     let own = request.features.clone().unwrap_or_default();
                     self.associate(now, from, node_id.clone(), None, set, own);
+                    let addresses = self.addresses_of(from);
+                    self.answers.forget_before(addresses, self.next_received);
                 }
             }
             Body::AssociationReleaseResponse(_) if accepted => {
@@ -362,6 +364,8 @@ impl Node {
                 let retained = (self.config.function == Function::Up).then_some(retained);
                 let own = own.unwrap_or_default();
                 self.associate(now, peer, node_id.clone(), retained, set, own);
+                let addresses = self.addresses_of(request.from);
+                self.answers.forget_before(addresses, request.id);
             }
             // The peer's new set features and SMF Set ID (§5.22.3, bullet 1), and the node's.
             (Body::AssociationUpdateResponse(_), Effect::Update(features, id)) => {

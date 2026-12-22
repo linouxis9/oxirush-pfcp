@@ -22,6 +22,7 @@ use crate::values::OwnedNodeId;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec::Vec;
 use core::net::{IpAddr, SocketAddr};
+use core::ops::RangeInclusive;
 use core::time::Duration;
 
 /// An association with a peer (§6.2.6).
@@ -631,6 +632,20 @@ impl Answers {
     pub(crate) fn forget(&mut self, key: &(SocketAddr, u32), id: u64) {
         if self.entries.get(key).is_some_and(|entry| entry.id == id) {
             self.remove(key);
+        }
+    }
+
+    /// Forgets the answers to the requests of `peers` that came before the request `id`.
+    ///
+    /// A peer that restarted uses its sequence numbers again (§6.4). Its new requests are
+    /// not retransmissions of the old ones.
+    pub(crate) fn forget_before(&mut self, peers: RangeInclusive<SocketAddr>, id: u64) {
+        let (first, last) = peers.into_inner();
+        let of_peers = self.entries.range((first, 0)..=(last, u32::MAX));
+        let answered = of_peers.filter(|(_, entry)| entry.response.is_some() && entry.id < id);
+        let gone: Vec<(SocketAddr, u32)> = answered.map(|(key, _)| *key).collect();
+        for key in gone {
+            self.remove(&key);
         }
     }
 

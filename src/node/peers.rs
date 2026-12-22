@@ -20,6 +20,7 @@
 
 use alloc::vec::Vec;
 use core::net::{IpAddr, SocketAddr};
+use core::ops::RangeInclusive;
 use core::time::Duration;
 
 use super::state::{Recovery, Whole};
@@ -80,6 +81,15 @@ impl Node {
     /// The address of a peer as [`same_peer`](Self::same_peer) tells them apart.
     pub(super) fn peer_key(&self, peer: SocketAddr) -> SocketAddr {
         peer_key(self.config.request_port, peer)
+    }
+
+    /// The addresses of the peer of `from` ([`same_peer`](Self::same_peer)): every port, or
+    /// only its own for a node without `request_port`.
+    pub(super) fn addresses_of(&self, from: SocketAddr) -> RangeInclusive<SocketAddr> {
+        match self.config.request_port {
+            Some(_) => SocketAddr::new(from.ip(), 0)..=SocketAddr::new(from.ip(), u16::MAX),
+            None => from..=from,
+        }
     }
 
     /// Where the requests of the node to the peer of `from` go: to port 8805 (§4.2.2),
@@ -255,6 +265,8 @@ impl Node {
             self.overload.retain(|scope, overload| {
                 peer_key(request_port, overload.peer) != key && Some(scope) != node.as_ref()
             });
+            let addresses = self.addresses_of(from);
+            self.answers.forget_before(addresses, self.next_received);
             self.events.push_back(Event::PeerRestarted {
                 peer: entity,
                 recovery_time_stamp: stamp,
