@@ -207,8 +207,9 @@ pfcp_layout! {
 pfcp_layout! {
     /// Failed Rule ID (§8.2.80): the rule that the UP function could not create or change.
     ///
-    /// [`pdr`](Self::pdr) and the other functions create it. The length of the ID depends on the
-    /// type: 1 octet for a BAR or an SRR, 2 for a PDR or a MAR, and 4 for a FAR, a QER or a URR.
+    /// [`pdr`](Self::pdr) and the other functions create it, and [`id`](Self::id) reads the ID. The
+    /// length of the ID depends on the type: 1 octet for a BAR or an SRR, 2 for a PDR or a MAR, and
+    /// 4 for a FAR, a QER or a URR.
     pub struct FailedRuleId<'a> "8.2.80" {
         flags(u8) { rule_id_type "Rule ID Type": 1 / 5 as RuleIdType }
         rule_id_value "Rule ID value": Rest<'a> [rule_id_length(rule_id_type)],
@@ -217,6 +218,14 @@ pfcp_layout! {
         let length = rule_id_length(this.rule_id_type);
         let other = this.rule_id_value.0.len() != length;
         flag_rule(other, path, "8.2.80", "a Rule ID value of another length than the ID of its type", found);
+    }
+}
+
+impl FailedRuleId<'_> {
+    /// Returns the ID of the rule.
+    pub fn id(&self) -> u32 {
+        let octets = self.rule_id_value.0.iter();
+        octets.fold(0, |id, octet| (id << 8) | u32::from(*octet))
     }
 }
 

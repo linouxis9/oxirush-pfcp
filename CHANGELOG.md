@@ -27,6 +27,8 @@ If several of your dependencies use oxirush-utils, update them together. Types o
   `VolumeMeasurement::octets()`, `FailedRuleId::pdr()` and the like create these IEs. They set the
   flag of each field.
 - `Deviation::failed_rule_id()`: the rule to name in the answer to a request.
+- `FailedRuleId::id()`: the ID of the rule as a number.
+- `CauseValue::rejects()`: whether a response rejects the request.
 - `NetworkInstance::name()`, `ApnDnn::from_name()` and `ApnDnn::name()` convert a name from and to
   text.
 

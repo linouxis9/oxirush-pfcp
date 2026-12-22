@@ -369,9 +369,9 @@ impl CauseValue {
         matches!(self.effective().value(), 1..=63)
     }
 
-    /// Whether the Cause rejects the request: 64 to 255. A Cause of 0, which Table 8.2.1-1
-    /// reserves, neither accepts nor rejects.
-    pub(crate) const fn rejects(self) -> bool {
+    /// Returns `true` if the Cause rejects the request: a value from 64 to 255.
+    // A Cause of 0, which Table 8.2.1-1 reserves, neither accepts nor rejects.
+    pub const fn rejects(self) -> bool {
         self.value() >= 64
     }
 }

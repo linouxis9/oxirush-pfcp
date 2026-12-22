@@ -703,11 +703,7 @@ fn failed_rules(response: &Body) -> BTreeSet<(Kind, u32)> {
             // Every other value is read as a FAR (Table 8.2.80-1).
             _ => Kind::Far,
         };
-        let octets = failed.rule_id_value.0.iter();
-        (
-            kind,
-            octets.fold(0, |id, octet| (id << 8) | u32::from(*octet)),
-        )
+        (kind, failed.id())
     })
     .collect()
 }

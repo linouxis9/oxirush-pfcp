@@ -70,7 +70,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | QER, URR, BAR | Rules for the bit rates, the usage reports and the buffering |
 | F-TEID | An endpoint of a GTP-U tunnel: a number (TEID) and an IP address |
 | IE | An information element: one field of a message. A grouped IE contains other IEs |
-| Cause | The result in a response, such as "Request accepted" |
+| Cause | The result in a response, such as "Request accepted". `CauseValue::rejects()` returns `true` if it rejects the request |
 
 A clause such as §6.5 is a clause of TS 29.244.
 

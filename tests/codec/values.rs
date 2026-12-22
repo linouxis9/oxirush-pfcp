@@ -89,8 +89,16 @@ fn constructors_that_set_the_flag_of_each_field() {
         (FailedRuleId::srr(1), "0601"),
     ];
     for (failed, octets) in failed {
-        assert_eq!(encoded(&failed), octets);
+        assert_eq!((encoded(&failed).as_str(), failed.id()), (octets, 1));
     }
+    assert_eq!(FailedRuleId::urr(0x8000_0102).id(), 0x8000_0102);
+}
+
+/// Table 8.2.1-1: a Cause from 64 rejects the request. 1 to 63 accept it, and 0 is reserved.
+#[test]
+fn a_cause_that_rejects() {
+    let rejects = [0, 1, 2, 63, 64, 73, 255].map(|value| CauseValue::from_value(value).rejects());
+    assert_eq!(rejects, [false, false, false, false, true, true, true]);
 }
 
 #[test]
