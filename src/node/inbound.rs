@@ -23,6 +23,7 @@ use core::net::{IpAddr, SocketAddr};
 use core::time::Duration;
 
 use super::*;
+use crate::ie::IeType;
 
 /// What the answer to a request of a peer changes, once accepted.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -625,10 +626,7 @@ impl Node {
 /// association of its Node ID (§6.2.6.2.2): `None` for no PFCP Session Retention
 /// Information, and none for one of a null length, which keeps every session.
 fn retained(request: &AssociationSetupRequest) -> Option<Vec<IpAddr>> {
-    let null = request
-        .raw
-        .iter()
-        .any(|ie| ie.ie_type == 183 && ie.is_null());
+    let null = request.has_null(PfcpSessionRetentionInformation::IE_TYPE);
     let Some(retention) = &request.pfcp_session_retention_information else {
         return null.then(Vec::new);
     };

@@ -219,6 +219,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 An IE that the crate cannot decode is kept as raw octets in its position, so
 decoding a message and encoding it again returns the same bytes.
 
+## Remove a parameter of a rule
+
+An Update IE changes the parameters that it has, and leaves the others as they
+are. To remove a parameter, the SMF sends its IE with length 0 (§5.6.3).
+`push_null()` adds such an IE. `has_null()` finds it, as the accessor of the IE
+only says that there is no value.
+
+```rust
+use oxirush_pfcp::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The SMF removes the volume quota of URR 1
+    let mut urr = UpdateUrr::new_n4(UrrId::new(1));
+    urr.push_null(VolumeQuota::IE_TYPE);
+    let request = SessionModificationRequest::default().with_update_urr(urr);
+    let octets = Message::session(0x2001, 8, request).encode()?;
+
+    // The UPF reads the update: the volume quota goes, and the time quota stays
+    let message = Message::decode(&octets)?;
+    let urr = &message.as_session_modification_request()?.update_urr()?[0];
+    assert!(urr.volume_quota().is_err() && urr.time_quota().is_err());
+    assert!(urr.has_null(VolumeQuota::IE_TYPE));
+    assert!(!urr.has_null(TimeQuota::IE_TYPE));
+    Ok(())
+}
+```
+
 ## Receive datagrams into one buffer
 
 `Message::decode` borrows the octets of its IEs from the buffer that it reads,
