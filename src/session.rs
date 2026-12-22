@@ -538,6 +538,11 @@ impl SessionRules {
     ///
     /// The rules that the Partial Failure Information of the response names are skipped: the
     /// UP function did not create or change them (§5.2.9).
+    ///
+    /// A request must not change a rule more than once (§6.3.3.2), and
+    /// [`check`](Message::check) reports one that does. If such a request removes the rule,
+    /// the session does not have it after, whatever else the request does to it: the UP
+    /// function "shall remove all rules identified by a Rule ID to be removed" (§6.3.3.3).
     pub fn apply(&mut self, request: &Message, response: &Message) {
         let accepted = response.body.cause().is_some_and(|cause| cause.accepts());
         let answers =
@@ -574,6 +579,7 @@ impl SessionRules {
             .filters
             .iter()
             .filter(|(pdr, _)| !failed.contains(&(Kind::Pdr, u32::from(*pdr))))
+            .filter(|(pdr, _)| self.has(Kind::Pdr, u32::from(*pdr)))
             .map(|(pdr, ids)| (*pdr, ids))
             .collect();
         let rules = &self.rules;
@@ -584,7 +590,7 @@ impl SessionRules {
             self.filters.extend(ids.iter().map(|(id, _)| (*id, pdr)));
         }
         for (endpoint, qfis) in &changes.qfis {
-            match qfis {
+            match *qfis && self.has(Kind::TrafficEndpoint, u32::from(*endpoint)) {
                 true => self.with_qfis.insert(*endpoint),
                 false => self.with_qfis.remove(endpoint),
             };

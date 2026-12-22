@@ -158,6 +158,8 @@ Every crate of a program that takes oxirush-utils moves to its 0.6 at once: with
   deviations that 0.1 did not report.
 - `SessionRules::apply()` skips the rules that the Partial Failure Information of a
   response names (§5.2.9). `check_with()` reported a request that created one again.
+- `SessionRules::apply()` kept the SDF Filter IDs of a PDR, and the QFIs of a traffic
+  endpoint, that one request creates and removes.
 - `SessionModificationRequest` has the RAT Type, `rat_type`. `check()` reported the IE as
   one that Table 7.5.4.1-1 does not have.
 - `Received::node_id` was `None` for a PFD Management Request, a Session Modification

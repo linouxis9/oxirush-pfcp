@@ -1180,6 +1180,31 @@ fn the_state_of_a_session_follows_its_accepted_requests() {
     assert_eq!(with_rules(&later, &rules), []);
 }
 
+/// A request that creates a rule and removes it, which §6.3.3.2 forbids, leaves the session
+/// without it, as "the UP function shall ... remove all rules identified by a Rule ID to be
+/// removed" (§6.3.3.3): without the SDF Filter IDs of a PDR and the QFIs of a traffic
+/// endpoint too.
+#[test]
+fn a_rule_that_a_request_creates_and_removes_is_gone() {
+    let filter = tree!({"SDF Filter": [{"BID": true, "SDF Filter ID": 9}]});
+    let mut rules =
+        established(tree!({"Create PDR": [pdr_with(1, tree!({}))], "Create FAR": [far_with(1)]}));
+    let before = rules.clone();
+    let both = modification_of(tree!({
+        "Create PDR": [pdr_with(2, filter)],
+        "Create FAR": [far_with(2)],
+        "Create Traffic Endpoint": [{"Traffic Endpoint ID": 4, "QFI": [5]}],
+        "Remove PDR": [{"PDR ID": 2}],
+        "Remove FAR": [{"FAR ID": 2}],
+        "Remove Traffic Endpoint": [{"Traffic Endpoint ID": 4}],
+    }));
+    let found = both.check(Interfaces::N4);
+    let twice = |kind: &DeviationKind| matches!(kind, DeviationKind::RuleChangedTwice { .. });
+    assert_eq!(found.iter().filter(|d| twice(&d.kind)).count(), 2);
+    rules.apply(&both, &response_with(MODIFIED, ACCEPTED, tree!({})));
+    assert_eq!(rules, before);
+}
+
 /// What one message holds of its own rules: an Update PDR is of a PDR of the session, two
 /// PDRs of the message have distinct SDF Filter IDs, a Create MAR forwards to FARs of the
 /// session, and a PDI of a traffic endpoint without QFIs, or with no QFI itself, has
