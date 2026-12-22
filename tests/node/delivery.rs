@@ -130,6 +130,7 @@ fn a_failure_and_an_error_say_what_they_are() {
         NodeError::Answered,
         NodeError::Forgotten,
         NodeError::WrongResponse,
+        NodeError::NoFSeid,
         NodeError::SeidInUse,
         NodeError::SeidZero,
         NodeError::NotAHandover,
@@ -1831,10 +1832,11 @@ fn a_request_that_differs_in_two_high_bits_is_no_retransmission() {
         .expect("a pair of octets");
     upf.handle_datagram(at(1), SMF, &octets);
     let (received, _) = request(&mut upf);
+    let up_f_seid = FSeid::ipv4(0x99, Ipv4Addr::new(10, 0, 0, 2));
     upf.respond(
         at(1),
         &received,
-        SessionEstablishmentResponse::new(node_id(UPF), accepted()),
+        SessionEstablishmentResponse::new(node_id(UPF), accepted()).with_up_f_seid(up_f_seid),
     )
     .unwrap();
     let _ = sent(&mut upf);
@@ -1876,10 +1878,11 @@ fn a_request_that_differs_in_three_high_bits_is_no_retransmission() {
         .expect("three octets");
     upf.handle_datagram(at(1), SMF, &octets);
     let (received, _) = request(&mut upf);
+    let up_f_seid = FSeid::ipv4(0x99, Ipv4Addr::new(10, 0, 0, 2));
     upf.respond(
         at(1),
         &received,
-        SessionEstablishmentResponse::new(node_id(UPF), accepted()),
+        SessionEstablishmentResponse::new(node_id(UPF), accepted()).with_up_f_seid(up_f_seid),
     )
     .unwrap();
     let _ = sent(&mut upf);

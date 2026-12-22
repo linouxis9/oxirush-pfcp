@@ -326,7 +326,7 @@ impl Node {
     /// # Errors
     ///
     /// Those of [`request`](Self::request), and [`NodeError::NoSession`] if the node does not have
-    /// the session.
+    /// the session, or its establishment has no response yet.
     pub fn session_request<'b>(
         &mut self,
         now: Duration,
@@ -334,7 +334,8 @@ impl Node {
         body: impl Into<Body<'b>>,
     ) -> Result<RequestId, NodeError> {
         let session = self.sessions.get(&local_seid).ok_or(NodeError::NoSession)?;
-        let (peer, peer_seid) = (session.peer, session.peer_seid.unwrap_or(0));
+        let peer_seid = session.peer_seid.ok_or(NodeError::NoSession)?;
+        let peer = session.peer;
         self.request_of(
             now,
             peer,
@@ -586,10 +587,14 @@ impl Node {
     /// The sequence number, the SEID and the priority come from the request. The node keeps the
     /// answer and sends it again if the peer sends the request again.
     ///
+    /// To accept an establishment, add the F-SEID of this node (`with_up_f_seid`), with a SEID
+    /// from [`new_session`](Self::new_session).
+    ///
     /// # Errors
     ///
     /// - [`NodeError::WrongResponse`]: the body is not the response of the request.
     /// - [`NodeError::Answered`] and [`NodeError::Forgotten`]: the request no longer waits.
+    /// - [`NodeError::NoFSeid`]: the answer accepts an establishment, and has no F-SEID.
     /// - [`NodeError::SeidZero`] and [`NodeError::SeidInUse`]: the local SEID in the answer to
     ///   an establishment cannot be used.
     /// - [`NodeError::Encode`]: the body cannot be encoded.
@@ -610,14 +615,12 @@ impl Node {
         if !self.answers.waits(&key, request.id) {
             return Err(NodeError::Forgotten);
         }
-        if let Body::SessionEstablishmentResponse(response) = &body
-            && let Some(seid) = response.up_f_seid.as_ref().map(|f_seid| f_seid.seid)
-        {
-            if seid == 0 {
-                return Err(NodeError::SeidZero);
-            }
-            if self.in_use(seid) {
-                return Err(NodeError::SeidInUse);
+        if let Body::SessionEstablishmentResponse(response) = &body {
+            match response.up_f_seid.as_ref().map(|f_seid| f_seid.seid) {
+                None if super::sessions::accepts(&body) => return Err(NodeError::NoFSeid),
+                Some(0) => return Err(NodeError::SeidZero),
+                Some(seid) if self.in_use(seid) => return Err(NodeError::SeidInUse),
+                _ => {}
             }
         }
         let plain = body.is_plain_answer();

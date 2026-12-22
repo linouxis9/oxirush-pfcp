@@ -527,7 +527,7 @@ impl Handle {
     /// # Errors
     ///
     /// Those of [`request`](Self::request), and [`NodeError::NoSession`] if the node does not have
-    /// the session.
+    /// the session, or its establishment has no response yet.
     pub async fn session_request(
         &self,
         local_seid: u64,

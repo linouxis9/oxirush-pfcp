@@ -2182,17 +2182,16 @@ fn an_adopted_session_takes_the_port_of_the_requests() {
     }
 }
 
-/// An establishment holds its session from when it is sent: another request of the
-/// session that ends without its response, cancelled here, leaves it, and the
-/// establishment's accepted response establishes it.
+/// An establishment holds its session from when it is sent: another request to SEID 0 that
+/// ends without its response, cancelled here, leaves it, and the establishment's accepted
+/// response establishes it.
 #[test]
 fn a_request_that_ends_leaves_an_establishment_its_session() {
     let (mut smf, mut upf) = associated(at(0));
     let cp_seid = smf.new_session();
     smf.request(at(0), UPF, establishment(cp_seid)).unwrap();
-    let modification = smf
-        .session_request(at(0), cp_seid, SessionModificationRequest::default())
-        .unwrap();
+    let modification = Message::session(0, 0, SessionModificationRequest::default());
+    let modification = smf.request(at(0), UPF, modification).unwrap();
     assert!(smf.cancel(at(0), modification));
     let transmits = sent(&mut smf);
     upf.handle_datagram(at(0), SMF, &transmits[0].octets);
@@ -2273,6 +2272,59 @@ fn a_request_to_the_new_seid_of_a_move_before_its_response() {
         let at_old = smf.session(cp_seid).and_then(|session| session.peer_seid);
         assert_eq!((at_new.is_some(), at_old.is_some()), (accept, !accept));
     }
+}
+
+/// §7.2.2.4.2: the header of a session request has the SEID that the peer chose. A session
+/// without one, before the response to its establishment or at the new SEID of a move,
+/// sends no request.
+#[test]
+fn a_session_request_needs_the_seid_of_the_peer() {
+    let (mut smf, mut upf) = associated(at(0));
+    let (cp_seid, _) = established(&mut smf, &mut upf, at(0));
+    let pending = smf.new_session();
+    smf.request(at(1), UPF, establishment(pending)).unwrap();
+    let new = smf.new_session();
+    let moved = FSeid::ipv4(new, Ipv4Addr::new(10, 0, 0, 1));
+    let modification = SessionModificationRequest::default().with_cp_f_seid(moved);
+    smf.session_request(at(1), cp_seid, modification).unwrap();
+    assert_eq!(sent(&mut smf).len(), 2);
+    for seid in [pending, new] {
+        assert_eq!(
+            smf.session_request(at(1), seid, SessionModificationRequest::default()),
+            Err(NodeError::NoSession)
+        );
+    }
+    assert!(sent(&mut smf).is_empty());
+}
+
+/// Table 7.5.3.1-1: the answer that accepts an establishment has the UP F-SEID. Without it, the
+/// node would not have the session that the peer has, so respond() sends nothing, and the
+/// request still waits for its answer. A rejection has none.
+#[test]
+fn an_accepted_establishment_needs_the_f_seid_of_the_node() {
+    let (mut smf, mut upf) = associated(at(0));
+    let cp_seid = smf.new_session();
+    smf.request(at(1), UPF, establishment(cp_seid)).unwrap();
+    pass(&mut smf, &mut upf, UPF, at(1));
+    let (received, _) = request(&mut upf);
+    let accept = SessionEstablishmentResponse::new(node_id(UPF), accepted());
+    assert_eq!(
+        upf.respond(at(1), &received, accept.clone()),
+        Err(NodeError::NoFSeid)
+    );
+    assert!(sent(&mut upf).is_empty() && upf.sessions().next().is_none());
+    let up_seid = upf.new_session();
+    let accept = accept.with_up_f_seid(FSeid::ipv4(up_seid, Ipv4Addr::new(10, 0, 0, 2)));
+    upf.respond(at(1), &received, accept).unwrap();
+    assert!(upf.session(up_seid).is_some());
+
+    let cp_seid = smf.new_session();
+    smf.request(at(2), UPF, establishment(cp_seid)).unwrap();
+    pass(&mut smf, &mut upf, UPF, at(2));
+    let (received, _) = request(&mut upf);
+    let rejected = Cause::new(CauseValue::NoResourcesAvailable);
+    let reject = SessionEstablishmentResponse::new(node_id(UPF), rejected);
+    assert_eq!(upf.respond(at(2), &received, reject), Ok(()));
 }
 
 // ── §5.2.2.3.1: the usage reports that follow a deletion ────────────────────

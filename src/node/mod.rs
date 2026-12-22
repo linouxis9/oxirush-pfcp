@@ -582,7 +582,7 @@ pub enum Event {
 pub enum NodeError {
     /// A session request needs an association with the peer (§6.2.6.2.1).
     NoAssociation,
-    /// The node does not have the session.
+    /// The node does not have the session, or not the SEID that the peer chose for it.
     NoSession,
     /// The node dropped the request because the peer is overloaded (§6.2.4.4).
     Throttled,
@@ -602,6 +602,9 @@ pub enum NodeError {
     Forgotten,
     /// The answer has another type than the request needs.
     WrongResponse,
+    /// The answer accepts an establishment, but has no UP F-SEID. The peer would have a session
+    /// that this node does not have.
+    NoFSeid,
     /// Another session or establishment has the local SEID.
     SeidInUse,
     /// The local SEID is 0, which no session can have (§7.2.2.4.2).
@@ -617,7 +620,10 @@ impl core::fmt::Display for NodeError {
     fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         match self {
             Self::NoAssociation => write!(f, "the peer has no association (TS 29.244 6.2.6.2.1)"),
-            Self::NoSession => write!(f, "the node does not have the session"),
+            Self::NoSession => write!(
+                f,
+                "the node does not have the session, or not the SEID of the peer for it"
+            ),
             Self::Throttled => write!(
                 f,
                 "the peer is overloaded, and the node dropped the request (TS 29.244 6.2.4.4)"
@@ -634,6 +640,10 @@ impl core::fmt::Display for NodeError {
                 "the request is no longer waiting for an answer (TS 29.244 6.4)"
             ),
             Self::WrongResponse => write!(f, "the answer is not a response to the request"),
+            Self::NoFSeid => write!(
+                f,
+                "the answer accepts an establishment, but has no UP F-SEID (TS 29.244 Table 7.5.3.1-1)"
+            ),
             Self::SeidInUse => write!(f, "another session has the local SEID"),
             Self::SeidZero => write!(f, "no session can have the SEID 0 (TS 29.244 7.2.2.4.2)"),
             Self::NotAHandover => write!(

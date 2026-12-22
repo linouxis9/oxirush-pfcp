@@ -95,6 +95,10 @@ If several of your dependencies use oxirush-utils, update them together. Types o
   also checks the PDI of an Update PDR.
 - `SessionModificationRequest` has the RAT Type.
 - `Received::node_id` has the Node ID of every request.
+- `Node::session_request()` returns `NodeError::NoSession` if the establishment of the session has
+  no response yet. It sent a request with SEID 0.
+- `Node::respond()` returns `NodeError::NoFSeid` if you accept an establishment without the F-SEID
+  of the node. It sent the answer, and the node did not have the session.
 - `Node::respond()` does not decode its own answer again.
 - If you drop the future of `Handle::request` or `Handle::session_request` just when the response
   arrives, `Endpoint::event` returns the response. It was lost before.
