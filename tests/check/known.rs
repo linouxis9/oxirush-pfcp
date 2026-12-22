@@ -1205,6 +1205,41 @@ fn a_rule_that_a_request_creates_and_removes_is_gone() {
     assert_eq!(rules, before);
 }
 
+/// "All the PDRs that refer to the removed Traffic Endpoint shall be deleted" (Table
+/// 7.5.4.1-1): their IDs and their SDF Filter IDs are free again, in the same message for the
+/// second. A PDR that moved to another traffic endpoint stays.
+#[test]
+fn a_removed_traffic_endpoint_takes_its_pdrs_with_it() {
+    let filter = |endpoint: u8, id: u32| tree!({"Traffic Endpoint ID": [endpoint], "SDF Filter": [{"BID": true, "SDF Filter ID": id}]});
+    let start = established(tree!({
+        "Create PDR": [pdr_with(1, filter(5, 8)), pdr_with(2, filter(5, 9)), pdr_with(3, tree!({}))],
+        "Create FAR": [far_with(1)],
+        "Create Traffic Endpoint": [{"Traffic Endpoint ID": 5}, {"Traffic Endpoint ID": 6}],
+    }));
+    let accepted = response_with(MODIFIED, ACCEPTED, tree!({}));
+    let mut rules = start.clone();
+    let moved = tree!({"PDR ID": 2, "PDI": pdr_with(2, filter(6, 9))["PDI"].clone()});
+    rules.apply(&modification_of(tree!({"Update PDR": [moved]})), &accepted);
+    let mut removal = tree!({"Remove Traffic Endpoint": [{"Traffic Endpoint ID": 5}]});
+    rules.apply(&modification_of(removal.clone()), &accepted);
+    let update =
+        modification_of(tree!({"Update PDR": [{"PDR ID": 1}, {"PDR ID": 2}, {"PDR ID": 3}]}));
+    let gone = deviation(
+        "/pfcp/Update PDR/0/PDR ID",
+        "the session has no PDR with this ID",
+    );
+    assert_eq!(with_rules(&update, &rules), [gone]);
+    let again = modification_of(tree!({"Create PDR": [pdr_with(1, filter(6, 8))]}));
+    assert_eq!(with_rules(&again, &rules), []);
+    // The removal, and a new PDR with the SDF Filter ID of PDR 1, in one message
+    removal["Create PDR"] = tree!([pdr_with(4, filter(6, 8))]);
+    let both = modification_of(removal);
+    assert_eq!(with_rules(&both, &start), []);
+    let mut rules = start;
+    rules.apply(&both, &accepted);
+    assert_eq!(with_rules(&again, &rules).len(), 1);
+}
+
 /// What one message holds of its own rules: an Update PDR is of a PDR of the session, two
 /// PDRs of the message have distinct SDF Filter IDs, the FAR IDs and URR IDs of a MAR are of
 /// rules of the session, and a PDI of a traffic endpoint without QFIs, or with no QFI itself, has

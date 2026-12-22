@@ -86,6 +86,8 @@ pub struct SessionRules {
     rules: BTreeSet<(Kind, u32)>,
     /// The SDF Filter IDs of the PDRs, with the PDR ID of each.
     filters: BTreeMap<u32, u16>,
+    /// The traffic endpoints that each PDR refers to. A PDR without one is not in the map.
+    pdr_endpoints: BTreeMap<u16, Vec<u8>>,
     /// The traffic endpoints that have QFIs.
     with_qfis: BTreeSet<u8>,
     /// Whether the establishment set BII in its Create Bridge/Router Info.
@@ -170,14 +172,21 @@ struct Ref {
     clause: &'static str,
 }
 
+/// The IDs that a created or updated PDI sets.
+struct PdiIds {
+    pdr: u16,
+    /// The SDF Filter IDs, with the path of each.
+    filters: Vec<(u32, At)>,
+    endpoints: Vec<u8>,
+}
+
 /// What a request does to the session.
 #[derive(Default)]
 struct Request {
     ops: Vec<Op>,
     refs: Vec<Ref>,
-    /// The SDF Filter IDs that each created or updated PDI sets, by PDR ID, with the path
-    /// of each.
-    filters: Vec<(u16, Vec<(u32, At)>)>,
+    /// The PDIs of the PDRs that the request creates or updates.
+    pdis: Vec<PdiIds>,
     /// The traffic endpoints that the request creates or updates, and whether they have
     /// QFIs.
     qfis: Vec<(u8, bool)>,
@@ -211,23 +220,29 @@ impl Request {
         }
     }
 
-    /// The SDF Filter IDs and the QFIs of the PDI of PDR `pdr`, at `at`.
+    /// Adds the SDF Filter IDs, the Traffic Endpoint IDs and the QFIs of the PDI of PDR `pdr`,
+    /// at `at`.
     fn pdi(&mut self, pdr: Option<u16>, pdi: &Pdi, at: At) {
         let clause = Pdi::table().id;
         for (nth, endpoint) in entries(pdi, &pdi.traffic_endpoint_id) {
             let here = at.entry("Traffic Endpoint ID", nth);
             self.reference(Kind::TrafficEndpoint, endpoint.value.into(), here, clause);
         }
-        if !pdi.qfi.is_empty() && !pdi.traffic_endpoint_id.is_empty() {
-            let endpoints = pdi.traffic_endpoint_id.iter().map(|id| id.value).collect();
-            self.pdi_qfis.push((endpoints, at));
+        let endpoints: Vec<u8> = pdi.traffic_endpoint_id.iter().map(|id| id.value).collect();
+        if !pdi.qfi.is_empty() && !endpoints.is_empty() {
+            self.pdi_qfis.push((endpoints.clone(), at));
         }
         let ids = entries(pdi, &pdi.sdf_filter).filter_map(|(nth, filter)| {
             let id = filter.sdf_filter_id?;
             Some((id, at.entry("SDF Filter", nth).step("SDF Filter ID", None)))
         });
         if let Some(pdr) = pdr {
-            self.filters.push((pdr, ids.collect()));
+            let filters = ids.collect();
+            self.pdis.push(PdiIds {
+                pdr,
+                filters,
+                endpoints,
+            });
         }
     }
 
@@ -557,6 +572,7 @@ impl SessionRules {
             };
         }
         let failed = failed_rules(&response.body);
+        let mut removed_endpoints = BTreeSet::new();
         for op in &changes.ops {
             if failed.contains(&(op.kind, op.id)) {
                 continue;
@@ -569,25 +585,44 @@ impl SessionRules {
                     self.rules.remove(&(op.kind, op.id));
                     if op.kind == Kind::TrafficEndpoint {
                         self.with_qfis.remove(&(op.id as u8));
+                        removed_endpoints.insert(op.id as u8);
                     }
                 }
             }
         }
-        // A PDR that goes takes its SDF Filter IDs with it, and a PDI those of the one that
-        // it replaces.
-        let filters: BTreeMap<u16, &Vec<(u32, At)>> = changes
-            .filters
+        // A new PDI replaces the IDs of the old one
+        let pdis: BTreeMap<u16, &PdiIds> = changes
+            .pdis
             .iter()
-            .filter(|(pdr, _)| !failed.contains(&(Kind::Pdr, u32::from(*pdr))))
-            .filter(|(pdr, _)| self.has(Kind::Pdr, u32::from(*pdr)))
-            .map(|(pdr, ids)| (*pdr, ids))
+            .filter(|pdi| !failed.contains(&(Kind::Pdr, u32::from(pdi.pdr))))
+            .map(|pdi| (pdi.pdr, pdi))
             .collect();
+        for (pdr, pdi) in &pdis {
+            if pdi.endpoints.is_empty() {
+                self.pdr_endpoints.remove(pdr);
+            } else {
+                self.pdr_endpoints.insert(*pdr, pdi.endpoints.clone());
+            }
+        }
+        // "All the PDRs that refer to the removed Traffic Endpoint shall be deleted" (Table
+        // 7.5.4.1-1)
+        if !removed_endpoints.is_empty() {
+            for (pdr, endpoints) in &self.pdr_endpoints {
+                if endpoints.iter().any(|id| removed_endpoints.contains(id)) {
+                    self.rules.remove(&(Kind::Pdr, u32::from(*pdr)));
+                }
+            }
+        }
         let rules = &self.rules;
-        self.filters.retain(|_, pdr| {
-            rules.contains(&(Kind::Pdr, (*pdr).into())) && !filters.contains_key(pdr)
-        });
-        for (pdr, ids) in filters {
-            self.filters.extend(ids.iter().map(|(id, _)| (*id, pdr)));
+        let there = |pdr: u16| rules.contains(&(Kind::Pdr, u32::from(pdr)));
+        self.pdr_endpoints.retain(|pdr, _| there(*pdr));
+        self.filters
+            .retain(|_, pdr| there(*pdr) && !pdis.contains_key(pdr));
+        for (pdr, pdi) in pdis {
+            if there(pdr) {
+                self.filters
+                    .extend(pdi.filters.iter().map(|(id, _)| (*id, pdr)));
+            }
         }
         for (endpoint, qfis) in &changes.qfis {
             match *qfis && self.has(Kind::TrafficEndpoint, u32::from(*endpoint)) {
@@ -675,14 +710,19 @@ pub(crate) fn check(
         }
         // "It shall uniquely identify an SDF Filter among all the SDF Filters provisioned
         // for a given PFCP Session" (§8.2.5).
-        let set: BTreeSet<u16> = changes.filters.iter().map(|(pdr, _)| *pdr).collect();
+        let set: BTreeSet<u16> = changes.pdis.iter().map(|pdi| pdi.pdr).collect();
+        // Whether the message removes a PDR, or a traffic endpoint of it
+        let goes = |pdr: u16| {
+            let endpoints = rules.pdr_endpoints.get(&pdr).into_iter().flatten();
+            let mut endpoints = endpoints.map(|id| (Kind::TrafficEndpoint, u32::from(*id)));
+            removed((Kind::Pdr, u32::from(pdr))) || endpoints.any(removed)
+        };
         // The first PDR of the message that has each ID, and whether another has it too.
         let mut first: BTreeMap<u32, (u16, bool)> = BTreeMap::new();
-        for (pdr, ids) in &changes.filters {
-            for (id, at) in ids {
-                let earlier = rules.filters.get(id).is_some_and(|of| {
-                    of != pdr && !set.contains(of) && !removed((Kind::Pdr, u32::from(*of)))
-                });
+        for PdiIds { pdr, filters, .. } in &changes.pdis {
+            for (id, at) in filters {
+                let of = rules.filters.get(id);
+                let earlier = of.is_some_and(|of| of != pdr && !set.contains(of) && !goes(*of));
                 let (of, several) = first.entry(*id).or_insert((*pdr, false));
                 let here = *of != *pdr || *several;
                 *several = here;
