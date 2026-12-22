@@ -453,7 +453,10 @@ impl<'a> Message<'a> {
             crate::known::against(self, request, interface, &mut found);
         }
         if let Some(session) = known.session {
-            crate::session::check(self, session, known.request, &mut found);
+            let mut of_session = Vec::new();
+            crate::session::check(self, session, known.request, &mut of_session);
+            crate::check::keep_received(&mut of_session, &found);
+            found.extend(of_session);
         }
         found
     }

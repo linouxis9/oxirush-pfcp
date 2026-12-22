@@ -17,6 +17,7 @@
 
 //! The deviations that [`Message::check`](crate::Message::check) finds.
 
+use alloc::collections::BTreeSet;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -266,6 +267,22 @@ impl Deviation {
     pub fn failed_rule_id(&self) -> Option<OwnedFailedRuleId> {
         self.rule.clone()
     }
+}
+
+/// Removes from `more` the deviations of the IEs that `found` has as not on the interface: the
+/// receiver discards these, with all that they contain (§7.6.9).
+pub(crate) fn keep_received(more: &mut Vec<Deviation>, found: &[Deviation]) {
+    let discarded = found
+        .iter()
+        .filter(|deviation| matches!(deviation.kind, DeviationKind::NotOnInterface { .. }));
+    let discarded: BTreeSet<&str> = discarded.map(|deviation| &deviation.path[..]).collect();
+    if discarded.is_empty() {
+        return;
+    }
+    more.retain(|Deviation { path, .. }| {
+        let mut ends = path.match_indices('/').map(|(end, _)| end);
+        !ends.any(|end| discarded.contains(&path[..end])) && !discarded.contains(&path[..])
+    });
 }
 
 impl fmt::Display for Deviation {

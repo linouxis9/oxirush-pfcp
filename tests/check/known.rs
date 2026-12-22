@@ -1343,6 +1343,33 @@ fn a_pdr_names_the_sdf_filter_of_another() {
     }
 }
 
+/// The receiver discards an IE that its table does not have on the interface (§7.6.9), so an ID
+/// in it names nothing: the MAR ID of a PDR, the BAR ID of a FAR and a Remove BAR on Sxb.
+#[test]
+fn an_id_that_is_not_on_the_interface_is_discarded() {
+    let rules = established(tree!({"Create PDR": [pdr_with(1, tree!({}))]}));
+    let (mut pdr, mut far) = (pdr_with(2, tree!({})), far_with(1));
+    pdr["MAR ID"] = tree!(3);
+    far["BAR ID"] = tree!(4);
+    let message = modification_of(tree!({
+        "Create PDR": [pdr], "Create FAR": [far], "Remove BAR": {"BAR ID": 5},
+    }));
+    let told = |interface| -> Vec<String> {
+        let plain = message.check(interface);
+        let known = Known::default().with_session(&rules);
+        let found = message.check_with(interface, &known).into_iter();
+        let found = found.filter(|found| !plain.contains(found));
+        found.map(|found| found.path).collect()
+    };
+    let paths = [
+        "/pfcp/Remove BAR/BAR ID",
+        "/pfcp/Create PDR/0/MAR ID",
+        "/pfcp/Create FAR/0/BAR ID",
+    ];
+    assert_eq!(told(Interfaces::N4), paths);
+    assert!(told(Interfaces::SXB).is_empty());
+}
+
 /// "All the PDRs that refer to the removed Traffic Endpoint shall be deleted" (Table
 /// 7.5.4.1-1): their IDs and their SDF Filter IDs are free again, in the same message for the
 /// second. A PDR that moved to another traffic endpoint stays.
