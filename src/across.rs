@@ -22,6 +22,7 @@
 use alloc::collections::BTreeSet;
 use alloc::vec::Vec;
 
+use crate::TrafficEndpointId;
 use crate::check::{Context, Deviation, DeviationKind, Path};
 use crate::enums::{PriorityValue, SteeringModeValue};
 use crate::ie::IeType;
@@ -254,28 +255,38 @@ pub(crate) fn create_mar(
     }
 }
 
-/// The PDIs of the Create PDRs of a message whose Traffic Endpoint the message creates
-/// with QFIs: their QFI "shall not be present if Traffic Endpoint ID is present and the
-/// QFI(s) are included in the Traffic Endpoint" (Table 7.5.2.2-2).
-fn pdi_qfis<'s, S: Scope<'s>>(
+/// The traffic endpoints that have QFIs, of the ID of each and whether it has QFIs.
+fn with_qfis<'e>(
+    endpoints: impl Iterator<Item = (&'e Option<TrafficEndpointId>, bool)>,
+) -> BTreeSet<u8> {
+    endpoints
+        .filter(|(_, qfis)| *qfis)
+        .filter_map(|(id, _)| Some(id.as_ref()?.value))
+        .collect()
+}
+
+/// The PDIs of a list of PDRs with one of `endpoints`, which have QFIs: the QFI of the PDI
+/// "shall not be present if Traffic Endpoint ID is present and the QFI(s) are included in
+/// the Traffic Endpoint" (Table 7.5.2.2-2).
+fn pdi_qfis<'s, 'p, S: Scope<'s>, P: Scope<'p> + IeType>(
     scope: &S,
-    pdrs: &[CreatePdr],
-    endpoints: &[CreateTrafficEndpoint],
+    pdrs: &[P],
+    pdi: impl Fn(&P) -> Option<&Pdi<'p>>,
+    endpoints: &BTreeSet<u8>,
     path: &Path<'_>,
     context: Context,
     found: &mut Vec<Deviation>,
 ) {
-    let with_qfis = endpoints.iter().filter(|endpoint| !endpoint.qfi.is_empty());
-    let with_qfis: BTreeSet<u8> = with_qfis
-        .filter_map(|endpoint| Some(endpoint.traffic_endpoint_id.as_ref()?.value))
-        .collect();
-    let with_qfis = |id: &crate::TrafficEndpointId| with_qfis.contains(&id.value);
+    if endpoints.is_empty() {
+        return;
+    }
+    let with_qfis = |id: &TrafficEndpointId| endpoints.contains(&id.value);
     for (nth, pdr) in entries(scope, pdrs) {
-        let Some(pdi) = pdr.pdi.as_ref() else {
+        let Some(pdi) = pdi(pdr) else {
             continue;
         };
         if !pdi.qfi.is_empty() && pdi.traffic_endpoint_id.iter().any(with_qfis) {
-            let above = path_at(scope, path, CreatePdr::IE_TYPE, nth);
+            let above = path_at(scope, path, P::IE_TYPE, nth);
             let here = value_path(pdr, &above, Pdi::IE_TYPE);
             excluded::<Pdi, crate::Qfi>(&here, context.within(Presence::Mandatory), found);
         }
@@ -299,29 +310,45 @@ pub(crate) fn establishment(
             missing::<L2tpTunnelInformation, crate::TunnelPreference>(&here, context, found);
         }
     }
-    let endpoints = &request.create_traffic_endpoint;
+    let endpoints = request.create_traffic_endpoint.iter();
+    let endpoints = with_qfis(endpoints.map(|e| (&e.traffic_endpoint_id, !e.qfi.is_empty())));
     pdi_qfis(
         request,
         &request.create_pdr,
-        endpoints,
+        |pdr| pdr.pdi.as_ref(),
+        &endpoints,
         path,
         context,
         found,
     );
 }
 
-/// A Session Modification Request: the QFIs of the PDIs of its Create PDRs.
+/// A Session Modification Request: the QFIs of the PDIs of its PDRs.
 pub(crate) fn modification(
     request: &SessionModificationRequest,
     path: &Path<'_>,
     context: Context,
     found: &mut Vec<Deviation>,
 ) {
-    let endpoints = &request.create_traffic_endpoint;
+    let created = request.create_traffic_endpoint.iter();
+    let created = created.map(|e| (&e.traffic_endpoint_id, !e.qfi.is_empty()));
+    let updated = request.update_traffic_endpoint.iter();
+    let updated = updated.map(|e| (&e.traffic_endpoint_id, !e.qfi.is_empty()));
+    let endpoints = with_qfis(created.chain(updated));
     pdi_qfis(
         request,
         &request.create_pdr,
-        endpoints,
+        |pdr| pdr.pdi.as_ref(),
+        &endpoints,
+        path,
+        context,
+        found,
+    );
+    pdi_qfis(
+        request,
+        &request.update_pdr,
+        |pdr| pdr.pdi.as_deref(),
+        &endpoints,
         path,
         context,
         found,

@@ -1039,4 +1039,26 @@ fn a_row_by_the_ies_of_a_scope_above_it() {
     );
     assert_eq!(pdr(tree!({"Traffic Endpoint ID": 1})), []);
     assert_eq!(pdr(tree!({"Traffic Endpoint ID": 2, "QFI": [5]})), []);
+    // In a modification, the endpoint is created or updated, and so is the PDR
+    let modification = "PFCP Session Modification Request";
+    for row in ["Create Traffic Endpoint", "Update Traffic Endpoint"] {
+        let pdi = tree!({"Source Interface": "Access", "Traffic Endpoint ID": [1], "QFI": [5]});
+        let ies = |endpoint: tree::Value| {
+            let mut ies = tree!({
+                "Create PDR": [{"PDR ID": 1, "Precedence": 1, "FAR ID": 1, "PDI": pdi.clone()}],
+                "Update PDR": [{"PDR ID": 2, "PDI": pdi.clone()}],
+            });
+            ies[row] = tree!([endpoint]);
+            ies
+        };
+        for pdr in ["/pfcp/Create PDR/0/PDI/QFI", "/pfcp/Update PDR/0/PDI/QFI"] {
+            let with = ies(tree!({"Traffic Endpoint ID": 1, "QFI": [5]}));
+            assert_eq!(
+                below(modification, with, pdr),
+                [(pdr.to_string(), excluded(124))]
+            );
+            let without = ies(tree!({"Traffic Endpoint ID": 1}));
+            assert_eq!(below(modification, without, pdr), []);
+        }
+    }
 }
