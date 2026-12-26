@@ -136,9 +136,8 @@ impl Node {
         let (stranger, rejection) =
             self.judge(from, &header, message_type, node_id.as_ref(), peer_seid);
         let Some((cause, kind)) = rejection else {
-            // A host without an association has only so many requests waiting; its
-            // heartbeat, answered from the state, waits for nothing.
-            if message_type != 1
+            // Automatic heartbeat replies never consume a waiting slot.
+            if !(message_type == 1 && self.config.answer_heartbeats)
                 && self.unassociated(from, message_type, header.seid)
                 && self.answers.strangers() >= self.config.strangers
             {
@@ -504,7 +503,7 @@ impl Node {
             id: self.next_received,
         };
         self.next_received += 1;
-        if message_type == 1 {
+        if message_type == 1 && self.config.answer_heartbeats {
             // Answered from the state, the same each time: not kept.
             let stamp = RecoveryTimeStamp::new(self.config.recovery_time_stamp);
             let message = Message {

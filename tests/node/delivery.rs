@@ -32,6 +32,9 @@ fn queue_per_peer() {
     assert_eq!([datagrams[0].to, datagrams[1].to], [UPF, OTHER]);
     // A response from the other peer, with the sequence number of the request to UPF
     let to_upf = decoded(&datagrams[0]);
+    assert_eq!(smf.sequence(first), Some(to_upf.header.sequence));
+    let to_other = decoded(&datagrams[1]);
+    assert_eq!(smf.sequence(second), Some(to_other.header.sequence));
     let response = Message::node(
         to_upf.header.sequence,
         HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(1))),
@@ -48,6 +51,13 @@ fn queue_per_peer() {
     assert_eq!(again.len(), 1);
     assert_eq!(again[0].to, OTHER);
     assert_ne!(first, second);
+    assert_eq!(smf.sequence(first), None);
+    assert_eq!(
+        smf.sequence(second),
+        Some(decoded(&again[0]).header.sequence)
+    );
+    assert!(smf.cancel(at(3), second));
+    assert_eq!(smf.sequence(second), None);
 }
 
 #[test]
@@ -1951,4 +1961,48 @@ fn a_raw_answer_to_an_expired_request_changes_no_state() {
         assert!(upf.association(SMF).is_none());
         assert!(events(&mut upf).is_empty());
     }
+}
+
+#[test]
+fn the_caller_can_answer_heartbeats() {
+    let mut upf = Node::new(NodeConfig {
+        answer_heartbeats: false,
+        strangers: 1,
+        ..config(UPF, Function::Up)
+    });
+    let mut heartbeat = heartbeat();
+    heartbeat.header.sequence = 17;
+    let bytes = heartbeat.encode().unwrap();
+    upf.handle_datagram(at(0), SMF, &bytes);
+    let (received, message) = request(&mut upf);
+    assert_eq!(message, heartbeat);
+    assert!(sent(&mut upf).is_empty());
+    upf.handle_datagram(at(1), OTHER, &bytes);
+    assert_eq!(upf.counters().refused, 1);
+    upf.handle_datagram(at(1), SMF, &bytes);
+    let retry = |answered| Event::Retransmission {
+        from: SMF,
+        sequence: 17,
+        answered,
+    };
+    assert_eq!(events(&mut upf), [retry(false)]);
+    assert!(sent(&mut upf).is_empty());
+
+    let stamp = RecoveryTimeStamp::new(NtpTime(1001));
+    upf.respond(at(2), &received, HeartbeatResponse::new(stamp.clone()))
+        .unwrap();
+    let answer = sent(&mut upf);
+    assert_eq!(answer.len(), 1);
+    assert_eq!(
+        decoded(&answer[0]),
+        Message::node(17, HeartbeatResponse::new(stamp))
+    );
+    upf.handle_datagram(at(3), SMF, &bytes);
+    assert_eq!(events(&mut upf), [retry(true)]);
+    assert_eq!(sent(&mut upf), answer);
+
+    upf.handle_datagram(at(4), OTHER, &bytes);
+    let (unanswered, _) = request(&mut upf);
+    upf.forget(&unanswered);
+    assert!(sent(&mut upf).is_empty());
 }

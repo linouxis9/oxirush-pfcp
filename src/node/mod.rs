@@ -71,7 +71,7 @@
 //!
 //! - It assigns sequence numbers, retransmits requests, and matches responses (§6.4).
 //! - It answers a retransmitted request with the first answer.
-//! - It answers heartbeats, and sends them to associated peers (§6.2.2).
+//! - By default it answers heartbeats and sends them to associated peers (§6.2.2).
 //! - It tracks associations and sessions (§6.2.6 to §6.2.8, §6.3).
 //! - It tracks the load and the overload of its peers, and holds requests back for an
 //!   overloaded peer (§6.2.3, §6.2.4).
@@ -79,7 +79,7 @@
 //!
 //! # What the node answers for you
 //!
-//! - A heartbeat.
+//! - A heartbeat, unless you set [`NodeConfig::answer_heartbeats`] to `false`.
 //! - A request that does not decode, or of another version of PFCP.
 //! - A session request from a peer without an association, and an update or release of an
 //!   association that does not exist.
@@ -145,6 +145,11 @@ pub struct NodeConfig {
     pub n1: u8,
     /// The time between two heartbeats to an associated peer. At least 1 ms. `None` sends none.
     pub heartbeat: Option<Duration>,
+    /// Answer incoming Heartbeat Requests automatically.
+    ///
+    /// Set this to `false` to receive each request as an [`Event::Request`] and answer it
+    /// yourself. This does not change the interval for sending heartbeats.
+    pub answer_heartbeats: bool,
     /// How long the node remembers a finished exchange.
     ///
     /// It applies to an answer, for retransmissions of its request; to a request that you have
@@ -189,6 +194,7 @@ impl NodeConfig {
     /// | `t1` | 3 s |
     /// | `n1` | 3 |
     /// | `heartbeat` | Every 60 s |
+    /// | `answer_heartbeats` | `true` |
     /// | `keep` | 24 s |
     /// | `default_priority` | 8 |
     /// | `throttling` | `true` |
@@ -206,6 +212,7 @@ impl NodeConfig {
             t1: Duration::from_secs(3),
             n1: 3,
             heartbeat: Some(Duration::from_secs(60)),
+            answer_heartbeats: true,
             keep: Duration::from_secs(24),
             default_priority: 8,
             throttling: true,
@@ -562,7 +569,7 @@ pub enum Event {
     /// A peer sent a request again (§6.4).
     ///
     /// You do not get the request again. If it has an answer, the node sent the answer again.
-    /// A heartbeat does not cause this event.
+    /// The node does not report retransmissions of heartbeats it answers automatically.
     Retransmission {
         /// The peer.
         from: SocketAddr,

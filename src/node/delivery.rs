@@ -357,6 +357,14 @@ impl Node {
         )
     }
 
+    /// Returns the sequence number assigned to an outstanding request.
+    ///
+    /// The number stays the same on every retransmission. Once the request ends, this returns
+    /// `None`.
+    pub fn sequence(&self, request: RequestId) -> Option<u32> {
+        self.ids.get(&request).copied()
+    }
+
     /// Gives up a request. The node does not send it again.
     ///
     /// The peer may still execute it. For an establishment, the UP function may create the
@@ -365,7 +373,7 @@ impl Node {
     ///
     /// Returns `false` if the request has already ended.
     pub fn cancel(&mut self, now: Duration, request: RequestId) -> bool {
-        let Some(&sequence) = self.ids.get(&request) else {
+        let Some(sequence) = self.sequence(request) else {
             return false;
         };
         let outstanding = self.take(sequence).expect("outstanding");
@@ -890,7 +898,7 @@ mod tests {
         node.finish(at, 1, upf, false);
         assert_eq!(reserved, 0x00ff_fffd);
         assert_eq!(
-            outstanding.map(|id| node.ids[&id]),
+            outstanding.map(|id| node.sequence(id).unwrap()),
             [0x00ff_fffe, 0x00ff_ffff]
         );
         // The numbers wrap at 2^24: 0 is free, then each number in use is passed over
