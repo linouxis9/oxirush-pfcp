@@ -2575,3 +2575,71 @@ fn a_session_without_its_last_usage_report_ends_after_keep() {
         assert_eq!(node.poll_timeout(), None);
     }
 }
+
+/// The source and target SEIDs of a move can both be reused after a reset.
+#[test]
+fn an_old_move_leaves_a_new_reservation_of_its_target_alone() {
+    enum End {
+        Cancel,
+        Reject,
+        Accept,
+        Timeout,
+    }
+    for second_move in [false, true] {
+        for end in [End::Cancel, End::Reject, End::Accept, End::Timeout] {
+            let config = NodeConfig {
+                n1: 0,
+                ..config(SMF, Function::Cp)
+            };
+            let (mut smf, mut upf) = associated_as(config, at(0));
+            let (source, _) = established(&mut smf, &mut upf, at(0));
+            let target = smf.new_session();
+            let change = || {
+                SessionModificationRequest::default()
+                    .with_cp_f_seid(FSeid::ipv4(target, [10, 0, 0, 1].into()))
+            };
+            let old = smf.session_request(at(0), source, change()).unwrap();
+            let sequence = decoded(&sent(&mut smf)[0]).header.sequence;
+            assert_eq!(smf.end_sessions_of(UPF), [source]);
+
+            let peer_seid = 0x99;
+            let response = if second_move {
+                smf.adopt_session(source, UPF, peer_seid).unwrap();
+                smf.session_request(at(1), source, change()).unwrap();
+                let sequence = decoded(&sent(&mut smf)[0]).header.sequence;
+                Message::session(
+                    target,
+                    sequence,
+                    SessionModificationResponse::new(accepted()),
+                )
+            } else {
+                smf.request(at(1), UPF, establishment(target)).unwrap();
+                let sequence = decoded(&sent(&mut smf)[0]).header.sequence;
+                let accepted = SessionEstablishmentResponse::new(node_id(UPF), accepted())
+                    .with_up_f_seid(FSeid::ipv4(peer_seid, [10, 0, 0, 2].into()));
+                Message::session(target, sequence, accepted)
+            };
+            match end {
+                End::Cancel => assert!(smf.cancel(T1, old)),
+                End::Timeout => smf.handle_timeout(T1),
+                End::Reject | End::Accept => {
+                    let cause = match end {
+                        End::Reject => Cause::new(CauseValue::RequestRejected),
+                        _ => accepted(),
+                    };
+                    let answer =
+                        Message::session(target, sequence, SessionModificationResponse::new(cause));
+                    smf.handle_datagram(T1, UPF, &answer.encode().unwrap());
+                }
+            }
+            assert_eq!(
+                smf.request(T1, UPF, establishment(target)),
+                Err(NodeError::SeidInUse)
+            );
+            smf.handle_datagram(T1, UPF, &response.encode().unwrap());
+            smf.session_request(T1, target, SessionDeletionRequest::default())
+                .unwrap();
+            assert_eq!(decoded(&sent(&mut smf)[0]).header.seid, Some(peer_seid));
+        }
+    }
+}

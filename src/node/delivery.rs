@@ -209,7 +209,10 @@ impl Node {
             self.features = features;
         }
         self.put_off(now, local_seid);
-        self.hold(to, made, held, change, mark, local_address);
+        self.hold(to, made, held, local_address);
+        if let Change::Moves(new) = change {
+            self.sessions.hold_for(new, id, mark);
+        }
         Ok(id)
     }
 
@@ -223,8 +226,6 @@ impl Node {
         to: SocketAddr,
         made: Option<(u64, u64)>,
         held: Option<u64>,
-        change: Change,
-        mark: Option<u64>,
         local_address: Option<IpAddr>,
     ) {
         if let Some((seid, mark)) = made {
@@ -246,9 +247,6 @@ impl Node {
         }
         if let Some(seid) = held {
             self.sessions.reserve(seid, true);
-        }
-        if let Change::Moves(new) = change {
-            self.sessions.hold_for(new, mark);
         }
     }
 
@@ -322,7 +320,7 @@ impl Node {
     /// leaves no session, and a move frees its new SEID.
     pub(super) fn abandon(&mut self, request: &Outstanding) {
         let held = match request.change {
-            Change::Moves(new) => Some(new),
+            Change::Moves(new) if self.sessions.held_by(new, request.id) => Some(new),
             _ if request.message_type == 50 => self.session_of(request),
             _ => None,
         };

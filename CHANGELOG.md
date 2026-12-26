@@ -95,6 +95,8 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 
 ### Fixed
 
+- A late response, cancellation or timeout of a CP F-SEID change leaves a reused SEID
+  with its new owner.
 - `Node` and `Endpoint` now expire unanswered requests after `keep` even on an idle socket.
   A late answer cannot change the state of a new request with the same sequence number.
 - `check_with()` and `SessionRules::apply()` no longer skip a rule with an unknown or a

@@ -216,6 +216,11 @@ impl Node {
     /// What an accepted modification changes: the address of the new CP F-SEID, where the
     /// peer sends, and the local SEID of a move.
     fn modified(&mut self, now: Duration, request: &Outstanding) {
+        if let Change::Moves(new) = request.change
+            && !self.sessions.held_by(new, request.id)
+        {
+            return;
+        }
         if let (Some(address), Some(local)) = (request.local_address, self.session_of(request)) {
             self.sessions.set_local_address(local, address);
         }
