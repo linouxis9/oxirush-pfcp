@@ -853,7 +853,8 @@ impl Node {
         let heartbeat = self.heartbeats.first();
         let overload = self.overload.first_end();
         let session = self.sessions.first_end();
-        [retransmission, heartbeat, overload, session]
+        let answer = self.answers.first_waiting_expiry();
+        [retransmission, heartbeat, overload, session, answer]
             .into_iter()
             .flatten()
             .min()

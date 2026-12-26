@@ -1894,3 +1894,61 @@ fn a_request_that_differs_in_three_high_bits_is_no_retransmission() {
     assert_ne!(message, original);
     assert!(sent(&mut upf).is_empty());
 }
+
+#[test]
+fn an_idle_node_schedules_each_unanswered_request() {
+    let mut upf = Node::new(NodeConfig {
+        keep: at(5),
+        ..config(UPF, Function::Up)
+    });
+    upf.handle_datagram(at(0), SMF, &setup_of(SMF, 1, 1000));
+    let (first, _) = request(&mut upf);
+    upf.handle_datagram(at(1), OTHER, &setup_of(OTHER, 1, 1000));
+    assert_eq!(upf.poll_timeout(), Some(at(5)));
+    upf.respond(at(5) - Duration::from_nanos(1), &first, setup_answer())
+        .unwrap();
+    assert_eq!(upf.poll_timeout(), Some(at(6)));
+    upf.handle_timeout(at(6));
+    assert_eq!(upf.poll_timeout(), None);
+    assert!(upf.association(SMF).is_some());
+}
+
+#[test]
+fn an_idle_node_refuses_an_expired_answer_before_its_timer_runs() {
+    let mut upf = Node::new(NodeConfig {
+        keep: at(5),
+        ..config(UPF, Function::Up)
+    });
+    upf.handle_datagram(at(0), SMF, &setup_of(SMF, 1, 1000));
+    let (received, _) = request(&mut upf);
+    assert_eq!(
+        upf.respond(at(5), &received, setup_answer()),
+        Err(NodeError::Forgotten)
+    );
+    assert!(upf.association(SMF).is_none());
+    assert!(sent(&mut upf).is_empty());
+}
+
+#[test]
+fn a_raw_answer_to_an_expired_request_changes_no_state() {
+    let mut upf = Node::new(NodeConfig {
+        keep: at(5),
+        ..config(UPF, Function::Up)
+    });
+    let setup = setup_of(SMF, 1, 1000);
+    upf.handle_datagram(at(0), SMF, &setup);
+    let (expired, _) = request(&mut upf);
+    for now in [at(6), at(7)] {
+        // At t=7 a new request has reused the expired request's sequence.
+        if now == at(7) {
+            upf.handle_datagram(now, SMF, &setup);
+            request(&mut upf);
+        }
+        let answer = Message::node(expired.sequence, setup_answer());
+        upf.respond_message(now, &expired, answer, Delivery::Send)
+            .unwrap();
+        assert_eq!(sent(&mut upf).len(), 1);
+        assert!(upf.association(SMF).is_none());
+        assert!(events(&mut upf).is_empty());
+    }
+}

@@ -634,6 +634,7 @@ impl Node {
             return Err(NodeError::WrongResponse);
         }
         let key = (request.from, request.sequence);
+        self.answers.prune(now);
         if self.answers.answered(&key, request.id) {
             return Err(NodeError::Answered);
         }
@@ -718,6 +719,7 @@ impl Node {
         message: Message,
         delivery: Delivery,
     ) -> Result<(), NodeError> {
+        self.answers.prune(now);
         self.respond_with(now, request, message.header, message.body, delivery, false)
     }
 
@@ -745,7 +747,16 @@ impl Node {
         let expires = now.saturating_add(self.config.keep);
         let reads = match plain {
             true => alloc::vec![Read::Takes(request.sequence, message)],
-            false => self.peer_reads(request.from, &octets),
+            // A forgotten request can share a sequence number with a new one.
+            false
+                if self
+                    .answers
+                    .open(&key)
+                    .is_some_and(|open| open.id == request.id) =>
+            {
+                self.peer_reads(request.from, &octets)
+            }
+            false => Vec::new(),
         };
         self.answers
             .answer(key, request.id, octets.clone(), expires);

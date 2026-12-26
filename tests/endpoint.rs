@@ -1078,3 +1078,37 @@ async fn queues_of_no_entry_hold_one() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn an_idle_endpoint_refuses_an_expired_answer() {
+    ended(async {
+        let config = NodeConfig {
+            keep: Duration::from_millis(10),
+            ..config(Function::Up)
+        };
+        let mut upf = Endpoint::bind(ANY, config).await.unwrap();
+        let handle = upf.handle();
+        let peer = tokio::net::UdpSocket::bind(ANY).await.unwrap();
+        peer.send_to(&setup(1), handle.local_addr()).await.unwrap();
+        let incoming = upf.incoming().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let response = AssociationSetupResponse::new(
+            NodeId::Ipv4(Ipv4Addr::LOCALHOST),
+            accepted(),
+            RecoveryTimeStamp::new(NtpTime(7)),
+        );
+        assert_eq!(
+            incoming.respond(response).await,
+            Err(EndpointError::Node(NodeError::Forgotten))
+        );
+        assert_eq!(handle.statistics().sent, 0);
+        assert_eq!(
+            handle
+                .with(|node, _| node.associations().count())
+                .await
+                .unwrap(),
+            0
+        );
+    })
+    .await;
+}

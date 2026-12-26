@@ -495,6 +495,10 @@ impl Answers {
         self.entries.get(key)
     }
 
+    pub(crate) fn first_waiting_expiry(&self) -> Option<Duration> {
+        self.waiting.first().map(|(expires, ..)| *expires)
+    }
+
     /// Whether the request `id` of `key` waits for its answer.
     pub(crate) fn waits(&self, key: &(SocketAddr, u32), id: u64) -> bool {
         self.entries
