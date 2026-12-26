@@ -1148,3 +1148,74 @@ async fn ending_an_association_wakes_the_outstanding_caller() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn a_local_send_failure_identifies_the_request() {
+    ended(async {
+        let endpoint = Endpoint::bind(ANY, config(Function::Cp)).await.unwrap();
+        let smf = endpoint.handle();
+        let upf = Endpoint::bind(ANY, config(Function::Up)).await.unwrap();
+        let v6 = "[::1]:8805".parse().unwrap();
+        let socket = std::net::UdpSocket::bind(ANY).unwrap();
+        let expected = socket.send_to(&[0], v6).unwrap_err();
+        let result = within(smf.request(v6, heartbeat())).await;
+        let Err(EndpointError::Send(error)) = result else {
+            panic!("{result:?}")
+        };
+        assert_eq!(
+            (error.to, error.message_type, error.sequence),
+            (v6, Some(1), Some(1))
+        );
+        assert_eq!(smf.statistics().send_errors, 1);
+        assert_eq!(smf.statistics().last_send_error, Some(error));
+        assert_eq!(error.kind, expected.kind());
+        assert_eq!(error.raw_os_error, expected.raw_os_error());
+        let response = within(smf.request(upf.handle().local_addr(), heartbeat()))
+            .await
+            .unwrap();
+        assert!(matches!(response.body, Body::HeartbeatResponse(_)));
+        assert_eq!(smf.statistics().sent, 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_local_send_failure_is_reported_to_the_responder() {
+    ended(async {
+        let mut endpoint = Endpoint::bind(ANY, config(Function::Up)).await.unwrap();
+        let peer = tokio::net::UdpSocket::bind(ANY).await.unwrap();
+        let handle = endpoint.handle();
+        peer.send_to(&setup(17), handle.local_addr()).await.unwrap();
+        let incoming = endpoint.incoming().await.unwrap();
+        // This response fits in a PFCP message but exceeds the IPv4 UDP payload limit.
+        let mut answer = AssociationSetupResponse::new(
+            NodeId::Ipv4(Ipv4Addr::LOCALHOST),
+            accepted(),
+            RecoveryTimeStamp::new(NtpTime(7)),
+        );
+        answer.raw.push(RawIe::new(0x7ffe, vec![0; 65_482]));
+        let length = Message::node(17, answer.clone()).encode().unwrap().len();
+        assert!(length > 65_507 && length <= 65_535);
+        let Err(EndpointError::Send(error)) = incoming.respond(answer).await else {
+            panic!("a failed response write must be reported");
+        };
+        assert_eq!(error.to, peer.local_addr().unwrap());
+        assert_eq!((error.message_type, error.sequence), (Some(6), Some(17)));
+        assert_eq!(handle.statistics().send_errors, 1);
+        assert_eq!(handle.statistics().last_send_error, Some(error));
+        assert_eq!(handle.statistics().sent, 0);
+        // Delivery was local. The accepted association and cached reply survive.
+        assert_eq!(
+            handle
+                .with(|node, _| node.associations().count())
+                .await
+                .unwrap(),
+            1
+        );
+        peer.send_to(&setup(17), handle.local_addr()).await.unwrap();
+        let stats = statistics_once(&handle, |s| s.send_errors == 2).await;
+        assert_eq!(stats.send_errors, 2);
+        assert_eq!(stats.last_send_error, Some(error));
+    })
+    .await;
+}

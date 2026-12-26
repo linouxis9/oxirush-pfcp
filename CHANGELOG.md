@@ -15,6 +15,8 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 
 ### Added
 
+- The endpoint reports local UDP write failures with `EndpointError::Send`.
+  `Statistics::last_send_error` includes the destination, sequence and socket error.
 - Set `NodeConfig::answer_heartbeats` to `false` to answer Heartbeat Requests yourself.
   The default is `true`. Add this field if you construct `NodeConfig` with a struct literal.
 - `Node::sequence()` returns the sequence number of an outstanding request.

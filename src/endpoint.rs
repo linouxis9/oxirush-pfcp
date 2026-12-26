@@ -54,8 +54,8 @@ use std::boxed::Box;
 use std::collections::BTreeMap;
 use std::io;
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use std::vec;
 
@@ -64,7 +64,9 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::message::{Body, Message, OwnedBody, OwnedMessage};
-use crate::node::{Delivery, Event, Failure, Node, NodeConfig, NodeError, Received, RequestId};
+use crate::node::{
+    Delivery, Event, Failure, Node, NodeConfig, NodeError, Received, RequestId, Transmit,
+};
 
 /// The size of the largest datagram.
 const DATAGRAM: usize = 65_535;
@@ -97,6 +99,30 @@ impl Default for Queues {
     }
 }
 
+/// A UDP write that failed locally. No datagram contents are retained.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SendError {
+    /// The intended PFCP peer.
+    pub to: SocketAddr,
+    /// The message type, if the datagram has a PFCP header.
+    pub message_type: Option<u8>,
+    /// The sequence number in that header.
+    pub sequence: Option<u32>,
+    /// The socket error kind.
+    pub kind: io::ErrorKind,
+    /// The system error code, if available.
+    pub raw_os_error: Option<i32>,
+}
+
+impl core::fmt::Display for SendError {
+    fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
+        write!(f, "UDP send to {} failed: {}", self.to, self.kind)
+    }
+}
+
+impl std::error::Error for SendError {}
+
 /// What an [`Endpoint`] sent, received and dropped since it started.
 ///
 /// [`Node::counters`] counts what the node dropped.
@@ -109,6 +135,8 @@ pub struct Statistics {
     pub events_dropped: u64,
     /// Datagrams that the socket did not send because of an error.
     pub send_errors: u64,
+    /// The most recent local send failure, including automatic replies and retransmissions.
+    pub last_send_error: Option<SendError>,
     /// Errors of the socket while receiving.
     pub receive_errors: u64,
     /// Datagrams that were received.
@@ -122,7 +150,7 @@ pub struct Statistics {
 struct Counts {
     incoming_dropped: AtomicU64,
     events_dropped: AtomicU64,
-    send_errors: AtomicU64,
+    send_errors: Mutex<(u64, Option<SendError>)>,
     receive_errors: AtomicU64,
     received: AtomicU64,
     sent: AtomicU64,
@@ -131,10 +159,12 @@ struct Counts {
 impl Counts {
     fn snapshot(&self) -> Statistics {
         let read = |count: &AtomicU64| count.load(Ordering::Relaxed);
+        let (send_errors, last_send_error) = *self.send_errors.lock().unwrap();
         Statistics {
             incoming_dropped: read(&self.incoming_dropped),
             events_dropped: read(&self.events_dropped),
-            send_errors: read(&self.send_errors),
+            send_errors,
+            last_send_error,
             receive_errors: read(&self.receive_errors),
             received: read(&self.received),
             sent: read(&self.sent),
@@ -148,6 +178,8 @@ impl Counts {
 pub enum EndpointError {
     /// The request ended without a usable response.
     Failed(Failure),
+    /// The socket failed to send a request or answer.
+    Send(SendError),
     /// The node refused the request or the answer.
     Node(NodeError),
     /// The endpoint has ended.
@@ -158,6 +190,7 @@ impl core::fmt::Display for EndpointError {
     fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         match self {
             Self::Failed(failure) => write!(f, "{failure}"),
+            Self::Send(error) => write!(f, "{error}"),
             Self::Node(error) => write!(f, "not sent: {error}"),
             Self::Closed => write!(f, "the endpoint has ended"),
         }
@@ -192,11 +225,15 @@ impl Drop for Incoming {
 }
 
 impl Incoming {
-    /// Answers the request. The sequence number, the priority and the SEID come from the
-    /// request.
+    /// Answers the request and waits for the local UDP write.
+    ///
+    /// The node copies the request's sequence number and priority and selects the peer's SEID.
+    /// A successful write does not confirm delivery. If the write fails, the node keeps the answer
+    /// and its effects. It can resend the answer when the peer retries.
     ///
     /// # Errors
     ///
+    /// - [`EndpointError::Send`]: the socket could not send the answer.
     /// - [`EndpointError::Node`]: the node refuses the answer, for example because it accepts an
     ///   establishment without an F-SEID. See [`Node::respond`]. The node forgets the request, and
     ///   the peer sends it again.
@@ -204,8 +241,7 @@ impl Incoming {
     pub async fn respond<'b>(mut self, body: impl Into<Body<'b>>) -> Result<(), EndpointError> {
         let request = self.request.clone();
         let body = body.into().into_owned();
-        // Answered once the node has the answer: cancelled or failed, the Incoming
-        // dropped forgets its request, which the task also does of a failed answer.
+        // A failed socket write leaves an answer in the retransmission cache.
         let answered = self
             .command(move |reply| Command::Respond {
                 request,
@@ -213,7 +249,7 @@ impl Incoming {
                 reply,
             })
             .await;
-        self.answered = answered.is_ok();
+        self.answered = matches!(answered, Ok(()) | Err(EndpointError::Send(_)));
         answered
     }
 
@@ -241,6 +277,7 @@ impl Incoming {
     ///
     /// # Errors
     ///
+    /// - [`EndpointError::Send`]: the socket could not send the datagram with [`Delivery::Send`].
     /// - [`EndpointError::Node`]: the message cannot be encoded.
     /// - [`EndpointError::Closed`]: the endpoint has ended.
     pub async fn respond_message(
@@ -258,14 +295,11 @@ impl Incoming {
                 reply,
             })
             .await;
-        self.answered |= answered.is_ok();
+        self.answered |= matches!(answered, Ok(()) | Err(EndpointError::Send(_)));
         answered
     }
 
-    async fn command(
-        &self,
-        command: impl FnOnce(oneshot::Sender<Result<(), NodeError>>) -> Command,
-    ) -> Result<(), EndpointError> {
+    async fn command(&self, command: impl FnOnce(Sent) -> Command) -> Result<(), EndpointError> {
         let commands = self.commands.upgrade().ok_or(EndpointError::Closed)?;
         let (reply, done) = oneshot::channel();
         commands
@@ -273,9 +307,7 @@ impl Incoming {
             .await
             .map_err(|_| EndpointError::Closed)?;
         drop(commands);
-        done.await
-            .map_err(|_| EndpointError::Closed)?
-            .map_err(EndpointError::Node)
+        done.await.map_err(|_| EndpointError::Closed)?
     }
 }
 
@@ -283,6 +315,7 @@ impl Incoming {
 type Answer = Result<(RequestId, OwnedMessage), EndpointError>;
 
 type Reply = oneshot::Sender<Answer>;
+type Sent = oneshot::Sender<Result<(), EndpointError>>;
 
 /// A request whose future was dropped.
 #[derive(Debug, PartialEq)]
@@ -312,13 +345,13 @@ enum Command {
     Respond {
         request: Received,
         body: OwnedBody,
-        reply: oneshot::Sender<Result<(), NodeError>>,
+        reply: Sent,
     },
     RespondMessage {
         request: Received,
         message: OwnedMessage,
         delivery: Delivery,
-        reply: oneshot::Sender<Result<(), NodeError>>,
+        reply: Sent,
     },
     On(OnNode),
 }
@@ -492,7 +525,11 @@ impl Handle {
         self.statistics.snapshot()
     }
 
-    /// Sends a request to `to`, and waits for the response.
+    /// Sends a request to `to` and waits for its response.
+    ///
+    /// A successful result can carry a rejection. Check [`Message::cause`] before using the reply.
+    /// The first local write error stops retransmission. An earlier attempt may have reached the
+    /// peer.
     ///
     /// Dropping the future cancels the request. If the response has already arrived,
     /// [`Endpoint::event`] returns it as an [`Event::Response`].
@@ -500,6 +537,7 @@ impl Handle {
     /// # Errors
     ///
     /// - [`EndpointError::Failed`]: no usable response came. See [`Failure`].
+    /// - [`EndpointError::Send`]: the socket could not send the request.
     /// - [`EndpointError::Node`]: the node did not send the request, for example because the peer
     ///   has no association. See [`Node::request`].
     /// - [`EndpointError::Closed`]: the endpoint has ended.
@@ -520,7 +558,8 @@ impl Handle {
 
     /// Sends a request to the peer of a session, and waits for the response.
     ///
-    /// Dropping the future cancels the request, as for [`request`](Self::request).
+    /// Check [`Message::cause`] before using the response. Cancellation and local write errors
+    /// work as for [`request`](Self::request).
     ///
     /// # Errors
     ///
@@ -569,7 +608,8 @@ impl Handle {
     /// the closure is the time to pass to a method that takes a `now`.
     ///
     /// If the closure sends a request, its result is an [`Event::Response`] or an
-    /// [`Event::Failed`] from [`Endpoint::event`].
+    /// [`Event::Failed`] from [`Endpoint::event`]. The closure returns before the UDP write.
+    /// See [`Statistics::last_send_error`] for local send failures.
     ///
     /// ```no_run
     /// # use oxirush_pfcp::{endpoint::Handle, node::RequestId};
@@ -663,14 +703,14 @@ impl Task {
                 },
                 command = self.commands.recv() => {
                     let Some(command) = command else { return };
-                    self.command(command);
+                    self.command(command).await;
                 }
                 () = sleep_until(wake) => self.node.handle_timeout(self.start.elapsed()),
             }
         }
     }
 
-    fn command(&mut self, command: Command) {
+    async fn command(&mut self, command: Command) {
         let now = self.start.elapsed();
         match command {
             // A future dropped once it queued its request, before the task took it: its
@@ -705,7 +745,7 @@ impl Task {
                 if result.is_err() {
                     self.node.forget(&request);
                 }
-                let _ = reply.send(result);
+                let _ = reply.send(self.send_answer(result).await);
             }
             Command::RespondMessage {
                 request,
@@ -713,7 +753,8 @@ impl Task {
                 delivery,
                 reply,
             } => {
-                let _ = reply.send(self.node.respond_message(now, &request, message, delivery));
+                let result = self.node.respond_message(now, &request, message, delivery);
+                let _ = reply.send(self.send_answer(result).await);
             }
             Command::On(on) => on(&mut self.node, now),
         }
@@ -748,19 +789,50 @@ impl Task {
         }
     }
 
+    // The task drains the queue before each command. A response queues at most one datagram.
+    async fn send_answer(&mut self, result: Result<(), NodeError>) -> Result<(), EndpointError> {
+        result.map_err(EndpointError::Node)?;
+        if let Some(transmit) = self.node.poll_transmit() {
+            self.send(transmit).await.map_err(EndpointError::Send)?;
+        }
+        Ok(())
+    }
+
+    async fn send(&mut self, transmit: Transmit) -> Result<(), SendError> {
+        let to = match transmit.to {
+            SocketAddr::V4(to) if self.ipv6 => {
+                SocketAddr::new(to.ip().to_ipv6_mapped().into(), to.port())
+            }
+            to => to,
+        };
+        if let Err(error) = self.socket.send_to(&transmit.octets, to).await {
+            let header = crate::Header::decode(&transmit.octets);
+            let failure = SendError {
+                to: transmit.to,
+                message_type: header.map(|(_, kind, _)| kind),
+                sequence: header.map(|(header, ..)| header.sequence),
+                kind: error.kind(),
+                raw_os_error: error.raw_os_error(),
+            };
+            let mut errors = self.statistics.send_errors.lock().unwrap();
+            errors.0 += 1;
+            errors.1 = Some(failure);
+            return Err(failure);
+        }
+        self.statistics.sent.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+
     /// Sends the datagrams of the node, and distributes its events.
     async fn flush(&mut self) {
-        while let Some(transmit) = self.node.poll_transmit() {
-            let to = match transmit.to {
-                SocketAddr::V4(to) if self.ipv6 => {
-                    SocketAddr::new(to.ip().to_ipv6_mapped().into(), to.port())
-                }
-                to => to,
-            };
-            match self.socket.send_to(&transmit.octets, to).await {
-                Ok(_) => self.statistics.sent.fetch_add(1, Ordering::Relaxed),
-                Err(_) => self.statistics.send_errors.fetch_add(1, Ordering::Relaxed),
-            };
+        while let Some((request, transmit)) = self.node.next_transmit() {
+            if let Err(error) = self.send(transmit).await
+                && let Some(id) = request
+                && let Some(reply) = self.reply(id)
+            {
+                self.node.cancel(self.start.elapsed(), id);
+                let _ = reply.send(Err(EndpointError::Send(error)));
+            }
         }
         while let Some(event) = self.node.poll_event() {
             // The end of a request of a Handle goes to its future; that of a request that
