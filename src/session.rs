@@ -593,6 +593,9 @@ impl SessionRules {
 
     /// Updates the rules with a request that `response` accepted.
     ///
+    /// Match the request and response first, then check both with [`Message::check_with`].
+    /// This method checks the message types and Cause. It does not match the peer or sequence.
+    ///
     /// A Session Establishment Request starts the state again, and a Session Modification Request
     /// changes it. Nothing changes for other messages, or if the response rejects the request.
     ///

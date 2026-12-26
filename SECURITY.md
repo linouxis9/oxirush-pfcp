@@ -6,8 +6,9 @@ Use **Report a vulnerability** on the
 [Security tab](https://github.com/linouxis9/oxirush-pfcp/security) of the
 repository. Please do not open a public issue.
 
-Include the octets of the datagram, the function that you called, what happens, and
-the version of the crate.
+Include the crate version, the function you called and the expected and actual results.
+Provide a minimal synthetic example. Never include a real key, password or subscriber
+record.
 
 These are vulnerabilities:
 

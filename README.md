@@ -42,7 +42,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pdr = &request.create_pdr()?[0];
     assert_eq!(pdr.pdi()?.source_interface()?, SourceInterfaceValue::Access);
 
-    // The message follows the specification
+    // Check this message on N4
     assert!(message.check(Interfaces::N4).is_empty());
     Ok(())
 }
@@ -98,6 +98,74 @@ The documentation on docs.rs is that of 0.1. For this version, run
 No feature is enabled by default. `endpoint` needs `std`, and enables `node`. Without
 it, the crate needs only an allocator. The minimum supported Rust version is 1.88.
 
+## Read a capture
+
+Use `framing::message_ies` to inspect the first message without decoding every value.
+`Message::decode_datagram` returns a result for each message in a bundle.
+For one complete, unbundled message use `Message::decode`.
+
+The first message below removes FAR 7. The capture ends inside the next header.
+
+```rust
+use oxirush_pfcp::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let bytes = hex::decode("2534001800000000000020010000070000100008006c0004000000072136000c")?;
+    let (header, kind, mut ies) = framing::message_ies(&bytes)?;
+    assert_eq!((header.sequence, kind, header.follow_on), (7, 52, true));
+    let Some(Ok(remove)) = ies.next() else { return Err("expected Remove FAR".into()) };
+    let Some(Ok(id)) = remove.ies().next() else { return Err("expected FAR ID".into()) };
+    assert_eq!((id.ie_type, id.value), (FarId::IE_TYPE, &[0, 0, 0, 7][..]));
+
+    let messages = Message::decode_datagram(&bytes);
+    assert!(matches!(&messages[..], [Ok(_), Err(Error::TooShort { octets: 4 })]));
+    Ok(())
+}
+```
+
+A decoded message borrows the input. Call `into_owned()` before reusing the buffer,
+or decode directly with `Message::decode_owned`.
+
+## Build a 4G session on Sxa
+
+An SGW-C gives an SGW-U two packet detection rules (PDRs). Each matches a different
+GTP-U tunnel. Both use a forwarding action rule (FAR) that drops the packets.
+
+```rust
+use oxirush_pfcp::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let cp = [192, 0, 2, 1].into();
+    let rule = |id, source, teid, ip| {
+        let pdi = Pdi::new(SourceInterface::new(source))
+            .with_local_f_teid(FTeid::ipv4(teid, ip));
+        CreatePdr::new_sxa(PdrId::new(id), pdi)
+            .with_outer_header_removal(OuterHeaderRemoval::default())
+            .with_far_id(FarId::new(1))
+    };
+    let access = rule(1, SourceInterfaceValue::Access, 11, [192, 0, 2, 2].into());
+    let core = rule(2, SourceInterfaceValue::Core, 12, [192, 0, 2, 3].into());
+    let discard = CreateFar::new(FarId::new(1), ApplyAction { drop: true, ..Default::default() });
+    let request = SessionEstablishmentRequest::new_sxa(
+        NodeId::Ipv4(cp), FSeid::ipv4(0x1001, cp), [access, core], [discard],
+    );
+    let wire = Message::session(0, 7, request).encode()?;
+    let mut kept = Message::decode(&wire)?.into_owned();
+    drop(wire);
+    assert!(kept.check(Interfaces::SXA).is_empty());
+
+    // A QoS Flow Identifier (QFI) belongs on N4. Check its location on Sxa.
+    let pdr = &mut kept.as_session_establishment_request_mut()?.create_pdr[0];
+    pdr.pdi.as_mut().ok_or("missing PDI")?.push_qfi(Qfi::new(9));
+    let problems = kept.check(Interfaces::SXA);
+    assert!(problems.iter().any(|d| {
+        matches!(d.kind, DeviationKind::NotOnInterface { .. })
+            && d.path.starts_with("/pfcp/Create PDR/0/PDI/QFI")
+    }));
+    Ok(())
+}
+```
+
 ## Set up an association between an SMF and a UPF
 
 A `Node` does the PFCP procedures, but no I/O. You give it the datagrams that
@@ -107,7 +175,7 @@ at which to call it again.
 | The node does | You do |
 |---------------|--------|
 | Assigns sequence numbers, and sends a request again if no response comes | Send and receive the datagrams |
-| Answers heartbeats, and repeats its answer to a retransmitted request | Answer the other requests with `respond()` |
+| By default, answers heartbeats and replays cached answers | Set `answer_heartbeats: false` to handle incoming heartbeats yourself |
 | Rejects a request that does not decode, or that names no association or session of the node | Check a request (`check()`), and decide what it does |
 | Sends any message that encodes | Check your own messages with `check()` in your tests |
 | Tracks associations, sessions, and the load and overload of its peers | Store the rules of each session |
@@ -133,7 +201,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // The SMF sets up an association. The next timer is the retransmission
     let setup = AssociationSetupRequest::new(smf_id, RecoveryTimeStamp::new(started));
-    smf.request(now, upf_address, Message::node(0, setup))?;
+    let id = smf.request(now, upf_address, Message::node(0, setup))?;
+    assert_eq!(smf.sequence(id), Some(1));
     let datagram = smf.poll_transmit().ok_or("nothing to send")?;
     assert_eq!((datagram.to, datagram.octets.len()), (upf_address, 25));
     assert_eq!(smf.poll_timeout(), Some(Duration::from_secs(3)));
@@ -164,9 +233,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-The last timer is the first heartbeat to the UPF. If a response does not come, the
-node sends the request again after 3 seconds, up to 3 times, and then reports
-`Event::Failed`. An error of a peer is an `Event::Violation` or an `Event::Malformed`.
+The next timer is the first heartbeat to the UPF. With the default timers the node
+retries an unanswered request every three seconds, up to three times.
+
+| When | What to do |
+|---|---|
+| After a call that changes the node | Drain events and datagrams. Read `poll_timeout()` again and call `handle_timeout()` when due. |
+| `Event::Request` | Call `respond()` before `keep` expires, or `forget()` to allow a retry. A stale answer returns `NodeError::Forgotten`. |
+| `Event::Failed` | Stop waiting for the request. `Failure::AssociationEnded` means the association ended or was replaced. |
+| `Event::Released` | Remove the listed sessions. Check the SMF set before deleting sessions listed in `kept`. |
+| `Event::Associated` with `replaced: true` | As a UP function remove the listed sessions. As a CP function reconcile the old sessions with the peer. |
+| `Event::PeerRestarted` | End the affected sessions with `end_sessions_of(peer)`. |
+| `Event::SessionEnded` | Remove the local state for that SEID. |
+
+Set `heartbeat: None` to stop initiating heartbeats. This setting is independent of
+`answer_heartbeats`.
 
 ## Run a node on Tokio
 
@@ -174,8 +255,11 @@ An `Endpoint` runs a node on a UDP socket, in a task of its own. `incoming()`
 returns the requests of the peers, and `event()` the other events. A `Handle` can be
 cloned: use it in any task to send requests.
 
-This SMF creates a session at a UPF. It first buffers the packets to the phone, and
-forwards them when the base station (gNB) has its tunnel.
+This example lets the operating system choose both UDP ports. Set `request_port: None`
+on both nodes so each can send requests to the port its peer used. The default is 8805.
+
+The SMF asks the UPF to buffer packets until the base station (gNB) has its tunnel.
+The example exchanges PFCP messages only. The UPF accepts each supported request.
 
 ```rust
 use std::net::Ipv4Addr;
@@ -189,6 +273,23 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 const IP: Ipv4Addr = Ipv4Addr::LOCALHOST;
 const STARTED: NtpTime = NtpTime::from_unix(1_700_000_000);
 
+// A matching response can still reject the request.
+fn require_success(response: &Message) -> Result<(), Error> {
+    match response.cause() {
+        Some(CauseValue::RequestAccepted) => Ok(()),
+        Some(cause) => Err(format!("PFCP request failed with {cause}").into()),
+        None => Err("missing Cause".into()),
+    }
+}
+
+fn uplink_teid(response: &Message) -> Result<u32, Error> {
+    require_success(response)?;
+    let created = response.as_session_establishment_response()?.created_pdr()?;
+    let pdr = created.iter().find(|pdr| matches!(pdr.pdr_id(), Ok(1)))
+        .ok_or("missing Created PDR 1")?;
+    pdr.f_teid()?.first().and_then(|f| f.teid).ok_or_else(|| "missing uplink TEID".into())
+}
+
 // The UPF answers the requests of the SMF
 async fn upf(mut endpoint: Endpoint) -> Result<(), Error> {
     let accepted = || Cause::new(CauseValue::RequestAccepted);
@@ -197,7 +298,9 @@ async fn upf(mut endpoint: Endpoint) -> Result<(), Error> {
         let answer: OwnedBody = match &incoming.message.body {
             Body::AssociationSetupRequest(_) => {
                 let started = RecoveryTimeStamp::new(STARTED);
-                AssociationSetupResponse::new(NodeId::Ipv4(IP), accepted(), started).into()
+                let features = UpFunctionFeatures { ftup: true, ..Default::default() };
+                AssociationSetupResponse::new(NodeId::Ipv4(IP), accepted(), started)
+                    .with_up_function_features(features).into()
             }
             Body::SessionEstablishmentRequest(_) => {
                 // The UPF chooses its SEID, and the tunnel of PDR 1
@@ -234,7 +337,8 @@ async fn main() -> Result<(), Error> {
     // 1. The association
     let started = RecoveryTimeStamp::new(STARTED);
     let setup = AssociationSetupRequest::new(NodeId::Ipv4(IP), started);
-    smf.request(address, Message::node(0, setup)).await?;
+    let response = smf.request(address, Message::node(0, setup)).await?;
+    require_success(&response)?;
 
     // 2. The session. PDR 1 matches the packets from the gNB, on a tunnel that the UPF
     // chooses. PDR 2 matches the packets to the phone. FAR 2 buffers them for now
@@ -260,8 +364,15 @@ async fn main() -> Result<(), Error> {
     )
     .with_pdn_type(PdnType::new(PdnTypeValue::Ipv4));
     let response = smf.request(address, Message::session(0, 0, request)).await?;
-    let created = response.as_session_establishment_response()?.created_pdr()?;
-    assert_eq!(created[0].f_teid()?[0].teid, Some(0x77)); // Give it to the gNB
+    assert_eq!(uplink_teid(&response)?, 0x77); // Give it to the gNB
+
+    // A rejection needs no Created PDR.
+    let rejected = SessionEstablishmentResponse::new(
+        NodeId::Ipv4(IP), Cause::new(CauseValue::NoResourcesAvailable),
+    );
+    let rejected = Message::session(seid, response.header.sequence, rejected);
+    assert!(rejected.check(Interfaces::N4).is_empty());
+    assert!(uplink_teid(&rejected).unwrap_err().to_string().contains("No resources available"));
 
     // 3. The gNB has its tunnel: FAR 2 forwards the packets to it
     let tunnel = OuterHeaderCreation::gtpu_ipv4(0x55, Ipv4Addr::new(192, 0, 2, 10));
@@ -274,14 +385,14 @@ async fn main() -> Result<(), Error> {
         .with_update_forwarding_parameters(to_gnb);
     let modification = SessionModificationRequest::default().with_update_far(far);
     let response = smf.session_request(seid, modification).await?;
-    assert_eq!(response.cause(), Some(CauseValue::RequestAccepted));
+    require_success(&response)?;
     Ok(())
 }
 ```
 
-The UPF sends its own requests, such as usage reports, to port 8805 of the SMF, the port
-of PFCP. For tests on other ports, set `request_port: None` in both nodes. Otherwise
-these requests get no response.
+An `EndpointError::Send` reports a local UDP write failure. A successful write
+does not confirm that the peer received the datagram. Check `Handle::statistics()`
+for dropped incoming requests, lost events and the most recent send error.
 
 ## Read and change the IEs of a message
 
@@ -332,28 +443,54 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 The crate keeps an IE that it cannot decode as octets, at its place. Encoding a
 decoded message returns the same octets.
 
-## Remove a parameter of a rule
+## Change a quota without losing unknown IEs
 
-An Update IE changes only the parameters that it contains. To remove a parameter, the
-SMF sends its IE with length 0 (§5.6.3). `push_null()` adds such an IE, and `has_null()`
-finds it. The method of the IE returns an error, as for an absent IE.
+An Update URR can leave a volume quota unchanged, set it to zero or remove it
+(§5.6.3). The received rule below has an unknown IE on either side of URR ID 1.
 
 ```rust
 use oxirush_pfcp::*;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // The SMF removes the volume quota of URR 1
-    let mut urr = UpdateUrr::new_n4(UrrId::new(1));
-    urr.push_null(VolumeQuota::IE_TYPE);
-    let request = SessionModificationRequest::default().with_update_urr(urr);
-    let octets = Message::session(0x2001, 8, request).encode()?;
+    let wire = hex::decode("7ffe0001aa00510004000000017ffd0001bb")?;
+    let unchanged = UpdateUrr::decode(&wire).ok_or("invalid Update URR")?;
+    assert_eq!(unchanged.urr_id()?, 1);
+    assert!(unchanged.volume_quota.is_none());
+    assert!(!unchanged.has_null(VolumeQuota::IE_TYPE)); // Omitted
 
-    // The UPF reads the update: remove the volume quota, keep the time quota
-    let message = Message::decode(&octets)?;
-    let urr = &message.as_session_modification_request()?.update_urr()?[0];
-    assert!(urr.volume_quota().is_err() && urr.time_quota().is_err());
-    assert!(urr.has_null(VolumeQuota::IE_TYPE));
-    assert!(!urr.has_null(TimeQuota::IE_TYPE));
+    let mut zero = unchanged.clone();
+    zero.set_volume_quota(VolumeQuota {
+        tovol: true, total_volume: Some(0), ..Default::default()
+    });
+    let mut remove = unchanged.clone();
+    remove.push_null(VolumeQuota::IE_TYPE); // Present, length 0
+
+    let request = SessionModificationRequest::default().with_update_urr(remove.clone());
+    let bytes = Message::session(0x2001, 8, request).encode()?;
+    let message = Message::decode(&bytes)?;
+    let rule = &message.as_session_modification_request()?.update_urr()?[0];
+    assert!(rule.volume_quota().is_err() && rule.time_quota().is_err());
+    assert!(rule.has_null(VolumeQuota::IE_TYPE));
+    assert!(!rule.has_null(TimeQuota::IE_TYPE));
+
+    for (update, length) in [(unchanged, None), (zero, Some(9)), (remove, Some(0))] {
+        let mut bytes = Vec::new();
+        update.encode(&mut bytes)?;
+        let mut kept = Vec::new();
+        let mut quota = None;
+        for ie in framing::ies(&bytes) {
+            let ie = ie.map_err(|_| "invalid IE")?;
+            if ie.ie_type == VolumeQuota::IE_TYPE {
+                quota = Some(ie.length);
+            } else {
+                kept.extend(ie.ie_type.to_be_bytes());
+                kept.extend(ie.length.to_be_bytes());
+                kept.extend(ie.content());
+            }
+        }
+        assert_eq!(quota, length);
+        assert_eq!(kept, wire);
+    }
     Ok(())
 }
 ```
@@ -399,6 +536,59 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     assert_eq!(kept[0].to_string(), "PFCP Session Establishment Request (SEID 0x0, sequence 2)");
+    Ok(())
+}
+```
+
+## Check a request and its response before updating the rules
+
+First match the response to an outstanding request by IP address, port and sequence
+number. A `Node` does this for you. Then check both messages using the negotiated
+features and the session's current rules.
+
+`SessionRules::apply` checks the message types and Cause. It assumes you have paired
+the messages. For a partial acceptance it skips operations listed as failures.
+
+```rust
+use oxirush_pfcp::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let cp = [192, 0, 2, 1].into();
+    let up = [192, 0, 2, 2].into();
+    let pdi = Pdi::new(SourceInterface::new(SourceInterfaceValue::Access));
+    let pdr = CreatePdr::new_n4(PdrId::new(1), Precedence::new(1), pdi)
+        .with_far_id(FarId::new(7));
+    let far = CreateFar::new(FarId::new(7), ApplyAction { drop: true, ..Default::default() });
+    let request = SessionEstablishmentRequest::new_n4(
+        NodeId::Ipv4(cp), FSeid::ipv4(1, cp), [pdr], [far],
+    );
+    let request = Message::session(0, 7, request);
+    let response = SessionEstablishmentResponse::new(
+        NodeId::Ipv4(up), Cause::new(CauseValue::RequestAccepted),
+    ).with_up_f_seid(FSeid::ipv4(2, up));
+    let response = Message::session(1, 7, response);
+
+    let mut rules = SessionRules::new();
+    let features = UpFunctionFeatures::default();
+    let known = Known::default().with_up_features(&features);
+    assert!(request.check_with(Interfaces::N4, &known).is_empty());
+    assert!(response.check_with(Interfaces::N4, &known.with_request(&request)).is_empty());
+    assert_eq!(response.cause(), Some(CauseValue::RequestAccepted));
+    rules.apply(&request, &response);
+
+    // Remove both rules. A later request to remove them again must fail the check.
+    let change = SessionModificationRequest::default()
+        .with_remove_pdr(RemovePdr::new(PdrId::new(1)))
+        .with_remove_far(RemoveFar::new(FarId::new(7)));
+    let change = Message::session(2, 8, change);
+    let reply = SessionModificationResponse::new(Cause::new(CauseValue::RequestAccepted));
+    let reply = Message::session(1, 8, reply);
+    let before = known.with_session(&rules);
+    assert!(change.check_with(Interfaces::N4, &before).is_empty());
+    assert!(reply.check_with(Interfaces::N4, &before.with_request(&change)).is_empty());
+    assert_eq!(reply.cause(), Some(CauseValue::RequestAccepted));
+    rules.apply(&change, &reply);
+    assert!(!change.check_with(Interfaces::N4, &known.with_session(&rules)).is_empty());
     Ok(())
 }
 ```

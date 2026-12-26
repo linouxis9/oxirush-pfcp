@@ -25,25 +25,33 @@
 //! in any task.
 //!
 //! ```no_run
-//! # use oxirush_pfcp::{endpoint::Endpoint, node::{Function, NodeConfig}, *};
-//! # async fn run(mut endpoint: Endpoint, smf: std::net::SocketAddr, seid: u64) {
-//! let handle = endpoint.handle();
-//! let report = handle.session_request(seid, SessionReportRequest::default());
-//! tokio::pin!(report);
-//! loop {
-//!     tokio::select! {
-//!         response = &mut report => break,
-//!         Some(incoming) = endpoint.incoming() => { /* answer it */ }
+//! use oxirush_pfcp::{endpoint::{Endpoint, EndpointError}, *};
+//!
+//! // This UPF accepts deletions while waiting for a report response.
+//! async fn report(mut endpoint: Endpoint, seid: u64) -> Result<Option<CauseValue>, EndpointError> {
+//!     let handle = endpoint.handle();
+//!     let kind = ReportType { upir: true, ..Default::default() };
+//!     let report = handle.session_request(seid, SessionReportRequest::new(kind));
+//!     tokio::pin!(report);
+//!     loop {
+//!         tokio::select! {
+//!             response = &mut report => return Ok(response?.cause()),
+//!             Some(incoming) = endpoint.incoming() => {
+//!                 if matches!(incoming.message.body, Body::SessionDeletionRequest(_)) {
+//!                     let accepted = Cause::new(CauseValue::RequestAccepted);
+//!                     incoming.respond(SessionDeletionResponse::new(accepted)).await?;
+//!                 }
+//!             }
+//!         }
 //!     }
 //! }
-//! # }
 //! ```
 //!
 //! # When a queue is full
 //!
-//! The endpoint drops requests and events that find their queue full, and counts them in
-//! [`Statistics`]. A dropped event is lost. A dropped request is not: the peer sends it
-//! again. The same happens if you drop an [`Incoming`] without an answer.
+//! The endpoint counts dropped requests and events in [`Statistics`]. Dropped events are lost.
+//! If you drop an [`Incoming`] without an answer or its queue is full, the node forgets it.
+//! You can receive that request again if the peer retries.
 //!
 //! # Batches
 //!
@@ -201,8 +209,8 @@ impl std::error::Error for EndpointError {}
 
 /// A request of a peer, with the means to answer it.
 ///
-/// If you drop it without an answer, the node forgets the request. The peer then sends it
-/// again, and you get it again. An `Incoming` does not keep the endpoint running.
+/// The node forgets this request if you drop it unanswered. You can receive it again if the
+/// peer retries. An `Incoming` does not keep the endpoint running.
 #[derive(Debug)]
 pub struct Incoming {
     /// The request.
