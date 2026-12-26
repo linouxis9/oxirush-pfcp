@@ -1219,3 +1219,44 @@ async fn a_local_send_failure_is_reported_to_the_responder() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn a_full_queue_releases_the_waiting_slots_before_the_next_burst() {
+    ended(async {
+        let config = NodeConfig {
+            capacity: 512,
+            strangers: 512,
+            ..config(Function::Up)
+        };
+        let queues = Queues {
+            incoming: 1,
+            ..Queues::default()
+        };
+        let mut endpoint = Endpoint::bind_with(ANY, config, queues).await.unwrap();
+        let handle = endpoint.handle();
+        let peer = tokio::net::UdpSocket::bind(ANY).await.unwrap();
+        let from = peer.local_addr().unwrap();
+        // Queue one batch in a single turn so the socket cannot drop any requests.
+        for batch in [1..=512, 513..=1023] {
+            let refused = handle
+                .with(move |node, now| {
+                    for sequence in batch {
+                        node.handle_datagram(now, from, &setup(sequence));
+                    }
+                    node.counters().refused
+                })
+                .await
+                .unwrap();
+            assert_eq!(refused, 0);
+        }
+        let first = within(endpoint.incoming()).await.unwrap();
+        assert_eq!(first.request.sequence, 1);
+        assert_eq!(handle.statistics().incoming_dropped, 1022);
+        peer.send_to(&setup(1023), handle.local_addr())
+            .await
+            .unwrap();
+        let retry = within(endpoint.incoming()).await.unwrap();
+        assert_eq!(retry.request.sequence, 1023);
+    })
+    .await;
+}

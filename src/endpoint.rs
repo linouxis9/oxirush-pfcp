@@ -855,20 +855,21 @@ impl Task {
                 }
                 (Event::Request { request, message }, _) => {
                     let held = size_of::<Incoming>() + message.body.heap_size();
-                    let incoming = Incoming {
-                        message,
-                        request,
-                        commands: self.responder.clone(),
-                        forgets: self.forgetting.clone(),
-                        answered: false,
-                        held,
-                    };
-                    // A request that the queue does not hold, of entries or of octets, is
-                    // dropped: its retransmission comes in again, as the Incoming forgets it.
-                    // Its octets are counted before the caller can take it.
+                    // Count the request before the caller can take it.
                     let queued = self.queued.fetch_add(held, Ordering::Relaxed);
                     let fits = queued == 0 || queued.saturating_add(held) <= self.incoming_octets;
-                    if !fits || self.incoming.try_send(incoming).is_err() {
+                    if fits && let Ok(slot) = self.incoming.try_reserve() {
+                        slot.send(Incoming {
+                            message,
+                            request,
+                            commands: self.responder.clone(),
+                            forgets: self.forgetting.clone(),
+                            answered: false,
+                            held,
+                        });
+                    } else {
+                        // Free the slot before the next request, including an immediate retry.
+                        self.node.forget(&request);
                         self.queued.fetch_sub(held, Ordering::Relaxed);
                         self.statistics
                             .incoming_dropped

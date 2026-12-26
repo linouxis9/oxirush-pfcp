@@ -100,6 +100,8 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 
 ### Fixed
 
+- When the incoming queue is full, the endpoint immediately frees the waiting slot for
+  each dropped request. Its next retransmission can then reach the application.
 - Ending or replacing an association fails its outstanding requests with
   `Failure::AssociationEnded`. A stale answer returns `NodeError::Forgotten`.
 - A late response, cancellation or timeout of a CP F-SEID change leaves a reused SEID
