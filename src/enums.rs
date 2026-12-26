@@ -362,15 +362,28 @@ pfcp_enum! {
 }
 
 impl CauseValue {
-    /// Whether the Cause accepts the request, as its receiver reads it: 1 to 63, of which
-    /// Table 8.2.1-1 has 4 to 63 read as "Request accepted (success)" (NOTE 1). The node
-    /// and check() read an acceptance so.
-    pub(crate) const fn accepts(self) -> bool {
+    /// Returns `true` for an acceptance cause (1 to 63 in Table 8.2.1-1).
+    ///
+    /// An acceptance can be partial or leave usage reports to come. Check which cause
+    /// you received before applying all the rules or ending the session. A receiver
+    /// treats 4 to 63 as [`RequestAccepted`](Self::RequestAccepted) (NOTE 1).
+    /// The reserved value 0 neither accepts nor [rejects](Self::rejects) the request.
+    ///
+    /// ```
+    /// use oxirush_pfcp::CauseValue;
+    ///
+    /// assert!(CauseValue::RequestPartiallyAccepted.accepts());
+    /// assert!(CauseValue::MoreUsageReportToSend.accepts());
+    /// assert!(!CauseValue::NoResourcesAvailable.accepts());
+    /// ```
+    pub const fn accepts(self) -> bool {
         matches!(self.effective().value(), 1..=63)
     }
 
-    /// Returns `true` if the Cause rejects the request: a value from 64 to 255.
-    // A Cause of 0, which Table 8.2.1-1 reserves, neither accepts nor rejects.
+    /// Returns `true` for a rejection cause (64 to 255 in Table 8.2.1-1).
+    ///
+    /// An invalid cause of 0 also returns `false`. Use [`accepts`](Self::accepts)
+    /// to test for acceptance.
     pub const fn rejects(self) -> bool {
         self.value() >= 64
     }

@@ -34,7 +34,8 @@ If several of your dependencies use oxirush-utils, update them together. Types o
   flag of each field.
 - `Deviation::failed_rule_id()`: the rule to name in the answer to a request.
 - `FailedRuleId::id()`: the ID of the rule as a number.
-- `CauseValue::rejects()`: whether a response rejects the request.
+- `CauseValue::accepts()` and `CauseValue::rejects()` distinguish acceptance, rejection
+  and the reserved cause of 0.
 - `NetworkInstance::name()`, `ApnDnn::from_name()` and `ApnDnn::name()` convert a name from and to
   text.
 

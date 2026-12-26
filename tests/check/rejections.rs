@@ -224,6 +224,28 @@ fn a_rejection_carries_no_ie_that_it_may_not_as_octets_either() {
     assert!(!checked(1, &[&[]], Interfaces::N4).contains(&off));
 }
 
+/// Table 8.2.1-1 separates reserved, accepted and rejected causes.
+#[test]
+fn the_acceptance_range_includes_partial_acceptance_and_more_reports() {
+    let values = [0, 1, 2, 3, 4, 63, 64].map(CauseValue::from_value);
+    assert_eq!(
+        values.map(CauseValue::accepts),
+        [false, true, true, true, true, true, false]
+    );
+    assert_eq!(
+        values.map(CauseValue::rejects),
+        [false, false, false, false, false, false, true]
+    );
+    assert_eq!(values[2], CauseValue::MoreUsageReportToSend);
+    assert_eq!(values[3], CauseValue::RequestPartiallyAccepted);
+    for code in [4, 63] {
+        assert_eq!(
+            CauseValue::from_value(code).effective(),
+            CauseValue::RequestAccepted
+        );
+    }
+}
+
 /// Table 8.2.1-1 NOTE 1: a Cause of 4 to 63 is read as "Request accepted (success)", so an
 /// establishment accepted with one needs the UP F-SEID, as the node reads it; NOTE 2: one
 /// of 93 to 255 is a rejection, which carries no Created PDR (§7.2.3.2).

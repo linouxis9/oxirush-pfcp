@@ -273,10 +273,11 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 const IP: Ipv4Addr = Ipv4Addr::LOCALHOST;
 const STARTED: NtpTime = NtpTime::from_unix(1_700_000_000);
 
-// A matching response can still reject the request.
+// This example needs full success. CauseValue::accepts() also includes
+// partial acceptance and a deletion with usage reports still to come.
 fn require_success(response: &Message) -> Result<(), Error> {
     match response.cause() {
-        Some(CauseValue::RequestAccepted) => Ok(()),
+        Some(cause) if cause.effective() == CauseValue::RequestAccepted => Ok(()),
         Some(cause) => Err(format!("PFCP request failed with {cause}").into()),
         None => Err("missing Cause".into()),
     }
@@ -416,6 +417,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(message.node_id(), Some(&NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 2))));
     let response = message.as_session_establishment_response()?;
     let cause = response.cause()?;
+    assert!(cause.accepts());
     assert_eq!(cause, CauseValue::RequestAccepted);
     assert_eq!((cause.to_string(), cause.value()), ("Request accepted (success)".into(), 1));
     let up_f_seid = response.up_f_seid()?;
