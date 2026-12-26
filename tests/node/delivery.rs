@@ -2006,3 +2006,26 @@ fn the_caller_can_answer_heartbeats() {
     upf.forget(&unanswered);
     assert!(sent(&mut upf).is_empty());
 }
+
+#[test]
+fn an_explicit_sequence_shares_the_allocator_with_ordinary_requests() {
+    let mut node = node(SMF, Function::Cp);
+    assert!(!node.reserve_sequence_at(0x0100_0000));
+    for sequence in [0, 1, 0x00ff_ffff] {
+        assert!(node.reserve_sequence_at(sequence));
+        assert!(!node.reserve_sequence_at(sequence));
+    }
+    let generated = node.reserve_sequence().unwrap();
+    assert_eq!(generated, 2);
+    assert!(!node.reserve_sequence_at(generated));
+    assert!(node.release_sequence(generated));
+    assert!(node.reserve_sequence_at(generated));
+    let request = node.request(at(0), UPF, heartbeat()).unwrap();
+    let sequence = node.sequence(request).unwrap();
+    assert_eq!(sequence, 3);
+    assert!(!node.reserve_sequence_at(sequence));
+    assert!(node.cancel(at(0), request));
+    assert!(!node.reserve_sequence_at(sequence));
+    node.handle_timeout(node.config().keep);
+    assert!(node.reserve_sequence_at(sequence));
+}

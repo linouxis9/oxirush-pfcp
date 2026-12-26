@@ -20,6 +20,7 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 - Set `NodeConfig::answer_heartbeats` to `false` to answer Heartbeat Requests yourself.
   The default is `true`. Add this field if you construct `NodeConfig` with a struct literal.
 - `Node::sequence()` returns the sequence number of an outstanding request.
+- `Node::reserve_sequence_at()` reserves a specific sequence number for a raw request.
 - `request.cp_f_seid()`, and such a method for every IE of a message or a grouped IE. It
   returns the IE, or `Missing`, an error that names the IE and the message.
 - `message.as_heartbeat_request()`, and such a method for every message. It returns the

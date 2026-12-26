@@ -399,6 +399,26 @@ impl Node {
         Ok(sequence)
     }
 
+    /// Reserves a specific sequence number for a request sent with [`send_raw`](Self::send_raw).
+    ///
+    /// Returns `false` if the number exceeds 24 bits, is already reserved, or belongs to an
+    /// outstanding or recently completed request. Call [`release_sequence`](Self::release_sequence)
+    /// when the exchange ends.
+    ///
+    /// ```
+    /// use oxirush_pfcp::{node::{Function, Node, NodeConfig}, NodeId, NtpTime};
+    ///
+    /// let id = NodeId::Ipv4([192, 0, 2, 1].into());
+    /// let mut node = Node::new(NodeConfig::new(id, Function::Cp, NtpTime(1)));
+    /// assert!(node.reserve_sequence_at(1));
+    /// assert!(!node.reserve_sequence_at(1));
+    /// assert_ne!(node.reserve_sequence().unwrap(), 1);
+    /// assert!(node.release_sequence(1));
+    /// ```
+    pub fn reserve_sequence_at(&mut self, sequence: u32) -> bool {
+        sequence <= 0x00ff_ffff && self.sequence_free(sequence) && self.reserved.insert(sequence)
+    }
+
     /// Gives a reserved sequence number back to the node.
     ///
     /// Returns `false` if it was not reserved.
@@ -537,21 +557,22 @@ impl Node {
         Some(request)
     }
 
+    fn sequence_free(&self, sequence: u32) -> bool {
+        let lowest = SocketAddr::new(IpAddr::V4(core::net::Ipv4Addr::UNSPECIFIED), 0);
+        let recent = self
+            .finished
+            .range((sequence, lowest)..)
+            .next()
+            .is_some_and(|((finished, _), _)| *finished == sequence);
+        !self.outstanding.contains_key(&sequence) && !self.reserved.contains(&sequence) && !recent
+    }
+
     /// The next sequence number of no outstanding, reserved or recent request.
     pub(super) fn next_free_sequence(&mut self) -> Result<u32, NodeError> {
         for _ in 0..=0x00ff_ffff {
             let sequence = self.next_sequence;
             self.next_sequence = (self.next_sequence + 1) & 0x00ff_ffff;
-            let lowest = SocketAddr::new(IpAddr::V4(core::net::Ipv4Addr::UNSPECIFIED), 0);
-            let recent = self
-                .finished
-                .range((sequence, lowest)..)
-                .next()
-                .is_some_and(|((finished, _), _)| *finished == sequence);
-            if !self.outstanding.contains_key(&sequence)
-                && !self.reserved.contains(&sequence)
-                && !recent
-            {
+            if self.sequence_free(sequence) {
                 return Ok(sequence);
             }
         }
