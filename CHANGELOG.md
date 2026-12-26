@@ -98,6 +98,8 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 
 ### Fixed
 
+- Ending or replacing an association fails its outstanding requests with
+  `Failure::AssociationEnded`. A stale answer returns `NodeError::Forgotten`.
 - A late response, cancellation or timeout of a CP F-SEID change leaves a reused SEID
   with its new owner.
 - `Node` and `Endpoint` now expire unanswered requests after `keep` even on an idle socket.

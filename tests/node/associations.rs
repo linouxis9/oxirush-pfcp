@@ -968,3 +968,212 @@ fn a_request_has_the_node_id_that_it_carries() {
         assert_eq!(received.node_id, carried.then(id), "{message}");
     }
 }
+
+/// A release or update sent in the old association must not act on the replacement.
+#[test]
+fn an_old_release_or_update_cannot_change_a_new_association() {
+    for local_end in [true, false] {
+        for replacement in [UPF, OTHER] {
+            let (mut smf, mut upf) = associated(at(0));
+            let update = AssociationUpdateRequest::new(node_id(SMF));
+            let update = smf.request(at(1), UPF, Message::node(0, update)).unwrap();
+            let release = AssociationReleaseRequest::new(node_id(SMF));
+            let release = smf.request(at(1), UPF, Message::node(0, release)).unwrap();
+            let requests = sent(&mut smf);
+            let mut responses = Vec::new();
+            for datagram in requests {
+                upf.handle_datagram(at(1), SMF, &datagram.octets);
+                let (received, _) = request(&mut upf);
+                if received.message_type == 7 {
+                    let features = UpFunctionFeatures {
+                        bundl: true,
+                        ..up_features()
+                    };
+                    let answer = AssociationUpdateResponse::new(node_id(UPF), accepted())
+                        .with_up_function_features(features);
+                    upf.respond(at(1), &received, answer).unwrap();
+                } else {
+                    let answer = AssociationReleaseResponse::new(node_id(UPF), accepted());
+                    upf.respond(at(1), &received, answer).unwrap();
+                }
+                responses.extend(sent(&mut upf));
+            }
+            if local_end {
+                assert!(smf.end_association(UPF));
+            }
+            smf.handle_datagram(at(2), UPF, &setup_of(replacement, 30, 2000));
+            let mut ended = events(&mut smf);
+            let setup = ended
+                .iter()
+                .find_map(|event| match event {
+                    Event::Request { request, .. } => Some(request),
+                    _ => None,
+                })
+                .unwrap();
+            let answer = AssociationSetupResponse::new(
+                node_id(SMF),
+                accepted(),
+                RecoveryTimeStamp::new(NtpTime(1000)),
+            );
+            smf.respond(at(2), setup, answer).unwrap();
+            sent(&mut smf);
+            ended.extend(events(&mut smf));
+            for id in [release, update] {
+                assert!(
+                    ended.iter().any(
+                        |event| matches!(event, Event::Failed { request, .. } if *request == id)
+                    )
+                );
+            }
+            let association = smf.association(UPF).unwrap().clone();
+            assert_eq!(association.node_id, node_id(replacement));
+            smf.request(at(2), UPF, establishment(1)).unwrap();
+            let sequence = decoded(&sent(&mut smf)[0]).header.sequence;
+            let response = SessionEstablishmentResponse::new(node_id(replacement), accepted())
+                .with_up_f_seid(FSeid::ipv4(2, [10, 0, 0, 2].into()));
+            let response = Message::session(1, sequence, response).encode().unwrap();
+            smf.handle_datagram(at(2), UPF, &response);
+            assert_eq!(smf.session(1).unwrap().peer_seid, Some(2));
+            smf.handle_timeout(at(4));
+            assert!(sent(&mut smf).is_empty());
+            for datagram in responses {
+                smf.handle_datagram(at(4), UPF, &datagram.octets);
+                assert_eq!(violations(&mut smf), [ViolationKind::LateResponse]);
+                assert_eq!(smf.association(UPF), Some(&association));
+                assert_eq!(smf.session(1).unwrap().peer_seid, Some(2));
+            }
+        }
+    }
+}
+
+#[test]
+fn an_establishment_waiting_for_an_answer_ends_with_its_association() {
+    for replacement in [None, Some(SMF), Some(OTHER)] {
+        let (mut smf, mut upf) = associated(at(0));
+        smf.request(at(1), UPF, establishment(1)).unwrap();
+        pass(&mut smf, &mut upf, UPF, at(1));
+        let (held, _) = request(&mut upf);
+        let release = Message::node(5, AssociationReleaseRequest::new(node_id(SMF)))
+            .encode()
+            .unwrap();
+        upf.handle_datagram(at(1), SMF, &release);
+        let (received, _) = request(&mut upf);
+        let answer = AssociationReleaseResponse::new(node_id(UPF), accepted());
+        upf.respond(at(1), &received, answer).unwrap();
+        let reply = sent(&mut upf);
+        assert_eq!(reply.len(), 1);
+        upf.handle_datagram(at(2), SMF, &release);
+        assert_eq!(sent(&mut upf), reply, "replay the release response");
+        if let Some(node) = replacement {
+            upf.handle_datagram(at(2), SMF, &setup_of(node, 6, 2000));
+            let (setup, _) = request(&mut upf);
+            upf.respond(at(2), &setup, setup_answer()).unwrap();
+            sent(&mut upf);
+        }
+        let answer = SessionEstablishmentResponse::new(node_id(UPF), accepted())
+            .with_up_f_seid(FSeid::ipv4(2, [10, 0, 0, 2].into()));
+        assert_eq!(upf.respond(at(2), &held, answer), Err(NodeError::Forgotten));
+        assert_eq!(upf.sessions().count(), 0);
+        assert!(sent(&mut upf).is_empty());
+    }
+}
+
+#[test]
+fn replacement_forgets_pending_requests_and_keeps_other_peers() {
+    let (mut smf, mut upf) = associated(at(0));
+    let pending = smf.request(at(1), UPF, establishment(1)).unwrap();
+    let other = smf.request(at(1), OTHER, heartbeat()).unwrap();
+    let datagrams = sent(&mut smf);
+    upf.handle_datagram(at(1), SMF, &datagrams[0].octets);
+    let (held, _) = request(&mut upf);
+    let setup = AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(2000)));
+    smf.request(at(2), UPF, Message::node(0, setup)).unwrap();
+    pass(&mut smf, &mut upf, UPF, at(2));
+    let (setup, _) = request(&mut upf);
+    upf.respond(at(2), &setup, setup_answer()).unwrap();
+    pass(&mut upf, &mut smf, SMF, at(2));
+    let answer = SessionEstablishmentResponse::new(node_id(UPF), accepted())
+        .with_up_f_seid(FSeid::ipv4(2, [10, 0, 0, 2].into()));
+    assert_eq!(upf.respond(at(2), &held, answer), Err(NodeError::Forgotten));
+    assert!(sent(&mut upf).is_empty());
+    assert!(
+        events(&mut smf)
+            .iter()
+            .any(|event| matches!(event, Event::Failed { request, .. } if *request == pending))
+    );
+    assert!(smf.session(1).is_none());
+    smf.handle_timeout(at(4));
+    assert_eq!(sent(&mut smf), datagrams[1..]);
+    assert!(smf.cancel(at(4), other));
+}
+
+#[test]
+fn the_association_named_by_a_held_release_can_be_replaced_safely() {
+    let (_, mut upf) = associated(at(0));
+    let release = Message::node(6, AssociationReleaseRequest::new(node_id(SMF)));
+    upf.handle_datagram(at(1), OTHER, &release.encode().unwrap());
+    let (received, _) = request(&mut upf);
+    assert!(received.stranger);
+    upf.handle_datagram(at(2), SMF, &setup_of(SMF, 7, 2000));
+    let (setup, _) = request(&mut upf);
+    upf.respond(at(2), &setup, setup_answer()).unwrap();
+    sent(&mut upf);
+    let answer = AssociationReleaseResponse::new(node_id(UPF), accepted());
+    assert_eq!(
+        upf.respond(at(3), &received, answer),
+        Err(NodeError::Forgotten)
+    );
+    assert!(upf.association(SMF).is_some());
+    assert!(sent(&mut upf).is_empty());
+}
+
+#[test]
+fn ending_an_association_stops_its_queued_retries() {
+    let (mut smf, _) = associated(at(0));
+    let release = AssociationReleaseRequest::new(node_id(SMF));
+    let id = smf.request(at(1), UPF, Message::node(0, release)).unwrap();
+    let first = sent(&mut smf);
+    smf.handle_timeout(at(4));
+    // A caller can also have queued raw traffic to the same address.
+    smf.send_raw(UPF, 8, first[0].octets.to_vec());
+    assert!(smf.end_association(UPF));
+    let ended = events(&mut smf);
+    assert!(
+        ended
+            .iter()
+            .any(|e| matches!(e, Event::Failed { request, .. } if *request == id))
+    );
+    assert_eq!(sent(&mut smf), first);
+}
+
+#[test]
+fn setup_requests_can_cross() {
+    let (mut smf, mut upf) = (node(SMF, Function::Cp), node(UPF, Function::Up));
+    let setup = |peer| {
+        Message::node(
+            0,
+            AssociationSetupRequest::new(node_id(peer), RecoveryTimeStamp::new(NtpTime(1000))),
+        )
+    };
+    smf.request(at(0), UPF, setup(SMF)).unwrap();
+    upf.request(at(0), SMF, setup(UPF)).unwrap();
+    pass(&mut smf, &mut upf, UPF, at(0));
+    pass(&mut upf, &mut smf, SMF, at(0));
+    let (to_smf, _) = request(&mut smf);
+    let (to_upf, _) = request(&mut upf);
+    let response = AssociationSetupResponse::new(
+        node_id(SMF),
+        accepted(),
+        RecoveryTimeStamp::new(NtpTime(1000)),
+    );
+    smf.respond(at(1), &to_smf, response).unwrap();
+    upf.respond(at(1), &to_upf, setup_answer()).unwrap();
+    pass(&mut smf, &mut upf, UPF, at(2));
+    pass(&mut upf, &mut smf, SMF, at(2));
+    for node in [&mut smf, &mut upf] {
+        assert_eq!(node.associations().count(), 1);
+        let seen = events(node);
+        assert!(seen.iter().any(|e| matches!(e, Event::Response { .. })));
+        assert!(!seen.iter().any(|e| matches!(e, Event::Failed { .. })));
+    }
+}

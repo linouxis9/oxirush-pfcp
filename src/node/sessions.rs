@@ -124,17 +124,19 @@ impl Node {
                     self.answers.forget_before(addresses, self.next_received);
                 }
             }
-            Body::AssociationReleaseResponse(_) if accepted => {
+            Body::AssociationReleaseResponse(_) if accepted && request.association.is_some() => {
                 if let Some(key) = self
                     .association_of(from)
                     .map(|association| association.key.clone())
                 {
-                    self.release(&key);
+                    self.release(&key, Some(now));
                 }
             }
             // The set features of the peer's function that the answer to an update carries
             // (Table 7.4.4.4-1), as those of its request.
-            Body::AssociationUpdateResponse(response) if accepted => {
+            Body::AssociationUpdateResponse(response)
+                if accepted && request.association.is_some() =>
+            {
                 let features = self.features_of(
                     response.cp_function_features.as_ref(),
                     response.up_function_features.as_ref(),
@@ -382,7 +384,7 @@ impl Node {
                 self.update_set(&key_of(node_id), None, None, own);
             }
             // The association that the request names (§6.2.8).
-            (Body::AssociationReleaseResponse(_), _) => self.release(&key_of(node_id)),
+            (Body::AssociationReleaseResponse(_), _) => self.release(&key_of(node_id), Some(now)),
             _ => {}
         }
     }

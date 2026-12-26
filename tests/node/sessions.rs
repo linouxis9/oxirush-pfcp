@@ -2311,7 +2311,14 @@ fn a_session_that_moves_is_one_session() {
     let (mut smf, _, cp_seid, ..) = moving();
     assert!(smf.end_association(UPF));
     let released = events(&mut smf);
-    let [Event::Released { sessions, .. }] = &released[..] else {
+    let [
+        Event::Failed {
+            failure: Failure::AssociationEnded,
+            ..
+        },
+        Event::Released { sessions, .. },
+    ] = &released[..]
+    else {
         panic!("{released:?}")
     };
     assert_eq!(sessions, &[cp_seid]);

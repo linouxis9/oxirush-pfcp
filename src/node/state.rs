@@ -36,6 +36,7 @@ pub struct Association {
     /// [`NodeConfig::request_port`]: super::NodeConfig::request_port
     pub peer: SocketAddr,
     pub(crate) key: Vec<u8>,
+    pub(crate) mark: u64,
     /// What the peer announced in its setup and updates.
     pub(crate) set: SetOf,
     /// The features that the node announced to the peer.
@@ -485,6 +486,8 @@ pub(crate) struct Answers {
     /// The requests that wait for their answer, the rejections of the node and the other
     /// answers, by when they go.
     waiting: BTreeSet<(Duration, SocketAddr, u32)>,
+    /// Requests that can still change their association, by association mark.
+    active: BTreeMap<(u64, u64), (SocketAddr, u32)>,
     rejections: BTreeSet<(Duration, SocketAddr, u32)>,
     answers: BTreeSet<(Duration, SocketAddr, u32)>,
     /// How many requests of hosts without an association wait for their answer.
@@ -528,6 +531,9 @@ impl Answers {
     pub(crate) fn remove(&mut self, key: &(SocketAddr, u32)) -> Option<Answered> {
         let entry = self.entries.remove(key)?;
         self.index(&entry).remove(&(entry.expires, key.0, key.1));
+        if let Some(mark) = entry.open.as_ref().and_then(|r| r.association) {
+            self.active.remove(&(mark, entry.id));
+        }
         if entry.stranger && entry.response.is_none() {
             self.strangers -= 1;
         }
@@ -536,6 +542,9 @@ impl Answers {
 
     fn insert(&mut self, key: (SocketAddr, u32), entry: Answered) {
         self.index(&entry).insert((entry.expires, key.0, key.1));
+        if let Some(mark) = entry.open.as_ref().and_then(|r| r.association) {
+            self.active.insert((mark, entry.id), key);
+        }
         if entry.stranger && entry.response.is_none() {
             self.strangers += 1;
         }
@@ -611,14 +620,20 @@ impl Answers {
         response: Vec<u8>,
         expires: Duration,
     ) {
-        if self.entries.get(&key).is_none_or(|entry| entry.id != id) {
+        let Some(entry) = self.entries.get_mut(&key).filter(|entry| entry.id == id) else {
             return;
+        };
+        let old = (entry.expires, key.0, key.1);
+        if entry.response.replace(response).is_none() {
+            self.waiting.remove(&old);
+            if entry.stranger {
+                self.strangers -= 1;
+            }
+        } else {
+            self.answers.remove(&old);
         }
-        if let Some(mut entry) = self.remove(&key) {
-            entry.response = Some(response);
-            entry.expires = expires;
-            self.insert(key, entry);
-        }
+        entry.expires = expires;
+        self.answers.insert((expires, key.0, key.1));
     }
 
     /// The request of `key` while its peer waits for its response.
@@ -637,6 +652,9 @@ impl Answers {
     /// request, as the node gave it to the caller, while it was open.
     pub(crate) fn end(&mut self, key: &(SocketAddr, u32)) -> Option<super::Received> {
         let open = self.entries.get_mut(key)?.open.take()?;
+        if let Some(mark) = open.association {
+            self.active.remove(&(mark, open.id));
+        }
         Some(*open)
     }
 
@@ -668,6 +686,14 @@ impl Answers {
     pub(crate) fn forget(&mut self, key: &(SocketAddr, u32), id: u64) {
         if self.entries.get(key).is_some_and(|entry| entry.id == id) {
             self.remove(key);
+        }
+    }
+
+    /// Forget unanswered requests. Keep completed replies, including the release itself.
+    pub(crate) fn forget_association(&mut self, mark: u64) {
+        let range = (mark, 0)..=(mark, u64::MAX);
+        while let Some((_, &key)) = self.active.range(range.clone()).next() {
+            self.remove(&key);
         }
     }
 

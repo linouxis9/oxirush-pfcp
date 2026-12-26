@@ -1112,3 +1112,39 @@ async fn an_idle_endpoint_refuses_an_expired_answer() {
     })
     .await;
 }
+
+#[tokio::test]
+async fn ending_an_association_wakes_the_outstanding_caller() {
+    ended(async {
+        let endpoint = Endpoint::bind(ANY, config(Function::Cp)).await.unwrap();
+        let smf = endpoint.handle();
+        let mut upf = Endpoint::bind(ANY, config(Function::Up)).await.unwrap();
+        let peer = upf.handle().local_addr();
+        let setup = AssociationSetupRequest::new(
+            NodeId::Ipv4(Ipv4Addr::LOCALHOST),
+            RecoveryTimeStamp::new(NtpTime(7)),
+        );
+        let serve = async {
+            let incoming = upf.incoming().await.unwrap();
+            answer(&upf.handle(), incoming).await;
+        };
+        let (response, ()) = tokio::join!(smf.request(peer, Message::node(0, setup)), serve);
+        assert_eq!(response.unwrap().cause(), Some(CauseValue::RequestAccepted));
+        let release = AssociationReleaseRequest::new(NodeId::Ipv4(Ipv4Addr::LOCALHOST));
+        let finish = async {
+            let held = upf.incoming().await.unwrap();
+            assert!(
+                smf.with(move |node, _| node.end_association(peer))
+                    .await
+                    .unwrap()
+            );
+            drop(held);
+        };
+        let (response, ()) = tokio::join!(smf.request(peer, Message::node(0, release)), finish);
+        assert_eq!(
+            response,
+            Err(EndpointError::Failed(Failure::AssociationEnded))
+        );
+    })
+    .await;
+}

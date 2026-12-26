@@ -68,6 +68,7 @@ pub(crate) struct Pending {
 #[derive(Debug, Clone)]
 pub(crate) struct Outstanding {
     pub(crate) id: RequestId,
+    pub(crate) association: Option<u64>,
     pub(crate) to: SocketAddr,
     pub(crate) message_type: u8,
     pub(crate) octets: super::Datagram,
@@ -483,9 +484,10 @@ impl Node {
             sequence,
             Outstanding {
                 id,
+                association: self.owner(to, message_type, local_seid),
                 to,
                 message_type,
-                octets: octets.clone().into(),
+                octets: octets.into(),
                 deadline,
                 attempts: 0,
                 priority,
@@ -497,12 +499,29 @@ impl Node {
                 features,
             },
         );
-        self.queue(Transmit {
-            to,
-            priority,
-            octets: octets.into(),
-        });
+        self.transmits[usize::from(priority.min(15))].push_back(Queued::Request(sequence, id));
         Ok(id)
+    }
+
+    /// An old request or reply must not act on the next association at this address.
+    pub(super) fn retire(&mut self, mark: u64, now: Option<Duration>) {
+        self.answers.forget_association(mark);
+        let pending: Vec<_> = self
+            .outstanding
+            .iter()
+            .filter(|(_, request)| request.association == Some(mark))
+            .map(|(sequence, _)| *sequence)
+            .collect();
+        for sequence in pending {
+            // A local release has no timestamp. Keep the sequence through its next deadline.
+            let request = &self.outstanding[&sequence];
+            self.fail(
+                now.unwrap_or(request.deadline),
+                request.to,
+                sequence,
+                Failure::AssociationEnded,
+            );
+        }
     }
 
     /// The outstanding request of `sequence`, which is no longer.
@@ -557,7 +576,7 @@ impl Node {
         let request = self.take(sequence).expect("outstanding");
         let (id, deadline, heartbeat) = (request.id, request.deadline, request.heartbeat);
         self.deadlines.remove(&(deadline, sequence));
-        self.finish(now, sequence, from, false);
+        self.finish(now, sequence, from, failure == Failure::AssociationEnded);
         self.abandon(&request);
         if !heartbeat {
             self.events.push_back(Event::Failed {
@@ -602,7 +621,7 @@ impl Node {
 
     pub(super) fn queue(&mut self, transmit: Transmit) {
         let priority = usize::from(transmit.priority.min(15));
-        self.transmits[priority].push_back(transmit);
+        self.transmits[priority].push_back(Queued::Datagram(transmit));
     }
 
     pub(super) fn violation(&mut self, from: SocketAddr, kind: ViolationKind, octets: &[u8]) {

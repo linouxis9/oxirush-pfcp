@@ -71,6 +71,19 @@ impl Node {
             .and_then(|key| self.associations.get(key))
     }
 
+    /// Which association owns this transaction. A setup can cross another setup.
+    pub(super) fn owner(&self, peer: SocketAddr, kind: u8, local: Option<u64>) -> Option<u64> {
+        if kind == 5 {
+            return None;
+        }
+        if kind >= 52
+            && let Some(session) = local.and_then(|local| self.sessions.get(&local))
+        {
+            return self.associations.get(&session.node).map(|a| a.mark);
+        }
+        self.association_of(peer).map(|a| a.mark)
+    }
+
     /// Whether two addresses belong to one peer (§4.2.2).
     ///
     /// A peer has one IP address and any port. For a node without `request_port`, it also has one
@@ -337,14 +350,16 @@ impl Node {
             .filter(|other| **other != key)
             .cloned()
         {
-            self.release(&other);
+            self.release(&other, Some(now));
         }
+        let mark = self.mark();
         let replaced = self.associations.insert(
             key.clone(),
             Association {
                 node_id: node_id.clone(),
                 peer,
                 key: key.clone(),
+                mark,
                 set,
                 own,
             },
@@ -359,6 +374,7 @@ impl Node {
         self.start_again([peer].into_iter().chain(old), &key);
         let mut ended = Vec::new();
         if let Some(old) = &replaced {
+            self.retire(old.mark, Some(now));
             // The heartbeats go to the new address, also of the same peer on another port.
             if old.peer != peer {
                 self.heartbeats.remove(&old.peer);
@@ -390,10 +406,11 @@ impl Node {
         });
     }
 
-    pub(super) fn release(&mut self, key: &[u8]) {
+    pub(super) fn release(&mut self, key: &[u8], now: Option<Duration>) {
         let Some(association) = self.associations.remove(key) else {
             return;
         };
+        self.retire(association.mark, now);
         let peer = association.peer;
         if self.by_peer.get(&self.peer_key(peer)).map(Vec::as_slice) == Some(key) {
             self.by_peer.remove(&self.peer_key(peer));
@@ -482,7 +499,9 @@ impl Node {
 
     /// Ends the association with `peer` and its sessions, without a message to the peer.
     ///
-    /// An [`Event::Released`] lists the sessions. Returns `false` if there is no association.
+    /// An [`Event::Released`] lists the sessions. Outstanding requests fail with
+    /// [`Failure::AssociationEnded`]. Answers to pending requests return [`NodeError::Forgotten`].
+    /// Returns `false` if there is no association.
     pub fn end_association(&mut self, peer: SocketAddr) -> bool {
         let Some(key) = self
             .association_of(canonical(peer))
@@ -490,7 +509,7 @@ impl Node {
         else {
             return false;
         };
-        self.release(&key);
+        self.release(&key, None);
         self.prune_controls();
         true
     }

@@ -299,6 +299,8 @@ pub struct Received {
     pub peer_seid: Option<u64>,
     /// The Node ID in the request, if any.
     pub node_id: Option<OwnedNodeId>,
+    /// The association that admitted this request, except for setup itself.
+    pub(crate) association: Option<u64>,
     /// The mark of the session of `seid` when the request came.
     pub(crate) mark: Option<u64>,
     /// What changes if you accept the request.
@@ -346,6 +348,8 @@ pub enum Delivery {
 pub enum Failure {
     /// No response came, although the request was sent again N1 times (§6.4).
     Timeout,
+    /// The association that owned the request ended or was replaced.
+    AssociationEnded,
     /// The peer does not support version 1 of PFCP (§7.6.2). Every outstanding request to it
     /// fails.
     VersionNotSupported,
@@ -357,6 +361,7 @@ impl core::fmt::Display for Failure {
     fn fmt(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
         match self {
             Self::Timeout => write!(f, "no response from the peer (TS 29.244 6.4)"),
+            Self::AssociationEnded => write!(f, "the PFCP association ended"),
             Self::VersionNotSupported => write!(
                 f,
                 "the peer does not support version 1 of PFCP (TS 29.244 7.6.2)"
@@ -621,8 +626,7 @@ pub enum NodeError {
     Answered,
     /// The node no longer keeps the request.
     ///
-    /// It is older than [`NodeConfig::keep`], you forgot it, or the peer restarted after the
-    /// answer.
+    /// The request expired, you forgot it, its association ended, or its peer restarted.
     Forgotten,
     /// The answer has another type than the request needs.
     WrongResponse,
@@ -773,8 +777,15 @@ pub struct Node {
     features: Features,
     /// What [`Node::known`] returns for a function that announced no features.
     blank: (crate::UpFunctionFeatures, crate::CpFunctionFeatures),
-    transmits: [VecDeque<Transmit>; 16],
+    transmits: [VecDeque<Queued>; 16],
     events: VecDeque<Event>,
+}
+
+/// A queued request can end before the caller drains the queue.
+#[derive(Debug)]
+enum Queued {
+    Request(u32, RequestId),
+    Datagram(Transmit),
 }
 
 impl Node {
@@ -827,7 +838,7 @@ impl Node {
         request.priority.unwrap_or(self.config.default_priority)
     }
 
-    /// A new mark for a session.
+    /// Identifies one session or association, even if its number or address is reused.
     fn mark(&mut self) -> u64 {
         let mark = self.next_mark;
         self.next_mark = self.next_mark.wrapping_add(1);
@@ -844,7 +855,30 @@ impl Node {
 
     /// Returns the next datagram to send, by priority. Call it until it returns `None`.
     pub fn poll_transmit(&mut self) -> Option<Transmit> {
-        self.transmits.iter_mut().find_map(VecDeque::pop_front)
+        self.next_transmit().map(|(_, transmit)| transmit)
+    }
+
+    pub(crate) fn next_transmit(&mut self) -> Option<(Option<RequestId>, Transmit)> {
+        for queue in &mut self.transmits {
+            while let Some(queued) = queue.pop_front() {
+                match queued {
+                    Queued::Datagram(datagram) => return Some((None, datagram)),
+                    Queued::Request(sequence, id) => {
+                        let Some(request) = self.outstanding.get(&sequence).filter(|r| r.id == id)
+                        else {
+                            continue;
+                        };
+                        let transmit = Transmit {
+                            to: request.to,
+                            priority: request.priority,
+                            octets: request.octets.clone(),
+                        };
+                        return Some((Some(id), transmit));
+                    }
+                }
+            }
+        }
+        None
     }
 
     /// Returns the next event. Call it until it returns `None`.
@@ -881,12 +915,8 @@ impl Node {
                 request.attempts += 1;
                 request.deadline = now.saturating_add(self.config.t1);
                 self.deadlines.insert((request.deadline, sequence));
-                let transmit = Transmit {
-                    to: request.to,
-                    priority: request.priority,
-                    octets: request.octets.clone(),
-                };
-                self.queue(transmit);
+                let priority = usize::from(request.priority.min(15));
+                self.transmits[priority].push_back(Queued::Request(sequence, request.id));
                 continue;
             }
             let request = self.take(sequence).expect("due");

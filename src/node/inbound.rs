@@ -155,6 +155,7 @@ impl Node {
             seid: header.seid,
             peer_seid,
             node_id: node_id.map(NodeId::into_owned),
+            association: None,
             mark: None,
             effect: Effect::Nothing,
             stranger: false,
@@ -488,6 +489,11 @@ impl Node {
             sequence,
             priority: message.header.priority,
             seid,
+            // Another SMF may update or release the association named in the message.
+            association: match (message_type, message.node_id()) {
+                (7 | 9, Some(id)) => self.associations.get(&key_of(id)).map(|a| a.mark),
+                _ => self.owner(from, message_type, seid),
+            },
             mark: seid
                 .and_then(|seid| self.sessions.get(&seid))
                 .map(|session| session.mark),
