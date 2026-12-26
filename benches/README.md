@@ -18,6 +18,8 @@ target/release/measure decode ser-16 1
 | Message | Content | Octets |
 |---|---|---|
 | `heartbeat` | A Heartbeat Request with a Source IP Address | 41 |
+| `sxa` | An SGW-C request with a separate tunnel on each side | 146 |
+| `sxb` | A PGW-C request with an access tunnel and the phone's IPv4 address | 158 |
 | `ser-4` | A Session Establishment Request with 4 PDRs, 4 FARs, 2 URRs and a QER | 820 |
 | `ser-16` | The same with 16 PDRs, 16 FARs, 8 URRs and a QER | 2,824 |
 | `go-pfcp-ser` | "Multiple IEs", a Session Establishment Request of the tests of go-pfcp | 2,110 |
@@ -34,11 +36,12 @@ Two messages need a file:
 |---|---|
 | `frame` | Reads the IEs as slices (`framing`), without decoding |
 | `decode` | `Message::decode` |
-| `read` | `decode`, then reads each value that a program uses |
+| `read` | Decodes and reads selected numeric fields, including IPv4 addresses and rule IDs |
 | `owned` | `Message::decode_owned` |
 | `keep` | `decode`, then `into_owned()` |
 | `clone` | `clone()` of an `OwnedMessage` |
-| `node` | `Node::handle_datagram` of a UPF with a new request, then the event (`ser-4`, `ser-16`) |
+| `node` | Delivers a new establishment to a UP function, reads its event and forgets the request |
+| `apply`, `apply_partial` | Updates `SessionRules` for a full or partial acceptance of `ser-4` or `ser-16` |
 | `encode` | `Message::encode` |
 | `encode_into` | `Message::encode_into` a buffer that is used again |
 | `check` | `Message::check` |
@@ -46,27 +49,69 @@ Two messages need a file:
 
 ## Comparison with go-pfcp
 
-`compare/go-pfcp/` runs three of the workloads with go-pfcp v0.0.24:
+The Go program uses go-pfcp v0.0.24. Check that the selected fields and the
+encoded bytes agree before timing the two programs.
 
 | Workload | go-pfcp |
 |---|---|
 | `decode` | `message.Parse`. It keeps each IE as octets until you ask for its value |
-| `read` | `message.Parse`, then the same values through the accessors |
-| `encode` | `MarshalTo` of the parsed message |
+| `read` | Parses and reads the selected fields through the IE accessors. Any accessor error stops the run |
+| `encode` | `MarshalTo` with a new output buffer |
+| `encode_into` | `MarshalTo` with a reused output buffer |
 
 It prints the allocations that the Go runtime counts in a round.
 
 ```sh
-cd compare/go-pfcp && go build -o go-pfcp . && cd ../..
-taskset -c 1 compare/go-pfcp/go-pfcp read 100000 HEX
+set -eu
+go build -C compare/go-pfcp -o go-pfcp .
+cargo build --release --features tree,node
+rust=target/release/measure
+go=compare/go-pfcp/go-pfcp
+for shape in heartbeat sxa sxb ser-4 ser-16; do
+    hex=$("$rust" hex "$shape" 1)
+    expected=$("$rust" verify "$shape" 1)
+    actual=$("$go" verify 1 "$hex")
+    test -n "$expected"
+    test "$actual" = "$expected"
+    "$rust" read "$shape" 10000
+    "$go" read 10000 "$hex"
+done
 ```
 
-`HEX` is the message: `measure hex MESSAGE 1` prints it.
+The `verify` command checks a byte-for-byte round trip and prints each field name,
+rule index and numeric value. It runs outside the timing loop. A decode alone
+does different work in the two libraries.
 
-## Results
+## Replace an association under load
 
-Each cell has the time of a round and the number of allocations. The time is the median of ten
-rounds, in which the two libraries ran in turns.
+`churn` uses an in-memory CP node. Each cycle releases and restores one association.
+A different peer has 16 modifications outstanding. Their replies arrive in reverse order.
+One reply is lost. After one simulated T1 the program checks the retransmission byte for byte.
+
+The arguments are the peer count, sessions per peer (at least 16) and cycles. Each
+completed cycle must preserve all sessions and finish all 16 outstanding requests.
+
+```sh
+cargo build --release --features tree,node
+target/release/churn 64 16 1000
+target/release/churn 64 1024 1000
+target/release/churn 1024 64 1000
+cargo build --release --features heap,tree,node
+target/release/churn 64 1024 10
+```
+
+The timing build reports requests per second and p50 and p99 cycle times. These
+measure local work without a socket. The heap build counts allocations and reports
+retained bytes. Both builds report offers, completions, retransmissions, evictions and refusals.
+
+## Historical results
+
+These are measurements of `4a06bbe` for the codec and `583d295` for the node.
+The old `read` programs consumed different fields. Their figures describe those
+runs and cannot compare the two implementations.
+
+Each cell shows a time and an allocation count. The time is the median of ten
+runs, alternating between the libraries.
 
 | Message | | `frame` | `decode` | `read` | `owned` | `keep` | `encode` | `check` | `to_tree` | `from_tree` |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -101,7 +146,7 @@ How far to trust the times:
 - The ten rounds of most cells are within 15 % of each other. The worst cell is `encode` of
   `go-pfcp-ser`, with 44 %.
 - The rounds of the two libraries never overlap.
-- The allocations are exact.
+- The Rust allocator and Go runtime counted allocations separately.
 
 The `check` of `go-pfcp-ser` takes longer than the others. That message has IEs that the crate keeps
 as octets, which `check` decodes again, and it has deviations.

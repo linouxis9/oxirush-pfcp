@@ -36,11 +36,6 @@ fn run(workload: &str, octets: &[u8]) -> u64 {
             black_box(&message);
             0
         }
-        // The octets of the message, for go-pfcp
-        "hex" => {
-            println!("{}", hex::encode(octets));
-            0
-        }
         "encode" | "check" | "to_tree" | "from_tree" => unreachable!(),
         "sizes" => {
             use oxirush_pfcp::*;
@@ -65,7 +60,7 @@ fn main() {
     let (workload, name) = (&arguments[1], &arguments[2]);
     // The allocations are counted for one round.
     #[cfg(not(feature = "heap"))]
-    let rounds = arguments[3].parse::<u64>().unwrap();
+    let rounds = arguments[3].parse::<std::num::NonZeroU64>().unwrap().get();
     let messages = messages();
     // `captures`: each message of PFCP_CAPTURES in a round.
     if name == "captures" {
@@ -113,6 +108,19 @@ fn main() {
         .iter()
         .find(|(known, _)| known == name)
         .expect("no such message");
+    let interface = match name.as_str() {
+        "sxa" => oxirush_pfcp::Interfaces::SXA,
+        "sxb" => oxirush_pfcp::Interfaces::SXB,
+        _ => oxirush_pfcp::Interfaces::N4,
+    };
+    if workload == "hex" {
+        println!("{}", hex::encode(octets));
+        return;
+    }
+    if workload == "verify" {
+        oxirush_pfcp_benches::verify(octets);
+        return;
+    }
     #[cfg(feature = "heap")]
     let _profiler = dhat::Profiler::builder().testing().build();
     #[cfg(feature = "heap")]
@@ -127,6 +135,37 @@ fn main() {
             after.total_blocks - before.total_blocks,
             after.total_bytes - before.total_bytes
         );
+        return;
+    }
+    if matches!(workload.as_str(), "apply" | "apply_partial") {
+        assert!(matches!(name.as_str(), "ser-4" | "ser-16"));
+        let request = Message::decode(octets).unwrap();
+        let reply = oxirush_pfcp_benches::answer(&request, workload == "apply_partial");
+        let mut rules = oxirush_pfcp::SessionRules::new();
+        let mut apply = || rules.apply(black_box(&request), black_box(&reply));
+        #[cfg(feature = "heap")]
+        {
+            let before = dhat::HeapStats::get();
+            apply();
+            let after = dhat::HeapStats::get();
+            println!(
+                "{workload} {name}: {} allocations, {} octets allocated",
+                after.total_blocks - before.total_blocks,
+                after.total_bytes - before.total_bytes
+            );
+        }
+        #[cfg(not(feature = "heap"))]
+        {
+            let start = Instant::now();
+            for _ in 0..rounds {
+                apply();
+            }
+            eprintln!(
+                "{workload} {name}: {:.0} ns a round (a note)",
+                start.elapsed().as_nanos() as f64 / rounds as f64
+            );
+        }
+        black_box(rules);
         return;
     }
     // The allocations of one round of a UPF that took one request before it
@@ -156,7 +195,7 @@ fn main() {
         let before = dhat::HeapStats::get();
         match workload.as_str() {
             "encode" => drop(black_box(message.encode().unwrap())),
-            "check" => drop(black_box(message.check(oxirush_pfcp::Interfaces::N4))),
+            "check" => drop(black_box(message.check(interface))),
             #[cfg(feature = "tree")]
             "to_tree" => drop(black_box(message.to_tree())),
             #[cfg(feature = "tree")]
@@ -216,8 +255,7 @@ fn main() {
         } else if workload == "check" {
             let message = Message::decode(octets).unwrap();
             for _ in 0..rounds {
-                sum +=
-                    black_box(black_box(&message).check(oxirush_pfcp::Interfaces::N4)).len() as u64;
+                sum += black_box(black_box(&message).check(interface)).len() as u64;
             }
         } else if workload == "to_tree" || workload == "from_tree" {
             #[cfg(feature = "tree")]
@@ -274,14 +312,9 @@ impl Upf {
         let smf = "10.0.0.1:8805".parse().unwrap();
         let upf_id = NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 2));
         let mut node = Node::new(NodeConfig::new(upf_id.clone(), Function::Up, NtpTime(1)));
-        // The SMF's Node ID, which the Session Establishment Requests of `establishment` carry
-        let mut labels = Vec::new();
-        for label in "smf.5gc.mnc093.mcc208.3gppnetwork.org".split('.') {
-            labels.push(label.len() as u8);
-            labels.extend_from_slice(label.as_bytes());
-        }
+        let message = Message::decode(octets).unwrap();
         let setup = AssociationSetupRequest::new(
-            NodeId::Fqdn(labels.into()),
+            message.node_id().unwrap().clone(),
             RecoveryTimeStamp::new(NtpTime(7)),
         );
         node.handle_datagram(

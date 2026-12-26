@@ -13,18 +13,18 @@
 //
 //	go-pfcp WORKLOAD ROUNDS HEX
 //
-// WORKLOAD is `decode`, the message parsed as go-pfcp parses it, with its IEs as
-// octets until a value is asked; `read`, the message parsed and the same values read as
-// `read()` of the benches reads them; or `encode`, the parsed message written again. It
-// runs the workload ROUNDS times, and prints the time of a round, which is a note, with
-// the allocations that the runtime counts for one.
+// Run verify before timing to check encoded bytes and selected numeric fields.
 package main
 
 import (
+	"bytes"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"net"
 	"os"
 	"runtime"
+	"sort"
 	"strconv"
 	"time"
 
@@ -39,8 +39,11 @@ func main() {
 		fmt.Fprintln(os.Stderr, "go-pfcp WORKLOAD ROUNDS HEX")
 		os.Exit(2)
 	}
-	rounds, _ := strconv.Atoi(os.Args[2])
-	octets, _ := hex.DecodeString(os.Args[3])
+	rounds := must(strconv.Atoi(os.Args[2]))
+	if rounds < 1 {
+		panic("expected at least one round")
+	}
+	octets := must(hex.DecodeString(os.Args[3]))
 	parsed, err := message.Parse(octets)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "go-pfcp does not parse the message:", err)
@@ -52,6 +55,10 @@ func main() {
 		}
 	}
 	switch os.Args[1] {
+	case "verify":
+		verify(parsed, octets)
+		return
+	case "decode":
 	case "read":
 		call = func() {
 			m, err := message.Parse(octets)
@@ -60,14 +67,23 @@ func main() {
 			}
 			sink += read(m)
 		}
-	case "encode":
+	case "encode", "encode_into":
+		var reuse []byte
+		if os.Args[1] == "encode_into" {
+			reuse = make([]byte, parsed.MarshalLen())
+		}
 		call = func() {
-			out := make([]byte, parsed.MarshalLen())
+			out := reuse
+			if out == nil {
+				out = make([]byte, parsed.MarshalLen())
+			}
 			if err := parsed.MarshalTo(out); err != nil {
 				panic(err)
 			}
 			sink += uint64(len(out))
 		}
+	default:
+		panic("unknown workload: " + os.Args[1])
 	}
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
@@ -82,181 +98,168 @@ func main() {
 	fmt.Println(sink)
 }
 
-// octets as `read()` takes them: their length and their first octet.
-func octets(text string) uint64 {
-	if len(text) == 0 {
-		return 0
+func must[T any](value T, err error) T {
+	if err != nil {
+		panic(err)
 	}
-	return uint64(len(text)) + uint64(text[0])
+	return value
 }
 
-// The values that `read()` of the benches reads, through the accessors of go-pfcp: a
-// grouped IE's IEs once, then each value.
-func read(m message.Message) uint64 {
-	request, ok := m.(*message.SessionEstablishmentRequest)
-	sum := uint64(m.Sequence())
-	if !ok {
-		return sum
+type field struct {
+	name  string
+	index int
+	value uint64
+}
+
+func verify(m message.Message, original []byte) {
+	output := make([]byte, m.MarshalLen())
+	if err := m.MarshalTo(output); err != nil {
+		panic(err)
 	}
-	if request.NodeID != nil {
-		node, _ := request.NodeID.NodeID()
-		sum += octets(node)
+	if !bytes.Equal(output, original) {
+		panic("encoding changed the input")
+	}
+	var values []field
+	visit(m, func(name string, i int, n uint64) { values = append(values, field{name, i, n}) })
+	sort.SliceStable(values, func(i, j int) bool {
+		a, b := values[i], values[j]
+		if a.name == b.name {
+			return a.index < b.index
+		}
+		return a.name < b.name
+	})
+	for _, v := range values {
+		fmt.Println(v.name, v.index, v.value)
+	}
+}
+
+func read(m message.Message) uint64 {
+	var sum uint64
+	visit(m, func(_ string, _ int, value uint64) { sum += value })
+	return sum
+}
+
+// Read the numeric fields selected by the Rust workload. Every accessor must succeed.
+func visit(m message.Message, add func(string, int, uint64)) {
+	address := func(name string, i int, ip net.IP) {
+		if ip != nil {
+			add(name, i, uint64(binary.BigEndian.Uint32(ip.To4())))
+		}
+	}
+	add("sequence", 0, uint64(m.Sequence()))
+	if hb, ok := m.(*message.HeartbeatRequest); ok {
+		if hb.RecoveryTimeStamp != nil {
+			stamp := must(hb.RecoveryTimeStamp.RecoveryTimeStamp())
+			add("heartbeat.time", 0, uint64(stamp.Unix()+2208988800))
+		}
+		if hb.SourceIPAddress != nil {
+			address("heartbeat.ipv4", 0, must(hb.SourceIPAddress.SourceIPAddress()).IPv4Address)
+		}
+	}
+	request, ok := m.(*message.SessionEstablishmentRequest)
+	if !ok {
+		return
 	}
 	if request.CPFSEID != nil {
-		fseid, _ := request.CPFSEID.FSEID()
-		if fseid != nil {
-			sum += fseid.SEID + uint64(len(fseid.IPv4Address))
-		}
+		seid := must(request.CPFSEID.FSEID())
+		add("cp.seid", 0, seid.SEID)
+		address("cp.ipv4", 0, seid.IPv4Address)
 	}
-	for _, pdr := range request.CreatePDR {
-		ies, _ := pdr.CreatePDR()
-		for _, x := range ies {
+	for i, pdr := range request.CreatePDR {
+		for _, x := range must(pdr.CreatePDR()) {
 			switch x.Type {
 			case ie.PDRID:
-				id, _ := x.PDRID()
-				sum += uint64(id)
+				add("pdr.id", i, uint64(must(x.PDRID())))
 			case ie.Precedence:
-				p, _ := x.Precedence()
-				sum += uint64(p)
+				add("pdr.precedence", i, uint64(must(x.Precedence())))
 			case ie.FARID:
-				id, _ := x.FARID()
-				sum += uint64(id)
+				add("pdr.far", i, uint64(must(x.FARID())))
 			case ie.URRID:
-				id, _ := x.URRID()
-				sum += uint64(id)
+				add("pdr.urr", i, uint64(must(x.URRID())))
 			case ie.QERID:
-				id, _ := x.QERID()
-				sum += uint64(id)
-			case ie.OuterHeaderRemoval:
-				d, _ := x.OuterHeaderRemovalDescription()
-				sum += uint64(d)
+				add("pdr.qer", i, uint64(must(x.QERID())))
 			case ie.PDI:
-				pdi, _ := x.PDI()
-				for _, y := range pdi {
+				for _, y := range must(x.PDI()) {
 					switch y.Type {
 					case ie.SourceInterface:
-						s, _ := y.SourceInterface()
-						sum += uint64(s)
+						add("pdr.source", i, uint64(must(y.SourceInterface())))
 					case ie.FTEID:
-						f, _ := y.FTEID()
-						if f != nil {
-							sum += uint64(f.TEID) + uint64(f.Flags&4>>2) + uint64(len(f.IPv4Address))
+						tunnel := must(y.FTEID())
+						choose := tunnel.Flags >> 2 & 1
+						add("pdr.choose", i, uint64(choose))
+						if choose == 0 {
+							add("pdr.teid", i, uint64(tunnel.TEID))
 						}
-					case ie.NetworkInstance:
-						n, _ := y.NetworkInstance()
-						sum += octets(n)
+						address("pdr.ipv4", i, tunnel.IPv4Address)
 					case ie.UEIPAddress:
-						u, _ := y.UEIPAddress()
-						if u != nil {
-							sum += uint64(len(u.IPv4Address))
-						}
-					case ie.SDFFilter:
-						s, _ := y.SDFFilter()
-						if s != nil {
-							sum += octets(s.FlowDescription)
-						}
+						address("pdr.ue", i, must(y.UEIPAddress()).IPv4Address)
 					case ie.QFI:
-						q, _ := y.QFI()
-						sum += uint64(q)
+						add("pdr.qfi", i, uint64(must(y.QFI())))
 					}
 				}
 			}
 		}
 	}
-	for _, far := range request.CreateFAR {
-		ies, _ := far.CreateFAR()
-		for _, x := range ies {
+	for i, far := range request.CreateFAR {
+		for _, x := range must(far.CreateFAR()) {
 			switch x.Type {
 			case ie.FARID:
-				id, _ := x.FARID()
-				sum += uint64(id)
+				add("far.id", i, uint64(must(x.FARID())))
 			case ie.ApplyAction:
-				a, _ := x.ApplyAction()
-				if len(a) > 0 {
-					sum += uint64(a[0]>>1&1) + uint64(a[0]>>2&1)
-				}
+				action := must(x.ApplyAction())[0]
+				add("far.forward", i, uint64(action>>1&1))
+				add("far.buffer", i, uint64(action>>2&1))
 			case ie.ForwardingParameters:
-				fp, _ := x.ForwardingParameters()
-				for _, y := range fp {
+				for _, y := range must(x.ForwardingParameters()) {
 					switch y.Type {
 					case ie.DestinationInterface:
-						d, _ := y.DestinationInterface()
-						sum += uint64(d)
-					case ie.NetworkInstance:
-						n, _ := y.NetworkInstance()
-						sum += octets(n)
+						add("far.destination", i, uint64(must(y.DestinationInterface())))
 					case ie.OuterHeaderCreation:
-						o, _ := y.OuterHeaderCreation()
-						if o != nil {
-							sum += uint64(o.TEID) + uint64(len(o.IPv4Address))
+						tunnel := must(y.OuterHeaderCreation())
+						if tunnel.HasTEID() {
+							add("far.teid", i, uint64(tunnel.TEID))
 						}
+						address("far.ipv4", i, tunnel.IPv4Address)
 					}
 				}
 			}
 		}
 	}
-	for _, urr := range request.CreateURR {
-		ies, _ := urr.CreateURR()
-		for _, x := range ies {
+	for i, urr := range request.CreateURR {
+		for _, x := range must(urr.CreateURR()) {
 			switch x.Type {
 			case ie.URRID:
-				id, _ := x.URRID()
-				sum += uint64(id)
+				add("urr.id", i, uint64(must(x.URRID())))
 			case ie.MeasurementMethod:
-				m, _ := x.MeasurementMethod()
-				sum += uint64(m >> 1 & 1)
+				add("urr.volume", i, uint64(must(x.MeasurementMethod())>>1&1))
 			case ie.ReportingTriggers:
-				r, _ := x.ReportingTriggers()
-				if len(r) > 0 {
-					sum += uint64(r[0] >> 1 & 1)
-				}
+				add("urr.threshold", i, uint64(must(x.ReportingTriggers())[0]>>1&1))
 			case ie.VolumeThreshold:
-				v, _ := x.VolumeThreshold()
-				if v != nil {
-					sum += v.TotalVolume
+				volume := must(x.VolumeThreshold())
+				if volume.HasTOVOL() {
+					add("urr.octets", i, volume.TotalVolume)
 				}
 			case ie.TimeThreshold:
-				t, _ := x.TimeThreshold()
-				sum += uint64(t / time.Second)
+				add("urr.time", i, uint64(must(x.TimeThreshold())/time.Second))
 			}
 		}
 	}
-	for _, qer := range request.CreateQER {
-		ies, _ := qer.CreateQER()
-		for _, x := range ies {
+	for i, qer := range request.CreateQER {
+		for _, x := range must(qer.CreateQER()) {
 			switch x.Type {
 			case ie.QERID:
-				id, _ := x.QERID()
-				sum += uint64(id)
+				add("qer.id", i, uint64(must(x.QERID())))
 			case ie.GateStatus:
-				g, _ := x.GateStatus()
-				sum += uint64(g >> 2)
+				add("qer.gate", i, uint64(must(x.GateStatusUL())))
 			case ie.MBR:
-				m, _ := x.MBR()
-				sum += uint64(len(m))
+				add("qer.ul", i, must(x.MBRUL()))
+				add("qer.dl", i, must(x.MBRDL()))
 			case ie.QFI:
-				q, _ := x.QFI()
-				sum += uint64(q)
+				add("qer.qfi", i, uint64(must(x.QFI())))
 			}
 		}
 	}
 	if request.PDNType != nil {
-		p, _ := request.PDNType.PDNType()
-		sum += uint64(p)
+		add("pdn", 0, uint64(must(request.PDNType.PDNType())))
 	}
-	if request.APNDNN != nil {
-		a, _ := request.APNDNN.APNDNN()
-		sum += octets(a)
-	}
-	if request.SNSSAI != nil {
-		s, _ := request.SNSSAI.SNSSAI()
-		sum += uint64(len(s))
-	}
-	if request.UserID != nil {
-		u, _ := request.UserID.UserID()
-		if u != nil {
-			sum += octets(u.IMSI)
-		}
-	}
-	return sum
 }

@@ -154,10 +154,100 @@ pub fn establishment(pdrs: u16) -> Vec<u8> {
     message.encode().unwrap()
 }
 
+/// Two EPS rules, one for each direction. Both discard traffic.
+pub fn eps(interface: Interfaces) -> Vec<u8> {
+    let cp = Ipv4Addr::new(192, 0, 2, 1);
+    let access = Pdi::new(SourceInterface::new(SourceInterfaceValue::Access))
+        .with_local_f_teid(FTeid::ipv4(11, [192, 0, 2, 2].into()));
+    let core = Pdi::new(SourceInterface::new(SourceInterfaceValue::Core));
+    let core = if interface == Interfaces::SXA {
+        core.with_local_f_teid(FTeid::ipv4(12, [192, 0, 2, 3].into()))
+    } else {
+        core.with_ue_ip_address(UeIpAddress {
+            sd: true,
+            ..UeIpAddress::ipv4([10, 0, 0, 9].into())
+        })
+    };
+    let pdr = |id, pdi| {
+        let id = PdrId::new(id);
+        if interface == Interfaces::SXA {
+            CreatePdr::new_sxa(id, pdi)
+        } else {
+            CreatePdr::new_sxb(id, Precedence::new(1), pdi)
+        }
+        .with_far_id(FarId::new(1))
+    };
+    let pdrs = [
+        pdr(1, access).with_outer_header_removal(OuterHeaderRemoval::default()),
+        pdr(2, core),
+    ];
+    let fars = [CreateFar::new(
+        FarId::new(1),
+        ApplyAction {
+            drop: true,
+            ..Default::default()
+        },
+    )];
+    let id = NodeId::Ipv4(cp);
+    let seid = FSeid::ipv4(0x1001, cp);
+    let request = if interface == Interfaces::SXA {
+        SessionEstablishmentRequest::new_sxa(id, seid, pdrs, fars)
+    } else {
+        SessionEstablishmentRequest::new_sxb(id, seid, pdrs, fars)
+    };
+    let message = Message::session(0, 7, request);
+    assert!(message.check(interface).is_empty());
+    message.encode().unwrap()
+}
+
+/// The UP function returns the allocated tunnels. A partial acceptance excludes PDR 1.
+pub fn answer(request: &Message, partial: bool) -> OwnedMessage {
+    let rules = request.as_session_establishment_request().unwrap();
+    let up = Ipv4Addr::new(10, 0, 0, 2);
+    let cause = if partial {
+        CauseValue::RequestPartiallyAccepted
+    } else {
+        CauseValue::RequestAccepted
+    };
+    let mut response = SessionEstablishmentResponse::new(NodeId::Ipv4(up), Cause::new(cause))
+        .with_up_f_seid(FSeid::ipv4(0x2001, up));
+    for pdr in &rules.create_pdr {
+        let id = pdr.pdr_id().unwrap();
+        if partial && id == 1 {
+            let offending = OffendingIeInformation {
+                type_of_the_offending_ie: FTeid::IE_TYPE,
+                value_of_the_offending_ie: Rest([5].into()),
+                ..Default::default()
+            };
+            response.push_partial_failure_information(PartialFailureInformation::new(
+                FailedRuleId::pdr(id),
+                Cause::new(CauseValue::NoResourcesAvailable),
+                [offending],
+            ));
+        } else if pdr
+            .pdi()
+            .unwrap()
+            .local_f_teid
+            .as_ref()
+            .is_some_and(|t| t.ch)
+        {
+            let tunnel = FTeid::ipv4(id.into(), up);
+            response.push_created_pdr(CreatedPdr::new(PdrId::new(id)).with_f_teid(tunnel));
+        }
+    }
+    Message::session(
+        rules.cp_f_seid().unwrap().seid,
+        request.header.sequence,
+        response,
+    )
+}
+
 /// The messages, by name.
 pub fn messages() -> Vec<(&'static str, Vec<u8>)> {
     let mut messages = vec![
         ("heartbeat", hex::decode("200100251122330000600004dfd52c0000c00015037f00000120010000000000000000000000000001").unwrap()),
+        ("sxa", eps(Interfaces::SXA)),
+        ("sxb", eps(Interfaces::SXB)),
         ("ser-4", establishment(4)),
         ("ser-16", establishment(16)),
     ];
@@ -184,136 +274,153 @@ pub fn messages() -> Vec<(&'static str, Vec<u8>)> {
     messages
 }
 
-/// Reads every value of a decoded message, as a program that uses all of them does.
+/// Read the sequence, tunnel endpoints and numeric rule fields used in the comparison.
 pub fn read(message: &Message) -> u64 {
-    let mut sum = u64::from(message.header.sequence);
-    let octets =
-        |octets: &[u8]| octets.len() as u64 + u64::from(octets.first().copied().unwrap_or(0));
-    let raw = |raw: &[RawIe]| {
-        raw.iter()
-            .map(|ie| u64::from(ie.ie_type) + octets(&ie.octets))
-            .sum::<u64>()
-    };
-    let f_teid = |f: &FTeid| {
-        u64::from(f.teid.unwrap_or(0))
-            + u64::from(f.ch)
-            + f.ipv4.map_or(0, |a| u64::from(a.to_bits()))
-    };
-    if let Body::SessionEstablishmentRequest(request) = &message.body {
-        sum += match &request.node_id {
-            Some(NodeId::Fqdn(labels)) => octets(labels),
-            Some(NodeId::Ipv4(address)) => u64::from(address.to_bits()),
-            _ => 0,
-        };
-        if let Some(seid) = &request.cp_f_seid {
-            sum += seid.seid + seid.ipv4.map_or(0, |a| u64::from(a.to_bits()));
-        }
-        for pdr in &request.create_pdr {
-            sum += pdr.pdr_id.as_ref().map_or(0, |id| u64::from(id.value));
-            sum += pdr.precedence.as_ref().map_or(0, |p| u64::from(p.value));
-            sum += pdr.far_id.as_ref().map_or(0, |id| u64::from(id.value));
-            sum += pdr.urr_id.iter().map(|id| u64::from(id.value)).sum::<u64>();
-            sum += pdr.qer_id.iter().map(|id| u64::from(id.value)).sum::<u64>();
-            sum += pdr
-                .outer_header_removal
-                .as_ref()
-                .map_or(0, |r| u64::from(r.outer_header_removal_description.value()));
-            if let Some(pdi) = &pdr.pdi {
-                sum += pdi
-                    .source_interface
-                    .as_ref()
-                    .map_or(0, |s| u64::from(s.interface_value.value()));
-                sum += pdi.local_f_teid.as_ref().map_or(0, f_teid);
-                sum += pdi.network_instance.as_ref().map_or(0, |n| octets(&n.0));
-                sum += pdi
-                    .ue_ip_address
-                    .iter()
-                    .map(|u| u.ipv4.map_or(0, |a| u64::from(a.to_bits())))
-                    .sum::<u64>();
-                sum += pdi
-                    .sdf_filter
-                    .iter()
-                    .map(|f| f.flow_description.as_ref().map_or(0, |d| octets(&d.0)))
-                    .sum::<u64>();
-                sum += pdi.qfi.iter().map(|q| u64::from(q.qfi_value)).sum::<u64>();
-                sum += raw(&pdi.raw);
-            }
-            sum += raw(&pdr.raw);
-        }
-        for far in &request.create_far {
-            sum += far.far_id.as_ref().map_or(0, |id| u64::from(id.value));
-            sum += far
-                .apply_action
-                .as_ref()
-                .map_or(0, |a| u64::from(a.forw) + u64::from(a.buff));
-            if let Some(forwarding) = &far.forwarding_parameters {
-                sum += forwarding
-                    .destination_interface
-                    .as_ref()
-                    .map_or(0, |d| u64::from(d.interface_value.value()));
-                sum += forwarding
-                    .network_instance
-                    .as_ref()
-                    .map_or(0, |n| octets(&n.0));
-                sum += forwarding.outer_header_creation.as_ref().map_or(0, |o| {
-                    u64::from(o.teid.unwrap_or(0)) + o.ipv4.map_or(0, |a| u64::from(a.to_bits()))
-                });
-                sum += raw(&forwarding.raw);
-            }
-            sum += raw(&far.raw);
-        }
-        for urr in &request.create_urr {
-            sum += urr.urr_id.as_ref().map_or(0, |id| u64::from(id.value));
-            sum += urr
-                .measurement_method
-                .as_ref()
-                .map_or(0, |m| u64::from(m.volum));
-            sum += urr
-                .reporting_triggers
-                .as_ref()
-                .map_or(0, |r| u64::from(r.volth));
-            sum += urr
-                .volume_threshold
-                .as_ref()
-                .map_or(0, |v| v.total_volume.unwrap_or(0));
-            sum += urr
-                .time_threshold
-                .as_ref()
-                .map_or(0, |t| u64::from(t.value));
-            sum += raw(&urr.raw);
-        }
-        for qer in &request.create_qer {
-            sum += qer.qer_id.as_ref().map_or(0, |id| u64::from(id.value));
-            sum += qer
-                .gate_status
-                .as_ref()
-                .map_or(0, |g| u64::from(g.ul_gate.value()));
-            sum += qer
-                .maximum_bitrate
-                .as_ref()
-                .map_or(0, |m| m.ul_mbr.0 + m.dl_mbr.0);
-            sum += qer
-                .qos_flow_identifier
-                .as_ref()
-                .map_or(0, |q| u64::from(q.qfi_value));
-            sum += raw(&qer.raw);
-        }
-        sum += request
-            .pdn_type
-            .as_ref()
-            .map_or(0, |p| u64::from(p.pdn_type.value()));
-        sum += request.apn_dnn.as_ref().map_or(0, |a| octets(&a.0));
-        sum += request
-            .s_nssai
-            .as_ref()
-            .map_or(0, |s| u64::from(s.sst) + u64::from(s.sd.0));
-        sum += request
-            .user_id
-            .as_ref()
-            .map_or(0, |u| u.imsi.as_ref().map_or(0, |i| octets(&i.0)));
-        sum += raw(&request.raw);
-    }
+    let mut sum = 0u64;
+    visit(message, |_, _, value| sum = sum.wrapping_add(value));
     sum
+}
+
+/// Verify the read and encode workloads before comparing their times.
+pub fn verify(octets: &[u8]) {
+    let message = Message::decode(octets).unwrap();
+    assert!(
+        message.encode().unwrap() == octets,
+        "encoding changed the input"
+    );
+    let mut values = Vec::new();
+    visit(&message, |name, index, value| {
+        values.push((name, index, value))
+    });
+    values.sort_by_key(|&(name, index, _)| (name, index));
+    for (name, index, value) in values {
+        println!("{name} {index} {value}");
+    }
+}
+
+// Report each value with the occurrence of its enclosing rule. This also lets us
+// compare fields when one library iterates in wire order and the other in table order.
+fn visit(message: &Message, mut field: impl FnMut(&'static str, usize, u64)) {
+    field("sequence", 0, message.header.sequence.into());
+    if let Body::HeartbeatRequest(heartbeat) = &message.body {
+        if let Some(stamp) = &heartbeat.recovery_time_stamp {
+            field("heartbeat.time", 0, stamp.value.0.into());
+        }
+        if let Some(address) = heartbeat
+            .source_ip_address
+            .as_ref()
+            .and_then(|s| s.ipv4_address)
+        {
+            field("heartbeat.ipv4", 0, address.to_bits().into());
+        }
+    }
+    let Body::SessionEstablishmentRequest(request) = &message.body else {
+        return;
+    };
+    if let Some(seid) = &request.cp_f_seid {
+        field("cp.seid", 0, seid.seid);
+        if let Some(address) = seid.ipv4 {
+            field("cp.ipv4", 0, address.to_bits().into());
+        }
+    }
+    for (i, pdr) in request.create_pdr.iter().enumerate() {
+        if let Some(id) = &pdr.pdr_id {
+            field("pdr.id", i, id.value.into());
+        }
+        if let Some(precedence) = &pdr.precedence {
+            field("pdr.precedence", i, precedence.value.into());
+        }
+        if let Some(pdi) = &pdr.pdi {
+            if let Some(source) = &pdi.source_interface {
+                field("pdr.source", i, source.interface_value.value().into());
+            }
+            if let Some(tunnel) = &pdi.local_f_teid {
+                field("pdr.choose", i, tunnel.ch.into());
+                if let Some(teid) = tunnel.teid {
+                    field("pdr.teid", i, teid.into());
+                }
+                if let Some(address) = tunnel.ipv4 {
+                    field("pdr.ipv4", i, address.to_bits().into());
+                }
+            }
+            for address in pdi.ue_ip_address.iter().filter_map(|ue| ue.ipv4) {
+                field("pdr.ue", i, address.to_bits().into());
+            }
+            for qfi in &pdi.qfi {
+                field("pdr.qfi", i, qfi.qfi_value.into());
+            }
+        }
+        if let Some(id) = &pdr.far_id {
+            field("pdr.far", i, id.value.into());
+        }
+        for id in &pdr.urr_id {
+            field("pdr.urr", i, id.value.into());
+        }
+        for id in &pdr.qer_id {
+            field("pdr.qer", i, id.value.into());
+        }
+    }
+    for (i, far) in request.create_far.iter().enumerate() {
+        if let Some(id) = &far.far_id {
+            field("far.id", i, id.value.into());
+        }
+        if let Some(action) = &far.apply_action {
+            field("far.forward", i, action.forw.into());
+            field("far.buffer", i, action.buff.into());
+        }
+        if let Some(forwarding) = &far.forwarding_parameters {
+            if let Some(destination) = &forwarding.destination_interface {
+                field(
+                    "far.destination",
+                    i,
+                    destination.interface_value.value().into(),
+                );
+            }
+            if let Some(tunnel) = &forwarding.outer_header_creation {
+                if let Some(teid) = tunnel.teid {
+                    field("far.teid", i, teid.into());
+                }
+                if let Some(address) = tunnel.ipv4 {
+                    field("far.ipv4", i, address.to_bits().into());
+                }
+            }
+        }
+    }
+    for (i, urr) in request.create_urr.iter().enumerate() {
+        if let Some(id) = &urr.urr_id {
+            field("urr.id", i, id.value.into());
+        }
+        if let Some(method) = &urr.measurement_method {
+            field("urr.volume", i, method.volum.into());
+        }
+        if let Some(triggers) = &urr.reporting_triggers {
+            field("urr.threshold", i, triggers.volth.into());
+        }
+        if let Some(volume) = urr.volume_threshold.as_ref().and_then(|v| v.total_volume) {
+            field("urr.octets", i, volume);
+        }
+        if let Some(time) = &urr.time_threshold {
+            field("urr.time", i, time.value.into());
+        }
+    }
+    for (i, qer) in request.create_qer.iter().enumerate() {
+        if let Some(id) = &qer.qer_id {
+            field("qer.id", i, id.value.into());
+        }
+        if let Some(status) = &qer.gate_status {
+            field("qer.gate", i, status.ul_gate.value().into());
+        }
+        if let Some(mbr) = &qer.maximum_bitrate {
+            field("qer.ul", i, mbr.ul_mbr.0);
+            field("qer.dl", i, mbr.dl_mbr.0);
+        }
+        if let Some(qfi) = &qer.qos_flow_identifier {
+            field("qer.qfi", i, qfi.qfi_value.into());
+        }
+    }
+    if let Some(pdn) = &request.pdn_type {
+        field("pdn", 0, pdn.pdn_type.value().into());
+    }
 }
 
 /// Adds the lengths of all IEs of a message, without decoding them.
@@ -330,4 +437,30 @@ pub fn frame(octets: &[u8]) -> u64 {
     }
     let (_, _, ies) = framing::message_ies(octets).unwrap();
     walk(ies)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_partial_acceptance_skips_pdr_one() {
+        for count in [4, 16] {
+            let bytes = establishment(count);
+            let request = Message::decode(&bytes).unwrap();
+            for partial in [true, false] {
+                let response = answer(&request, partial);
+                let mut session = SessionRules::new();
+                session.apply(&request, &response);
+                let known = Known::default().with_session(&session);
+                for id in 1..=count {
+                    let remove = RemovePdr::new(PdrId::new(id));
+                    let body = SessionModificationRequest::default().with_remove_pdr(remove);
+                    let check =
+                        Message::session(0x2001, 8, body).check_with(Interfaces::N4, &known);
+                    assert_eq!(check.is_empty(), !partial || id != 1);
+                }
+            }
+        }
+    }
 }

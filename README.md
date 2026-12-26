@@ -743,19 +743,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ## Performance
 
+These historical measurements used commit `4a06bbe` for the codec and `583d295`
+for node delivery. Each time is the median of ten single-core runs. The old
+`read` workloads extracted different values, so their times are omitted here.
+
 | Operation, a Session Establishment Request of 16 PDRs (2,824 octets) | This crate | go-pfcp v0.0.24 |
 |---|---|---|
-| `decode` | 13.5 µs | 5.0× slower |
-| `decode`, then read each value | 14.1 µs | 10.8× slower |
+| `decode` | 13.5 µs | 68.1 µs |
 | `decode_owned`, a message to keep | 13.3 µs | |
 | `Node::handle_datagram` of a UPF | 17.2 µs | |
-| `encode` | 6.9 µs | 13× slower |
+| `encode` | 6.9 µs | 91.0 µs |
 | `check` | 30.3 µs | |
 | `to_tree` | 49.4 µs | |
 | `from_tree` | 191 µs | |
 
-Measured on one core of an Intel Xeon E5-2680 v4 with Rust 1.100 and Go 1.27.
-[`benches/README.md`](benches/README.md) has the commits, all figures and the commands.
+Rust decodes typed IEs. Go keeps IE payloads for later reads. The CPU was an
+Intel Xeon E5-2680 v4 with Rust 1.100 and Go 1.27.
+See [benchmark conditions and commands](benches/README.md).
 
 ## Tests
 
