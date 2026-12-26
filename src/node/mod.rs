@@ -89,6 +89,10 @@
 //! The node drops a request that a node of its [`Function`] does not receive, and requests over the
 //! limits of [`NodeConfig`]. Every other request is an [`Event::Request`]. Answer it with
 //! [`Node::respond`].
+//!
+//! If a UP function announces a graceful shutdown in an Association Update Request,
+//! stop creating sessions on it (§5.8.2). The association stays active until release.
+//! As the CP function, initiate the release before the grace period expires (§6.2.7.3).
 
 mod controls;
 mod delivery;
