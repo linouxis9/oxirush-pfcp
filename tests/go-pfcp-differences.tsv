@@ -70,3 +70,4 @@ told	message	MandatoryMissing	accepts	7.6.6	crate	A mandatory IE of the message 
 told	message	ReservedValue	accepts	7.6.8	crate	A value that its clause has as reserved is invalid, which its receiver answers "Mandatory IE incorrect"; message.Parse of go-pfcp does not read the values
 told	message	Rule	accepts	7.6.8	crate	A value breaks a rule of its clause, which its receiver answers "Mandatory IE incorrect"; message.Parse of go-pfcp does not read the values
 told	message	FixedLength	accepts	8.1.2	crate	An IE of a fixed length of Table 8.1.2-1 has another length, which check() tells; message.Parse of go-pfcp does not read the lengths, or has no such type
+told	message	RuleChangedTwice	accepts	6.3.3.2	crate	A Session Modification Request changes the same rule more than once. go-pfcp parses the IEs and leaves this procedure check to its caller.
