@@ -509,7 +509,7 @@ impl Node {
         let pending: Vec<_> = self
             .outstanding
             .iter()
-            .filter(|(_, request)| request.association == Some(mark))
+            .filter(|(_, request)| request.message_type != 5 && request.association == Some(mark))
             .map(|(sequence, _)| *sequence)
             .collect();
         for sequence in pending {

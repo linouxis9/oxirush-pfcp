@@ -109,6 +109,9 @@ impl Node {
         match &message.body {
             Body::AssociationSetupResponse(response) if accepted => {
                 if let Some(node_id) = &response.node_id {
+                    if self.crossed(from, node_id, request.association) {
+                        return;
+                    }
                     // The set that the peer answers with (§5.22): an SMF's CP Function
                     // Features and SMF Set ID to a UPF that sets the association up (§5.22.3
                     // bullet 1), a UPF's UP Function Features to an SMF, whose MPAS says
@@ -368,6 +371,9 @@ impl Node {
         match (body, effect) {
             (Body::AssociationSetupResponse(_), Effect::Setup(retained, set)) => {
                 let peer = self.request_address(request.from);
+                if self.crossed(peer, node_id, request.association) {
+                    return;
+                }
                 // The retention of the sessions is the UP function's (§6.2.6.2.2): a CP
                 // function stores the Node ID (§6.2.6.3.2).
                 let retained = (self.config.function == Function::Up).then_some(retained);

@@ -542,7 +542,13 @@ impl Answers {
 
     fn insert(&mut self, key: (SocketAddr, u32), entry: Answered) {
         self.index(&entry).insert((entry.expires, key.0, key.1));
-        if let Some(mark) = entry.open.as_ref().and_then(|r| r.association) {
+        // A setup can cross the peer's setup and still needs its answer.
+        if let Some(mark) = entry
+            .open
+            .as_ref()
+            .filter(|r| r.message_type != 5)
+            .and_then(|r| r.association)
+        {
             self.active.insert((mark, entry.id), key);
         }
         if entry.stranger && entry.response.is_none() {

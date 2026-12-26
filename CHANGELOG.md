@@ -100,6 +100,8 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 
 ### Fixed
 
+- Crossed setup requests now establish one association. Both responses remain available for
+  retries, and the second response leaves new sessions intact.
 - When the incoming queue is full, the endpoint immediately frees the waiting slot for
   each dropped request. Its next retransmission can then reach the application.
 - Ending or replacing an association fails its outstanding requests with

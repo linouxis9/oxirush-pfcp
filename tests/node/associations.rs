@@ -1173,7 +1173,58 @@ fn setup_requests_can_cross() {
     for node in [&mut smf, &mut upf] {
         assert_eq!(node.associations().count(), 1);
         let seen = events(node);
+        assert_eq!(
+            seen.iter()
+                .filter(|e| matches!(e, Event::Associated { .. }))
+                .count(),
+            1
+        );
         assert!(seen.iter().any(|e| matches!(e, Event::Response { .. })));
         assert!(!seen.iter().any(|e| matches!(e, Event::Failed { .. })));
+    }
+    // A lost response from the UPF prompts an identical setup retry from the SMF.
+    upf.handle_datagram(at(3), SMF, &setup_of(SMF, to_upf.sequence, 1000));
+    assert_eq!(
+        events(&mut upf),
+        [Event::Retransmission {
+            from: SMF,
+            sequence: to_upf.sequence,
+            answered: true
+        }]
+    );
+    assert_eq!(
+        decoded(&sent(&mut upf)[0]),
+        Message::node(to_upf.sequence, setup_answer())
+    );
+}
+
+#[test]
+fn an_answer_to_a_crossed_setup_keeps_new_sessions() {
+    for replacing in [false, true] {
+        let (mut smf, mut upf) = if replacing {
+            associated(at(0))
+        } else {
+            (node(SMF, Function::Cp), node(UPF, Function::Up))
+        };
+        let setup =
+            AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(1000)));
+        smf.request(at(1), UPF, Message::node(0, setup)).unwrap();
+        smf.handle_datagram(at(1), UPF, &setup_of(UPF, 5, 1000));
+        let (crossed, _) = request(&mut smf);
+        pass(&mut smf, &mut upf, UPF, at(1));
+        let (received, _) = request(&mut upf);
+        upf.respond(at(1), &received, setup_answer()).unwrap();
+        pass(&mut upf, &mut smf, SMF, at(1));
+        events(&mut smf);
+        let id = smf.request(at(2), UPF, establishment(1)).unwrap();
+        let reply = AssociationSetupResponse::new(
+            node_id(SMF),
+            accepted(),
+            RecoveryTimeStamp::new(NtpTime(1000)),
+        );
+        smf.respond(at(2), &crossed, reply).unwrap();
+        assert!(smf.session(1).is_some());
+        assert!(smf.sequence(id).is_some());
+        assert!(events(&mut smf).is_empty());
     }
 }

@@ -299,7 +299,7 @@ pub struct Received {
     pub peer_seid: Option<u64>,
     /// The Node ID in the request, if any.
     pub node_id: Option<OwnedNodeId>,
-    /// The association that admitted this request, except for setup itself.
+    /// The association in place when this request arrived.
     pub(crate) association: Option<u64>,
     /// The mark of the session of `seid` when the request came.
     pub(crate) mark: Option<u64>,

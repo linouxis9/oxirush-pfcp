@@ -71,17 +71,20 @@ impl Node {
             .and_then(|key| self.associations.get(key))
     }
 
-    /// Which association owns this transaction. A setup can cross another setup.
+    /// The association in place when a transaction starts.
     pub(super) fn owner(&self, peer: SocketAddr, kind: u8, local: Option<u64>) -> Option<u64> {
-        if kind == 5 {
-            return None;
-        }
         if kind >= 52
             && let Some(session) = local.and_then(|local| self.sessions.get(&local))
         {
             return self.associations.get(&session.node).map(|a| a.mark);
         }
         self.association_of(peer).map(|a| a.mark)
+    }
+
+    /// A peer can complete the opposite setup while this one waits. They form one association.
+    pub(super) fn crossed(&self, peer: SocketAddr, id: &NodeId, before: Option<u64>) -> bool {
+        self.association_of(peer)
+            .is_some_and(|a| Some(a.mark) != before && a.key == key_of(id))
     }
 
     /// Whether two addresses belong to one peer (§4.2.2).
