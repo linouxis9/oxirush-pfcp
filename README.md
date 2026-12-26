@@ -497,6 +497,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+In an `UpdatePdr`, omitting QER IDs leaves the PDR's QERs unchanged. To stop
+applying all of them (§5.6.3), send a single QER ID of length zero. When
+editing an existing update, use `pdr.clear_qer_id().push_null(QerId::IE_TYPE)`.
+`clear_qer_id()` alone omits the list. To replace it, clear it and call
+`push_qer_id` for each new ID.
+
+On receipt, check `pdr.has_null(QerId::IE_TYPE)` first. The list
+`pdr.qer_id` holds only decoded values, so it can be empty in both the
+omission and removal cases. The same applies to URR IDs with
+`UrrId::IE_TYPE`. In a tree the removal is `"QER ID": [{"octets": ""}]`.
+
 ## Receive datagrams into one buffer
 
 | Use | To |

@@ -63,6 +63,7 @@
 //! | `with_far_id(..)` | Adds an IE, and returns the value |
 //! | `set_far_id(..)`, `clear_far_id()` | Changes or removes an IE |
 //! | `push_urr_id(..)` | Adds one more of an IE that can repeat |
+//! | `push_null(..)`, `has_null(..)` | Adds or detects an IE of length zero. In an [`UpdatePdr`], a null [`QerId`] or [`UrrId`] removes the corresponding list (§5.6.3) |
 //! | `far_id()` | Returns an IE. It fails if the IE is absent, has length 0 or does not decode |
 //! | `into_owned()` | Copies the octets that it borrows, so that you can keep it |
 //!

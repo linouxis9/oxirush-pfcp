@@ -705,6 +705,55 @@ fn a_conditional_ie_that_does_not_decode_is_incorrect() {
     );
 }
 
+/// In an Update PDR, an omitted list remains in force. A single IE of length
+/// zero removes the whole list (§5.6.3). The two lists change independently.
+#[test]
+fn an_update_pdr_distinguishes_omitted_cleared_and_replaced_rule_ids() {
+    let check = |pdr: &UpdatePdr, changes: &[Vec<u8>]| {
+        let mut group = ie(56, &[0, 1]);
+        group.extend(changes.concat());
+        let wire = session_message(52, 0x2001, &[ie(9, &group)]);
+        let request = SessionModificationRequest::default().with_update_pdr(pdr.clone());
+        let message = Message::session(0x2001, 7, request);
+        assert_eq!(message.encode().unwrap(), wire);
+        let decoded = Message::decode(&wire).unwrap();
+        assert_eq!(decoded.check(Interfaces::N4), []);
+        assert_eq!(decoded.encode().unwrap(), wire);
+        let read = &decoded
+            .as_session_modification_request()
+            .unwrap()
+            .update_pdr[0];
+        assert_eq!(read.urr_id, pdr.urr_id);
+        assert_eq!(read.qer_id, pdr.qer_id);
+        for id in [UrrId::IE_TYPE, QerId::IE_TYPE] {
+            assert_eq!(read.has_null(id), pdr.has_null(id));
+        }
+        #[cfg(feature = "tree")]
+        assert_eq!(
+            Message::from_tree(&decoded.to_tree())
+                .unwrap()
+                .encode()
+                .unwrap(),
+            wire
+        );
+    };
+    let mut pdr = UpdatePdr::new(PdrId::new(1));
+    check(&pdr, &[]);
+    pdr.push_urr_id(UrrId::new(4))
+        .push_qer_id(QerId::new(5))
+        .push_qer_id(QerId::new(6));
+    let urr = ie(81, &[0, 0, 0, 4]);
+    let qer = ie(109, &[0, 0, 0, 5]);
+    let other = ie(109, &[0, 0, 0, 6]);
+    check(&pdr, &[urr.clone(), qer, other]);
+    pdr.clear_qer_id().push_null(QerId::IE_TYPE);
+    check(&pdr, &[urr, ie(109, &[])]);
+    pdr.clear_urr_id().push_null(UrrId::IE_TYPE);
+    check(&pdr, &[ie(81, &[]), ie(109, &[])]);
+    pdr.clear_qer_id().push_qer_id(QerId::new(7));
+    check(&pdr, &[ie(81, &[]), ie(109, &[0, 0, 0, 7])]);
+}
+
 /// §8.1.2, §5.6.3: a null length removes an IE that an update provisioned, and its
 /// receiver does not treat it as an error. A mandatory IE of a null length, or a
 /// conditional one where its condition holds, lacks its value: the sender's deviation,
