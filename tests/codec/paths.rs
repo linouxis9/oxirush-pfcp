@@ -21,6 +21,52 @@
 use super::*;
 
 #[test]
+fn parsed_and_text_paths_find_the_same_rows_and_values() {
+    use oxirush_pfcp::paths::row_at;
+
+    let source = establishment().to_tree();
+    let order = String::from("/PFCP/create-pdr/*/pdr id");
+    let parsed = tree::Path::new(&order).unwrap();
+    let ids = select(&source, &parsed).unwrap();
+    assert_eq!(ids, [&tree!(1), &tree!(2)]);
+    assert_eq!(ids, select(&source, &order).unwrap());
+    assert_eq!(ids, select(&source, order.as_str()).unwrap());
+
+    let missing = String::from("/pfcp/Create QER");
+    let parsed = tree::Path::new(&missing).unwrap();
+    assert!(select(&source, &parsed).unwrap().is_empty());
+    assert_eq!(select(&source, &parsed), select(&source, &missing));
+    let (row, info) = row_at(&source, &parsed).unwrap().unwrap();
+    assert_eq!((row.name, info.ie_type), ("Create QER", 7));
+    let (row, info) = row_at(&source, &missing).unwrap().unwrap();
+    assert_eq!((row.name, info.ie_type), ("Create QER", 7));
+
+    let target = String::from("/pfcp/Create PDR/0/PDR ID");
+    let parsed = tree::Path::new(&target).unwrap();
+    let mut by_text = source.clone();
+    let mut by_path = source.clone();
+    set(&mut by_text, &target, 7).unwrap();
+    set(&mut by_path, &parsed, 7).unwrap();
+    assert_eq!(by_path, by_text);
+    assert_eq!(select(&by_path, &order).unwrap(), [&tree!(7), &tree!(2)]);
+}
+
+#[test]
+fn malformed_text_leaves_the_tree_alone() {
+    let source = establishment().to_tree();
+    let mut edited = source.clone();
+    let invalid = String::from("/pfcp/~2");
+    let error = tree::Path::new(&invalid).unwrap_err();
+    assert_eq!(select(&source, &invalid).unwrap_err(), error);
+    assert_eq!(
+        oxirush_pfcp::paths::row_at(&source, &invalid).unwrap_err(),
+        error
+    );
+    assert_eq!(set(&mut edited, invalid.as_str(), 8).unwrap_err(), error);
+    assert_eq!(edited, source);
+}
+
+#[test]
 fn the_tree_reads_back_and_a_path_edits_it() {
     let message = establishment();
     let mut tree = message.to_tree();

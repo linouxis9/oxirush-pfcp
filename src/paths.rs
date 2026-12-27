@@ -30,7 +30,9 @@
 //! let ids = paths::select(&tree, "/pfcp/Update FAR/*/FAR ID")?;
 //! assert_eq!(ids, [&tree!(1)]);
 //!
-//! paths::set(&mut tree, "/pfcp/Update FAR/0/FAR ID", 2)?;
+//! let first = tree::Path::new("/pfcp/Update FAR/0/FAR ID")?;
+//! paths::set(&mut tree, &first, 2)?;
+//! assert_eq!(paths::select(&tree, &first)?, [&tree!(2)]);
 //! # Ok::<(), tree::Error>(())
 //! ```
 //!
@@ -48,6 +50,9 @@
 //!
 //! # The path
 //!
+//! Give [`select`], [`set`] or [`row_at`] a path as text. To reuse a path, parse it with
+//! [`tree::Path::new`] and pass a reference to it.
+//!
 //! - `/pfcp` is short for the IEs of the message. The paths of [`Deviation`](crate::Deviation)
 //!   start with it.
 //! - Case, spaces and hyphens in a name do not matter.
@@ -57,12 +62,11 @@
 
 use alloc::vec::Vec;
 
-use oxirush_utils::tree::{self, Members, Reading, Refused, Takes, Value};
-
 use crate::Pfcp;
 use crate::ie::RawIe;
 use crate::registry::IeTypeInfo;
 use crate::table::Row;
+use crate::tree::{self, Members, Reading, Refused, Takes, Value};
 
 /// The rules for the paths of PFCP, which `select` and `set` share.
 ///
@@ -152,7 +156,10 @@ pub(crate) fn located(tree: &Value, error: tree::Error) -> tree::Error {
 ///
 /// [`NoSuchMember`](tree::ErrorKind::NoSuchMember): the table or the value at that place does not
 /// have the name.
-pub fn select<'v>(tree: &'v Value, path: &str) -> Result<Vec<&'v Value>, tree::Error> {
+pub fn select<'v>(
+    tree: &'v Value,
+    path: &(impl tree::AsPath + ?Sized),
+) -> Result<Vec<&'v Value>, tree::Error> {
     oxirush_utils::tables::select::<Pfcp>(tree, path)
 }
 
@@ -180,7 +187,7 @@ pub fn select<'v>(tree: &'v Value, path: &str) -> Result<Vec<&'v Value>, tree::E
 /// Those of [`select`].
 pub fn row_at(
     tree: &Value,
-    path: &str,
+    path: &(impl tree::AsPath + ?Sized),
 ) -> Result<Option<(&'static Row, &'static IeTypeInfo)>, tree::Error> {
     oxirush_utils::tables::row_at::<Pfcp>(tree, path)
 }
@@ -202,7 +209,11 @@ pub fn row_at(
 /// - [`NothingSelected`](tree::ErrorKind::NothingSelected): the path goes into a value that the
 ///   message does not have. Set the whole value instead:
 ///   `set(&mut tree, ".../Maximum Bitrate", tree!({"UL MBR": 5, "DL MBR": 6}))`.
-pub fn set(tree: &mut Value, path: &str, value: impl Into<Value>) -> Result<(), tree::Error> {
+pub fn set(
+    tree: &mut Value,
+    path: &(impl tree::AsPath + ?Sized),
+    value: impl Into<Value>,
+) -> Result<(), tree::Error> {
     oxirush_utils::tables::set::<Pfcp>(tree, path, value)
 }
 

@@ -85,6 +85,11 @@ hex = "0.4" # for the examples of this page
 tokio = { version = "1", features = ["macros", "rt"] }
 ```
 
+Use `oxirush_pfcp::tree::Path` to parse a path once for repeated reads or edits.
+The `tree` feature re-exports these types from `oxirush-utils`. If you also
+depend on `oxirush-utils` directly, use the same `git` and `rev` as this crate
+so that Cargo builds a single copy of the types.
+
 The documentation on docs.rs is that of 0.1. For this version, run
 `cargo doc -p oxirush-pfcp --open`.
 
