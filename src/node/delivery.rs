@@ -749,7 +749,7 @@ impl Node {
     /// | Message | Effect |
     /// |---------|--------|
     /// | The response of a request that waits | It answers the request, as [`respond`](Self::respond) does |
-    /// | A response with another version, or that does not decode | The request ends, and nothing else changes |
+    /// | A matching response with another version, or that does not decode | Only its request ends |
     /// | A Version Not Supported Response | Every request of the peer ends |
     /// | Any other | None |
     ///
@@ -859,15 +859,8 @@ impl Node {
         let mut reads = Vec::new();
         for part in parts {
             let (this, header, message_type) = match part {
-                Part::Message(this, header, message_type) => (this, header, message_type),
-                Part::OtherVersion(_, header, message_type) => {
-                    match message_type {
-                        11 => reads.push(Read::EndsAll),
-                        _ if is_request(message_type) => {}
-                        _ => reads.push(Read::Ends(header.sequence)),
-                    }
-                    continue;
-                }
+                Part::Message(this, header, message_type)
+                | Part::OtherVersion(this, header, message_type) => (this, header, message_type),
                 Part::TooShort(_) | Part::Refused(..) => continue,
             };
             if message_type == 11 {
@@ -879,6 +872,10 @@ impl Node {
                 continue;
             };
             if message_type != open.message_type + 1 {
+                continue;
+            }
+            if header.version != 1 {
+                reads.push(Read::Ends(sequence));
                 continue;
             }
             reads.push(match Message::decode(this) {

@@ -351,9 +351,8 @@ impl Node {
         }
     }
 
-    /// A message of another version than 1 (§7.6.2): a request is answered with a
-    /// Version Not Supported Response, a Version Not Supported Response of any version
-    /// ends the requests to the peer, and another response ends its request.
+    /// Advertise version 1 for an unsupported version (§7.6.2), unless the
+    /// peer is itself advertising its version (§7.4.4.7).
     pub(super) fn other_version(
         &mut self,
         now: Duration,
@@ -370,16 +369,21 @@ impl Node {
             self.version_not_supported(now, from, octets);
             return;
         }
-        if is_request(message_type) {
-            let message = Message::node(header.sequence, VersionNotSupportedResponse::default());
-            if let Ok(octets) = message.encode() {
-                self.queue(Transmit {
-                    to: from,
-                    priority: 0,
-                    octets: octets.into(),
-                });
-            }
-        } else {
+        let message = Message::node(header.sequence, VersionNotSupportedResponse::default());
+        if let Ok(octets) = message.encode() {
+            self.queue(Transmit {
+                to: from,
+                priority: 0,
+                octets: octets.into(),
+            });
+        }
+        // Only a response to this request ends it (§6.4, §7.6.1). The
+        // sequence and peer alone can also name an unrelated message.
+        if self
+            .outstanding
+            .get(&header.sequence)
+            .is_some_and(|request| crate::request_of(message_type) == Some(request.message_type))
+        {
             self.fail(
                 now,
                 from,

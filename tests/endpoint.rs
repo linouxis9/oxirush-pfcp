@@ -403,6 +403,38 @@ fn heartbeat() -> Message<'static> {
     Message::node(0, HeartbeatRequest::new(RecoveryTimeStamp::new(NtpTime(7))))
 }
 
+/// §§7.6.1–2 and 7.4.4.7. A UDP peer answers a heartbeat in another version.
+/// It receives the supported version on its own port. The caller learns why
+/// its request failed.
+#[tokio::test]
+async fn a_response_of_another_version_gets_a_header_only_advertisement() {
+    let mut plan = config(Function::Cp);
+    plan.t1 = Duration::from_secs(10);
+    let endpoint = Endpoint::bind(ANY, plan).await.unwrap();
+    let smf = endpoint.handle();
+    let peer = tokio::net::UdpSocket::bind(ANY).await.unwrap();
+    let request = smf.request(peer.local_addr().unwrap(), heartbeat());
+    let reply = async {
+        let mut bytes = [0; 64];
+        let (length, from) = peer.recv_from(&mut bytes).await.unwrap();
+        assert_eq!(&bytes[..2], &[0x20, 1]);
+        // A Heartbeat Response has the same Recovery Time Stamp IE.
+        bytes[..2].copy_from_slice(&[0x40, 2]);
+        peer.send_to(&bytes[..length], from).await.unwrap();
+        let (length, source) = peer.recv_from(&mut bytes).await.unwrap();
+        assert_eq!((length, source), (8, from));
+        assert_eq!(&bytes[..4], &[0x20, 11, 0, 4]);
+        assert_eq!(bytes[7], 0);
+    };
+    let (result, ()) = within(async { tokio::join!(request, reply) }).await;
+    assert_eq!(
+        result,
+        Err(EndpointError::Failed(Failure::Malformed(Error::Version {
+            version: 2
+        })))
+    );
+}
+
 /// A request that the caller sends through `Handle::with`, at the node's time, which the
 /// closure is given: its response, and its timeout, come as events.
 #[tokio::test]

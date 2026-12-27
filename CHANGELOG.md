@@ -104,6 +104,9 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 
 ### Fixed
 
+- `Node` sends a Version Not Supported Response for ordinary responses in an
+  unsupported version. Only a response matching the request type, sequence
+  number and peer ends that request.
 - `check()` reports malformed APN/DNN labels and encoded lengths separately
   from a missing operator identifier.
 - Appending a repeated IE preserves the order of its existing values, including

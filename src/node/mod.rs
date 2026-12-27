@@ -80,7 +80,13 @@
 //! # What the node answers for you
 //!
 //! - A heartbeat, unless you set [`NodeConfig::answer_heartbeats`] to `false`.
-//! - A request that does not decode, or of another version of PFCP.
+//! - A request that does not decode, if its response can carry a Cause.
+//! - A message in an unsupported version, if its header is complete (§7.6.2).
+//!   The node sends its highest version and ends a matching request with
+//!   [`Failure::Malformed`]. A Version Not Supported Response is itself a
+//!   version advertisement (§7.4.4.7). The node never answers one. Since
+//!   its sequence number must be ignored (§7.2.2.2), the node ends all
+//!   outstanding requests to that peer with [`Failure::VersionNotSupported`].
 //! - A session request from a peer without an association, and an update or release of an
 //!   association that does not exist.
 //! - A request for a session that the node does not have.
@@ -357,7 +363,7 @@ pub enum Failure {
     /// The peer does not support version 1 of PFCP (§7.6.2). Every outstanding request to it
     /// fails.
     VersionNotSupported,
-    /// The response does not decode.
+    /// The response does not decode or uses an unsupported version.
     Malformed(crate::Error),
 }
 

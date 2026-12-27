@@ -568,8 +568,53 @@ fn an_erroneous_response_ends_its_request() {
     .unwrap();
     reply[0] = (reply[0] & 0x1f) | 2 << 5;
     smf.handle_datagram(at(21), UPF, &reply);
+    let answers = sent(&mut smf);
+    assert_eq!(answers.len(), 1);
+    assert_eq!(decoded(&answers[0]).body.message_type(), 11);
     let got = events(&mut smf);
     assert!(got.iter().any(|event| matches!(event, Event::Failed { request, failure: Failure::Malformed(Error::Version { version: 2 }), .. } if *request == id)), "{got:?}");
+}
+
+/// A response of another version still needs a matching type, sequence and
+/// peer to end an outstanding request (§6.4, §7.6.1, §7.6.2).
+#[test]
+fn an_unmatched_response_of_another_version_leaves_the_requests_outstanding() {
+    let mut smf = node(SMF, Function::Cp);
+    let id = smf.request(at(0), UPF, heartbeat()).unwrap();
+    smf.request(at(0), UPF, heartbeat()).unwrap();
+    let sequence = smf.sequence(id).unwrap();
+    let first = sent(&mut smf);
+    let reply = |number| {
+        Message::node(
+            number,
+            HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(1))),
+        )
+    };
+    let other = Message::node(
+        sequence,
+        AssociationReleaseResponse::new(node_id(UPF), accepted()),
+    );
+    for (from, mut message) in [
+        (UPF, other),
+        (OTHER, reply(sequence)),
+        (UPF, reply(sequence + 2)),
+    ] {
+        message.header.version = 2;
+        smf.handle_datagram(at(1), from, &message.encode().unwrap());
+        assert_eq!(
+            events(&mut smf),
+            [Event::Malformed {
+                from,
+                error: Error::Version { version: 2 }
+            }]
+        );
+        let answers = sent(&mut smf);
+        assert_eq!(answers.len(), 1);
+        assert_eq!(answers[0].to, from);
+        assert_eq!(decoded(&answers[0]).body.message_type(), 11);
+    }
+    smf.handle_timeout(T1);
+    assert_eq!(sent(&mut smf), first);
 }
 
 /// §7.2.2.2: the sequence number of a Version Not Supported Response says nothing: each
@@ -587,6 +632,10 @@ fn version_not_supported_ends_the_requests_to_the_peer() {
         let mut octets = answer.encode().unwrap();
         octets[0] = (octets[0] & 0x1f) | version << 5;
         smf.handle_datagram(at(1), UPF, &octets);
+        assert!(
+            sent(&mut smf).is_empty(),
+            "no reply to a version advertisement"
+        );
         let got = events(&mut smf);
         assert!(
             !got.iter()
@@ -1510,11 +1559,14 @@ fn a_probe_answer_of_another_type_leaves_the_next_one_its_effect() {
     smf.request(at(0), UPF, establishment(cp_seid)).unwrap();
     pass(&mut smf, &mut upf, UPF, at(0));
     let (received, _) = request(&mut upf);
-    let wrong = Message::session(
+    let mut wrong = Message::session(
         cp_seid,
         received.sequence,
         HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(1000))),
     );
+    upf.respond_message(at(0), &received, wrong.clone(), Delivery::Send)
+        .unwrap();
+    wrong.header.version = 2;
     upf.respond_message(at(0), &received, wrong, Delivery::Send)
         .unwrap();
     let up_seid = 0x5151;
@@ -1535,6 +1587,9 @@ fn a_probe_answer_of_another_type_leaves_the_next_one_its_effect() {
             ..
         }
     )));
+    let answers = sent(&mut smf);
+    assert_eq!(answers.len(), 1);
+    assert_eq!(decoded(&answers[0]).body.message_type(), 11);
     assert_eq!(smf.session(cp_seid).unwrap().peer_seid, Some(up_seid));
     assert_eq!(upf.session(up_seid).unwrap().peer_seid, Some(cp_seid));
     // The SMF's next modification reaches the UPF's caller.
