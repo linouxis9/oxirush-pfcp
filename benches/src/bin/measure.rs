@@ -20,23 +20,19 @@ fn run(workload: &str, octets: &[u8]) -> u64 {
         "frame" => frame(black_box(octets)),
         "decode" => {
             let message = Message::decode(black_box(octets)).unwrap();
-            black_box(&message);
-            0
+            u64::from(black_box(&message).header.sequence)
         }
         "read" => read(&Message::decode(black_box(octets)).unwrap()),
         // A message decoded to keep, which borrows nothing
         "owned" => {
             let message = Message::decode_owned(black_box(octets)).unwrap();
-            black_box(&message);
-            0
+            u64::from(black_box(&message).header.sequence)
         }
         // A message that is kept after its octets: decoded, then made owned
         "keep" => {
             let message = Message::decode(black_box(octets)).unwrap().into_owned();
-            black_box(&message);
-            0
+            u64::from(black_box(&message).header.sequence)
         }
-        "encode" | "check" | "to_tree" | "from_tree" => unreachable!(),
         "sizes" => {
             use oxirush_pfcp::*;
             use std::mem::size_of;
@@ -55,242 +51,175 @@ fn run(workload: &str, octets: &[u8]) -> u64 {
     }
 }
 
+// Both builds call the same loop. Tests check its result without either profiler.
+fn measure(label: &str, rounds: u64, mut operation: impl FnMut(u64) -> u64) -> u64 {
+    #[cfg(feature = "heap")]
+    let before = (!cfg!(test)).then(dhat::HeapStats::get);
+    #[cfg(not(feature = "heap"))]
+    let start = (!cfg!(test)).then(Instant::now);
+
+    let mut total = 0u64;
+    for round in 0..rounds {
+        total = total.wrapping_add(operation(round));
+    }
+    black_box(total);
+    #[cfg(feature = "heap")]
+    if let Some(before) = before {
+        let after = dhat::HeapStats::get();
+        println!(
+            "{label}: {} allocations, {} octets allocated",
+            after.total_blocks - before.total_blocks,
+            after.total_bytes - before.total_bytes
+        );
+    }
+    #[cfg(not(feature = "heap"))]
+    if let Some(start) = start {
+        eprintln!(
+            "{label}: {:.0} ns a round (a note)",
+            start.elapsed().as_nanos() as f64 / rounds as f64
+        );
+    }
+    total
+}
+
 fn main() {
     let arguments: Vec<String> = std::env::args().collect();
     let (workload, name) = (&arguments[1], &arguments[2]);
-    // The allocations are counted for one round.
     #[cfg(not(feature = "heap"))]
     let rounds = arguments[3].parse::<std::num::NonZeroU64>().unwrap().get();
+    #[cfg(feature = "heap")]
+    let rounds = 1;
     let messages = messages();
-    // `captures`: each message of PFCP_CAPTURES in a round.
+    #[cfg(feature = "heap")]
+    let _profiler = dhat::Profiler::builder().testing().build();
     if name == "captures" {
-        let captures: Vec<&Vec<u8>> = messages
+        let captures: Vec<_> = messages
             .iter()
             .filter(|(known, _)| known.starts_with("capture:"))
             .map(|(_, octets)| octets)
             .collect();
         assert!(!captures.is_empty(), "PFCP_CAPTURES names no capture");
-        #[cfg(feature = "heap")]
-        {
-            let _profiler = dhat::Profiler::builder().testing().build();
-            let before = dhat::HeapStats::get();
+        let label = format!("{workload} {} captures", captures.len());
+        measure(&label, rounds, |_| {
+            let mut sum = 0u64;
             for octets in &captures {
-                black_box(run(workload, octets));
+                sum = sum.wrapping_add(run(workload, octets));
             }
-            let after = dhat::HeapStats::get();
-            println!(
-                "{workload} {} captures: {} allocations, {} octets allocated",
-                captures.len(),
-                after.total_blocks - before.total_blocks,
-                after.total_bytes - before.total_bytes
-            );
-            return;
-        }
-        #[cfg(not(feature = "heap"))]
-        {
-            let start = Instant::now();
-            let mut sum = 0;
-            for _ in 0..rounds {
-                for octets in &captures {
-                    sum += run(workload, octets);
-                }
-            }
-            black_box(sum);
-            eprintln!(
-                "{workload} {} captures: {:.0} ns a round (a note)",
-                captures.len(),
-                start.elapsed().as_nanos() as f64 / rounds.max(1) as f64
-            );
-            return;
-        }
+            sum
+        });
+        return;
     }
     let (_, octets) = messages
         .iter()
         .find(|(known, _)| known == name)
         .expect("no such message");
-    let interface = match name.as_str() {
-        "sxa" => oxirush_pfcp::Interfaces::SXA,
-        "sxb" => oxirush_pfcp::Interfaces::SXB,
-        _ => oxirush_pfcp::Interfaces::N4,
-    };
-    if workload == "hex" {
-        println!("{}", hex::encode(octets));
-        return;
-    }
-    if workload == "verify" {
-        oxirush_pfcp_benches::verify(octets);
-        return;
-    }
-    #[cfg(feature = "heap")]
-    let _profiler = dhat::Profiler::builder().testing().build();
-    #[cfg(feature = "heap")]
-    if workload == "clone" {
-        let owned = Message::decode(octets).unwrap().into_owned();
-        let before = dhat::HeapStats::get();
-        drop(black_box(owned.clone()));
-        let after = dhat::HeapStats::get();
-        println!(
-            "clone {name} {} octets: {} allocations, {} octets allocated",
-            octets.len(),
-            after.total_blocks - before.total_blocks,
-            after.total_bytes - before.total_bytes
-        );
-        return;
-    }
-    if matches!(workload.as_str(), "apply" | "apply_partial") {
-        assert!(matches!(name.as_str(), "ser-4" | "ser-16"));
-        let request = Message::decode(octets).unwrap();
-        let reply = oxirush_pfcp_benches::answer(&request, workload == "apply_partial");
-        let mut rules = oxirush_pfcp::SessionRules::new();
-        let mut apply = || rules.apply(black_box(&request), black_box(&reply));
-        #[cfg(feature = "heap")]
-        {
-            let before = dhat::HeapStats::get();
-            apply();
-            let after = dhat::HeapStats::get();
-            println!(
-                "{workload} {name}: {} allocations, {} octets allocated",
-                after.total_blocks - before.total_blocks,
-                after.total_bytes - before.total_bytes
-            );
+    match workload.as_str() {
+        "hex" => println!("{}", hex::encode(octets)),
+        "verify" => oxirush_pfcp_benches::verify(octets),
+        _ => {
+            exercise(workload, name, octets, rounds);
         }
-        #[cfg(not(feature = "heap"))]
-        {
-            let start = Instant::now();
-            for _ in 0..rounds {
-                apply();
+    }
+}
+
+fn exercise(workload: &str, name: &str, octets: &[u8], rounds: u64) -> u64 {
+    let label = format!("{workload} {name}");
+    #[cfg(feature = "heap")]
+    let label = format!("{label} {} octets", octets.len());
+    match workload {
+        "apply" | "apply_partial" => {
+            assert!(matches!(name, "ser-4" | "ser-16"));
+            let request = Message::decode(octets).unwrap();
+            let reply = oxirush_pfcp_benches::answer(&request, workload == "apply_partial");
+            let mut rules = oxirush_pfcp::SessionRules::new();
+            let sum = measure(&label, rounds, |_| {
+                rules.apply(black_box(&request), black_box(&reply));
+                0
+            });
+            #[cfg(test)]
+            {
+                use oxirush_pfcp::{
+                    Interfaces, Known, PdrId, RemovePdr, SessionModificationRequest,
+                };
+
+                let known = Known::default().with_session(&rules);
+                let remove = RemovePdr::new(PdrId::new(1));
+                let body = SessionModificationRequest::default().with_remove_pdr(remove);
+                let check = Message::session(0x2001, 8, body).check_with(Interfaces::N4, &known);
+                assert_eq!(check.is_empty(), workload == "apply");
             }
-            eprintln!(
-                "{workload} {name}: {:.0} ns a round (a note)",
-                start.elapsed().as_nanos() as f64 / rounds as f64
-            );
+            black_box(rules);
+            sum
         }
-        black_box(rules);
-        return;
-    }
-    // The allocations of one round of a UPF that took one request before it
-    #[cfg(feature = "heap")]
-    if workload == "node" {
-        #[cfg(not(feature = "node"))]
-        panic!("the workload node needs the feature node");
         #[cfg(feature = "node")]
-        {
+        "node" => {
             let mut upf = Upf::new(octets);
             upf.round(0);
-            let before = dhat::HeapStats::get();
-            black_box(upf.round(1));
-            let after = dhat::HeapStats::get();
-            println!(
-                "node {name} {} octets: {} allocations, {} octets allocated",
-                octets.len(),
-                after.total_blocks - before.total_blocks,
-                after.total_bytes - before.total_bytes
-            );
-            return;
+            measure(&label, rounds, |round| upf.round(round + 1))
         }
-    }
-    #[cfg(feature = "heap")]
-    {
-        let message = Message::decode(octets).unwrap();
-        let before = dhat::HeapStats::get();
-        match workload.as_str() {
-            "encode" => drop(black_box(message.encode().unwrap())),
-            "check" => drop(black_box(message.check(interface))),
-            #[cfg(feature = "tree")]
-            "to_tree" => drop(black_box(message.to_tree())),
-            #[cfg(feature = "tree")]
-            "from_tree" => {
-                let tree = message.to_tree();
-                let before = dhat::HeapStats::get();
-                drop(black_box(Message::from_tree(&tree).unwrap()));
-                let after = dhat::HeapStats::get();
-                println!(
-                    "from_tree {name}: {} allocations",
-                    after.total_blocks - before.total_blocks
-                );
-                return;
-            }
-            _ => drop(black_box(run(workload, octets))),
+        "encode" => {
+            let message = Message::decode(octets).unwrap();
+            measure(&label, rounds, |_| {
+                let encoded = black_box(&message).encode().unwrap();
+                #[cfg(test)]
+                assert_eq!(encoded, octets);
+                black_box(encoded).len() as u64
+            })
         }
-        let after = dhat::HeapStats::get();
-        println!(
-            "{workload} {name} {} octets: {} allocations, {} octets allocated",
-            octets.len(),
-            after.total_blocks - before.total_blocks,
-            after.total_bytes - before.total_bytes
-        );
-    }
-    #[cfg(not(feature = "heap"))]
-    {
-        let start = Instant::now();
-        let mut sum = 0;
-        if workload == "encode" {
+        "encode_into" => {
             let message = Message::decode(octets).unwrap();
-            for _ in 0..rounds {
-                sum += black_box(black_box(&message).encode().unwrap()).len() as u64;
-            }
-        } else if workload == "encode_into" {
-            let message = Message::decode(octets).unwrap();
-            let mut buffer = Vec::new();
-            for _ in 0..rounds {
+            let mut buffer = Vec::with_capacity(octets.len());
+            measure(&label, rounds, |_| {
                 buffer.clear();
                 black_box(&message).encode_into(&mut buffer).unwrap();
-                sum += black_box(&buffer).len() as u64;
-            }
-        } else if workload == "clone" {
-            let owned = Message::decode(octets).unwrap().into_owned();
-            for _ in 0..rounds {
-                sum += u64::from(black_box(black_box(&owned).clone()).header.sequence);
-            }
-        } else if workload == "node" {
-            #[cfg(not(feature = "node"))]
-            panic!("the workload node needs the feature node");
-            #[cfg(feature = "node")]
-            {
-                let mut upf = Upf::new(octets);
-                for round in 0..rounds {
-                    sum += upf.round(round);
-                }
-            }
-        } else if workload == "check" {
-            let message = Message::decode(octets).unwrap();
-            for _ in 0..rounds {
-                sum += black_box(black_box(&message).check(interface)).len() as u64;
-            }
-        } else if workload == "to_tree" || workload == "from_tree" {
-            #[cfg(feature = "tree")]
-            {
-                let message = Message::decode(octets).unwrap();
-                let tree = message.to_tree();
-                for _ in 0..rounds {
-                    sum += match workload.as_str() {
-                        "to_tree" => black_box(black_box(&message).to_tree()).is_object() as u64,
-                        _ => {
-                            black_box(Message::from_tree(black_box(&tree)).unwrap())
-                                .header
-                                .sequence as u64
-                        }
-                    };
-                }
-            }
-        } else {
-            for _ in 0..rounds {
-                sum += run(workload, octets);
-            }
+                #[cfg(test)]
+                assert_eq!(buffer, octets);
+                black_box(&buffer).len() as u64
+            })
         }
-        let elapsed = start.elapsed();
-        black_box(sum);
-        eprintln!(
-            "{workload} {name}: {:.0} ns a round (a note)",
-            elapsed.as_nanos() as f64 / rounds.max(1) as f64
-        );
+        "clone" => {
+            let owned = Message::decode(octets).unwrap().into_owned();
+            measure(&label, rounds, |_| {
+                u64::from(black_box(black_box(&owned).clone()).header.sequence)
+            })
+        }
+        "check" => {
+            let message = Message::decode(octets).unwrap();
+            let interface = match name {
+                "sxa" => oxirush_pfcp::Interfaces::SXA,
+                "sxb" => oxirush_pfcp::Interfaces::SXB,
+                _ => oxirush_pfcp::Interfaces::N4,
+            };
+            measure(&label, rounds, |_| {
+                black_box(black_box(&message).check(interface)).len() as u64
+            })
+        }
+        #[cfg(feature = "tree")]
+        "to_tree" => {
+            let message = Message::decode(octets).unwrap();
+            measure(&label, rounds, |_| {
+                black_box(black_box(&message).to_tree()).is_object() as u64
+            })
+        }
+        #[cfg(feature = "tree")]
+        "from_tree" => {
+            let tree = Message::decode(octets).unwrap().to_tree();
+            measure(&label, rounds, |_| {
+                u64::from(
+                    black_box(Message::from_tree(black_box(&tree)).unwrap())
+                        .header
+                        .sequence,
+                )
+            })
+        }
+        _ => measure(&label, rounds, |_| run(workload, octets)),
     }
 }
 
 /// A UPF with an association with an SMF, for the workload `node`.
 ///
 /// In each round, it takes the message as a new request, returns the event, and forgets the
-/// request. With `heap`, the second round counts.
+/// request. Both builds start measuring on the second request.
 #[cfg(feature = "node")]
 struct Upf {
     node: oxirush_pfcp::node::Node,
@@ -357,5 +286,42 @@ impl Upf {
         drop(message);
         self.node.forget(&request);
         sum
+    }
+}
+
+#[test]
+fn the_same_rounds_run_with_and_without_heap() {
+    use oxirush_pfcp::Interfaces;
+
+    for (name, bytes) in messages().into_iter().take(5) {
+        let message = Message::decode(&bytes).unwrap();
+        let twice = |workload| exercise(workload, name, &bytes, 2);
+        let sequence = u64::from(message.header.sequence);
+        assert_eq!(twice("frame"), frame(&bytes) * 2);
+        assert_eq!(twice("read"), read(&message).wrapping_mul(2));
+        for operation in ["decode", "owned", "keep", "clone"] {
+            assert_eq!(twice(operation), sequence * 2, "{operation} {name}");
+        }
+        // Both encoders also check each output byte inside the loop.
+        for operation in ["encode", "encode_into"] {
+            assert_eq!(twice(operation), bytes.len() as u64 * 2);
+        }
+        let interface = match name {
+            "sxa" => Interfaces::SXA,
+            "sxb" => Interfaces::SXB,
+            _ => Interfaces::N4,
+        };
+        assert_eq!(twice("check"), message.check(interface).len() as u64 * 2);
+        #[cfg(feature = "tree")]
+        {
+            assert_eq!(twice("to_tree"), 2);
+            assert_eq!(twice("from_tree"), sequence * 2);
+        }
+        if matches!(name, "ser-4" | "ser-16") {
+            #[cfg(feature = "node")]
+            assert_eq!(twice("node"), 3 + 4);
+            twice("apply");
+            twice("apply_partial");
+        }
     }
 }

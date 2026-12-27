@@ -1,7 +1,10 @@
 # Benchmarks of oxirush-pfcp
 
 `measure` runs a workload on a message, and prints the time of a round. With the feature `heap`,
-it prints the allocations of one round instead. Run the commands in `benches/`.
+it prints the allocations of one round instead. Both builds prepare the input before
+the first measured round. `encode_into` starts with room for a complete message and
+clears the buffer between rounds. `node` takes one request before measurement.
+Run the commands in `benches/`.
 
 ```sh
 # Times: 100,000 rounds of a decode, on one core

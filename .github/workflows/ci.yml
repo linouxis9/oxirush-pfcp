@@ -103,6 +103,8 @@ jobs:
           workspaces: benches
       - run: cargo build --release --manifest-path benches/Cargo.toml --features tree
       - run: cargo build --release --manifest-path benches/Cargo.toml --all-features
+      - run: cargo test --manifest-path benches/Cargo.toml --features tree,node --lib --bin measure
+      - run: cargo test --manifest-path benches/Cargo.toml --all-features --lib --bin measure
       - run: cargo clippy --manifest-path benches/Cargo.toml --all-targets --features tree,node -- -D warnings
       - run: cargo clippy --manifest-path benches/Cargo.toml --all-targets --all-features -- -D warnings
 
