@@ -679,6 +679,8 @@ impl<'a> NetworkInstance<'a> {
 
 impl crate::ApnDnn<'_> {
     /// Creates an APN/DNN from its name, for example `internet.mnc093.mcc208.gprs`.
+    /// [Message::check](crate::Message::check) checks the operator identifier, label syntax
+    /// and encoded length limits of TS 23.003 clauses 9 and 9A.
     ///
     /// Returns `None` if a label is empty or longer than 63 octets, or if the name is longer than
     /// 253 octets.

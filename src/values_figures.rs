@@ -810,7 +810,9 @@ pfcp_octets! {
     /// It is a full name, such as `internet.mnc093.mcc208.gprs`. Use
     /// [`from_name`](Self::from_name) and [`name`](Self::name) for text.
     ApnDnn "APN/DNN" "8.2.117" [name] check(this, path, found) {
-        flag_rule(!is_full_apn(&this.0), path, "8.2.117", "no Operator Identifier in the APN/DNN, such as mnc001.mcc001.gprs", found);
+        if let Err(why) = check_full_apn(&this.0) {
+            found.push(Deviate::found(path, Some("8.2.117"), Finding::Rule(why)));
+        }
     };
     /// Port Management Information Container (§8.2.144).
     PortManagementInformationContainer "Port Management Information" "8.2.144";

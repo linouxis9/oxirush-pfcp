@@ -974,6 +974,49 @@ fn an_ie_of_an_address_has_an_address() {
     assert_eq!(value_found::<AlternativeSmfIpAddress>("060a000001"), []);
 }
 
+/// TS 23.003 clauses 9 and 9A count the length octets as part of the name.
+#[test]
+fn an_apn_dnn_reports_a_bad_label_or_length() {
+    let found = |name: &str| {
+        let labels = ApnDnn::from_name(name).unwrap().0;
+        value_found::<ApnDnn>(&hex::encode(&labels[..]))
+    };
+    let problem = |why| [("8.2.117", DeviationKind::Rule(why))];
+    let dotted = hex::encode("internet.mnc093.mcc208.gprs");
+    assert_eq!(
+        value_found::<ApnDnn>(&dotted),
+        problem("invalid length of an APN/DNN label")
+    );
+    for label in ["bad_label", "-first", "last-"] {
+        assert_eq!(
+            found(&format!("{label}.mnc093.mcc208.gprs")),
+            problem("expected ASCII letters, digits or interior hyphens in an APN/DNN label")
+        );
+    }
+    assert_eq!(
+        found("RAC1.mnc093.mcc208.gprs"),
+        problem("APN/DNN Network Identifier starts with rac, lac, sgsn or rnc")
+    );
+    let network = "a".repeat(62);
+    assert_eq!(found(&format!("{network}.mnc093.mcc208.gprs")), []);
+    assert_eq!(
+        found(&format!("{network}a.mnc093.mcc208.gprs")),
+        problem("APN/DNN Network Identifier exceeds 63 encoded octets")
+    );
+    let operator = "b".repeat(15);
+    assert_eq!(found(&format!("{network}.{operator}.{operator}.gprs")), []);
+    assert_eq!(
+        found(&format!("{network}.{operator}.{operator}b.gprs")),
+        problem("expected 1 to 100 encoded octets in the APN/DNN")
+    );
+    // A Network Instance can contain just the network identifier (§8.2.4).
+    let network = NetworkInstance::from_name("internet").unwrap();
+    assert_eq!(
+        value_found::<NetworkInstance>(&hex::encode(&network.0[..])),
+        []
+    );
+}
+
 /// §8.2.117: "The content of the APN/DNN field shall be the full APN/DNN with both the
 /// APN/DNN Network Identifier and APN/DNN Operator Identifier being present as specified
 /// in TS 23.003 clauses 9.1.1 and 9.1.2": the Operator Identifier "is composed of three
@@ -1008,12 +1051,6 @@ fn an_apn_dnn_has_its_operator_identifier() {
             "{other}"
         );
     }
-    // Octets that are no labels: a dotted string, which "is not" how the field is encoded
-    let dotted = hex::encode("internet.mnc093.mcc208.gprs");
-    assert_eq!(
-        value_found::<ApnDnn>(&dotted),
-        [("8.2.117", DeviationKind::Rule(rule))]
-    );
     // In a Session Establishment Request, where it is optional: of no Cause
     let mut message = establishment();
     request_with(&mut message, |request| {

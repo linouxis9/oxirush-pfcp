@@ -102,6 +102,8 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 
 ### Fixed
 
+- `check()` reports malformed APN/DNN labels and encoded lengths separately
+  from a missing operator identifier.
 - Appending a repeated IE preserves the order of its existing values, including
   the priority of DNS servers in a Created L2TP Session.
 - Crossed setup requests now establish one association. Both responses remain available for
