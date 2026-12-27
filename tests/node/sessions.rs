@@ -2459,6 +2459,8 @@ fn usage_report(last: bool) -> SessionReportRequest<'static> {
 fn deleted_with(answer: SessionDeletionResponse) -> (Node, Node, u64, u64) {
     let (mut smf, mut upf) = associated(at(0));
     let (cp_seid, up_seid) = established(&mut smf, &mut upf, at(0));
+    assert!(!smf.session(cp_seid).unwrap().awaiting_usage_reports());
+    assert!(!upf.session(up_seid).unwrap().awaiting_usage_reports());
     smf.session_request(at(1), cp_seid, SessionDeletionRequest::default())
         .unwrap();
     pass(&mut smf, &mut upf, UPF, at(1));
@@ -2498,8 +2500,8 @@ fn more_usage_reports_keep_the_session_until_the_last() {
             ..Default::default()
         });
     let (mut smf, mut upf, cp_seid, up_seid) = deleted_with(more);
-    assert!(smf.session(cp_seid).is_some());
-    assert!(upf.session(up_seid).is_some());
+    assert!(smf.session(cp_seid).unwrap().awaiting_usage_reports());
+    assert!(upf.session(up_seid).unwrap().awaiting_usage_reports());
     for (now, last) in [(2, false), (3, false), (4, true)] {
         usage_reported(&mut smf, &mut upf, (cp_seid, up_seid), last, at(now));
         assert_eq!(smf.session(cp_seid).is_some(), !last, "at {now} s");
@@ -2535,7 +2537,7 @@ fn pending_usage_reports_keep_the_session_a_while() {
     assert!(upf.session(up_seid).is_none());
     pass(&mut upf, &mut smf, SMF, at(1));
     assert!(matches!(&events(&mut smf)[..], [Event::Response { .. }]));
-    assert!(smf.session(cp_seid).is_some());
+    assert!(smf.session(cp_seid).unwrap().awaiting_usage_reports());
     // The report again, after T1
     upf.handle_timeout(at(1) + T1);
     pass(&mut upf, &mut smf, SMF, at(4));
@@ -2571,15 +2573,17 @@ fn a_session_without_its_last_usage_report_ends_after_keep() {
     assert_eq!(smf.poll_timeout(), Some(at(1) + keep));
     assert_eq!(upf.poll_timeout(), Some(at(1) + keep));
     usage_reported(&mut smf, &mut upf, (cp_seid, up_seid), false, at(5));
-    for (node, local_seid) in [(&mut smf, cp_seid), (&mut upf, up_seid)] {
+    for (node, local_seid, peer) in [(&mut smf, cp_seid, UPF), (&mut upf, up_seid, SMF)] {
         assert_eq!(node.poll_timeout(), Some(at(5) + keep));
         node.handle_timeout(at(1) + keep);
-        assert!(node.session(local_seid).is_some());
+        assert!(node.session(local_seid).unwrap().awaiting_usage_reports());
         assert!(events(node).is_empty());
         node.handle_timeout(at(5) + keep);
         assert!(node.session(local_seid).is_none());
         assert_eq!(events(node), [Event::SessionEnded { local_seid }]);
         assert_eq!(node.poll_timeout(), None);
+        node.adopt_session(local_seid, peer, 99).unwrap();
+        assert!(!node.session(local_seid).unwrap().awaiting_usage_reports());
     }
 }
 

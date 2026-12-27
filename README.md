@@ -246,6 +246,11 @@ retries an unanswered request every three seconds, up to three times.
 | `Event::PeerRestarted` | End the affected sessions with `end_sessions_of(peer)`. |
 | `Event::SessionEnded` | Remove the local state for that SEID. |
 
+After a successful deletion, `Node::session` can still return a session.
+If `Session::awaiting_usage_reports()` is true, stop forwarding and keep the
+SEID for the last usage reports (§5.2.2.3.1). The node releases it after
+the last exchange or when the retention period ends.
+
 Set `heartbeat: None` to stop initiating heartbeats. This setting is independent of
 `answer_heartbeats`.
 

@@ -120,6 +120,17 @@ pub struct Session {
     pub(crate) until: Option<Duration>,
 }
 
+impl Session {
+    /// Whether a deletion was accepted and the node keeps this session for
+    /// the last usage reports (TS 29.244 §5.2.2.3.1).
+    ///
+    /// Forwarding has ended. The SEID still identifies the session for those
+    /// reports until the last exchange completes or the retention period ends.
+    pub const fn awaiting_usage_reports(&self) -> bool {
+        self.until.is_some()
+    }
+}
+
 /// The sessions of the node by their local SEIDs, with the peer's SEID and the mark of
 /// each, and the previous local SEIDs of the sessions that moved.
 #[derive(Debug, Default)]
