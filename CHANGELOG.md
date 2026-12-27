@@ -102,6 +102,8 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 
 ### Fixed
 
+- Appending a repeated IE preserves the order of its existing values, including
+  the priority of DNS servers in a Created L2TP Session.
 - Crossed setup requests now establish one association. Both responses remain available for
   retries, and the second response leaves new sessions intact.
 - When the incoming queue is full, the endpoint immediately frees the waiting slot for

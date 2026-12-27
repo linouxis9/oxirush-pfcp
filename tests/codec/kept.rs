@@ -317,10 +317,9 @@ fn kept_ies_in_every_row_read_back() {
     assert!(checked > 3600, "{checked}");
 }
 
-/// A value added to a message that keeps the order of the wire goes to the place of its
-/// row: before the first IE of a later row that the wire has, or last after them all.
+/// New occurrences follow the existing values even if the sender reversed two rows.
 #[test]
-fn a_value_added_to_a_message_of_its_own_order_goes_to_its_row() {
+fn appended_rule_ids_keep_their_order() {
     let ie = |ie_type: u16, content: &[u8]| {
         [
             &ie_type.to_be_bytes()[..],
@@ -357,8 +356,29 @@ fn a_value_added_to_a_message_of_its_own_order_goes_to_its_row() {
         .iter()
         .map(|far| far.far_id.as_ref().unwrap().value)
         .collect();
-    // The added Remove PDR before the Remove FAR of the wire, the added Remove FAR last
-    assert_eq!((pdrs, fars), (vec![2, 1], vec![1, 2]));
+    assert_eq!((pdrs, fars), (vec![1, 2], vec![1, 2]));
+}
+
+/// Table 7.5.3.1-3 assigns DNS server priority by occurrence.
+#[test]
+fn adding_a_secondary_dns_server_keeps_the_primary_first() {
+    let wire = [
+        1, 30, 0, 4, 192, 0, 2, 3, // NBNS Server Address
+        1, 29, 0, 4, 192, 0, 2, 1, // primary DNS server
+    ];
+    let mut group = CreatedL2tpSession::decode(&wire).unwrap();
+    let secondary = Ipv4Addr::new(192, 0, 2, 2);
+    group.push_dns_server_address(DnsServerAddress::new(secondary.into()));
+    let mut out = Vec::new();
+    group.encode(&mut out).unwrap();
+    assert_eq!(&out[..wire.len()], &wire);
+    assert_eq!(&out[wire.len()..], &[1, 29, 0, 4, 192, 0, 2, 2]);
+    let read = CreatedL2tpSession::decode(&out).unwrap();
+    assert_eq!(
+        read.dns_server_address[0].value.0,
+        Ipv4Addr::new(192, 0, 2, 1)
+    );
+    assert_eq!(read.dns_server_address[1].value.0, secondary);
 }
 
 /// A Length that a tree writes of an IE kept as octets, which is the length of its content,
