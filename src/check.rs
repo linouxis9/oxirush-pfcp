@@ -33,7 +33,11 @@ use oxirush_utils::tables::TableFinding;
 /// One way in which a message breaks TS 29.244.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Deviation {
-    /// Where the deviation is, as a path that [`paths::select`](crate::paths) accepts.
+    /// The path of the deviation in the message.
+    #[cfg_attr(
+        feature = "tree",
+        doc = "Pass the path to [`paths::select`](crate::paths::select) to inspect the value."
+    )]
     ///
     /// | Path | Place |
     /// |------|-------|

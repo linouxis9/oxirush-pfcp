@@ -167,8 +167,10 @@ impl Message<'static> {
 
 impl<'a> Message<'a> {
     /// Creates a node message, such as a heartbeat or an association message.
-    ///
-    /// A [`Node`](crate::node::Node) replaces the sequence number of a request.
+    #[cfg_attr(
+        feature = "node",
+        doc = "A [`Node`](crate::node::Node) replaces the sequence number of a request."
+    )]
     pub fn node(sequence: u32, body: impl Into<Body<'a>>) -> Self {
         Self {
             header: Header::node(sequence),
@@ -178,8 +180,10 @@ impl<'a> Message<'a> {
 
     /// Creates a session message. `seid` is the SEID that the receiver chose for the session, or 0
     /// if it is not known yet.
-    ///
-    /// A [`Node`](crate::node::Node) replaces the sequence number of a request.
+    #[cfg_attr(
+        feature = "node",
+        doc = "A [`Node`](crate::node::Node) replaces the sequence number of a request."
+    )]
     pub fn session(seid: u64, sequence: u32, body: impl Into<Body<'a>>) -> Self {
         Self {
             header: Header::session(seid, sequence),
@@ -400,7 +404,11 @@ impl<'a> Message<'a> {
     ///   configured in the UP function, such as a Network Instance.
     /// - IEs and messages of a later release. It reports them as unknown. It accepts unknown octets
     ///   at the end of a value.
-    /// - The procedures of clause 6, such as retransmissions. A [`node`](crate::node) does them.
+    /// - The procedures of clause 6, such as retransmissions.
+    #[cfg_attr(
+        feature = "node",
+        doc = "  See [`node`](crate::node) for delivery procedures."
+    )]
     pub fn check(&self, interface: Interfaces) -> Vec<Deviation> {
         self.check_with(interface, &Known::default())
     }

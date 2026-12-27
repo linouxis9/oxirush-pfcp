@@ -82,7 +82,10 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - run: cargo clippy --all-features --all-targets -- -D warnings
-      - run: cargo doc --no-deps --all-features
+      - run: |
+          cargo doc --no-deps
+          cargo doc --no-deps --features tree
+          cargo doc --no-deps --all-features
         env:
           RUSTDOCFLAGS: -D warnings
 

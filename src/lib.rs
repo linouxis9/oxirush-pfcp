@@ -45,9 +45,30 @@
 //! | Decode, build and encode a message | [`Message`] | none |
 //! | Find what breaks the specification | [`Message::check`], [`Message::check_with`] | none |
 //! | Read the IEs of a message without decoding them | [`framing`] | none |
-//! | Convert a message to JSON and back | [`tree`](mod@tree), [`paths`] | `tree` |
-//! | Run a PFCP node with your own sockets and timers | [`node`] | `node` |
-//! | Run a PFCP node on Tokio | [`endpoint`] | `endpoint` |
+#![cfg_attr(
+    feature = "tree",
+    doc = "| Convert a message to JSON and back | [`tree`](mod@tree), [`paths`] | `tree` |"
+)]
+#![cfg_attr(
+    not(feature = "tree"),
+    doc = "| Convert a message to JSON and back | `tree`, `paths` | `tree` |"
+)]
+#![cfg_attr(
+    feature = "node",
+    doc = "| Run a PFCP node with your own sockets and timers | [`node`] | `node` |"
+)]
+#![cfg_attr(
+    not(feature = "node"),
+    doc = "| Run a PFCP node with your own sockets and timers | `node` | `node` |"
+)]
+#![cfg_attr(
+    feature = "endpoint",
+    doc = "| Run a PFCP node on Tokio | [`endpoint`] | `endpoint` |"
+)]
+#![cfg_attr(
+    not(feature = "endpoint"),
+    doc = "| Run a PFCP node on Tokio | `endpoint` | `endpoint` |"
+)]
 //!
 //! No feature is enabled by default. The crate is `no_std` and needs an allocator. The
 //! feature `endpoint` needs `std`.
@@ -78,8 +99,6 @@
 #![no_std]
 #![deny(unsafe_code)]
 #![cfg_attr(docsrs, feature(doc_cfg))]
-// The crate documentation links to `tree` and `paths`, which only the `tree` feature has.
-#![cfg_attr(not(feature = "tree"), allow(rustdoc::broken_intra_doc_links))]
 
 extern crate alloc;
 #[cfg(any(test, feature = "endpoint"))]
@@ -226,8 +245,11 @@ pub enum Error {
     },
     /// The version of PFCP is not 1 (§7.6.2).
     ///
-    /// Only an event of a [`Node`](crate::node::Node) has this error. [`Message::decode`] accepts
-    /// every version.
+    /// [`Message::decode`] accepts every version.
+    #[cfg_attr(
+        feature = "node",
+        doc = "Only an event of a [`Node`](crate::node::Node) has this error."
+    )]
     Version {
         /// The version.
         version: u8,
