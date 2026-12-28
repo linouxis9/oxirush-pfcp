@@ -917,7 +917,7 @@ pfcp_layout! {
         ipv6_address "IPv6 address": Ipv6Addr if v6,
         destination_interface_field "Destination Interface field": Lv16<'a> if di,
         network_instance_field "Network Instance field": NameLv16<'a> if ni,
-        recovery_timestamp "Recovery Timestamp": u32 if rts,
+        recovery_timestamp "Recovery Timestamp": NtpTime if rts,
     }
     check(this, path, found) {
         flag_rule(!(this.v4 || this.v6), path, "8.2.70", "neither V4 nor V6 is set", found);

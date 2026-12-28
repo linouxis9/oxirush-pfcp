@@ -1246,3 +1246,20 @@ fn a_time_counts_from_1900_and_from_0_again_in_2036() {
     assert_eq!(octets, 3_908_988_800u32.to_be_bytes());
     assert_eq!(RecoveryTimeStamp::decode(&octets), Some(stamp));
 }
+
+/// §8.2.70: the Recovery Timestamp of a Remote GTP-U Peer is encoded as the Recovery Time Stamp,
+/// in seconds since 1900.
+#[test]
+fn the_recovery_timestamp_of_a_gtp_u_peer_is_a_time() {
+    let peer = RemoteGtpUPeer {
+        rts: true,
+        v4: true,
+        ipv4_address: Some([10, 0, 0, 1].into()),
+        recovery_timestamp: Some(NtpTime::from_unix(1_700_000_000)),
+        ..Default::default()
+    };
+    let mut octets = Vec::new();
+    peer.encode(&mut octets).unwrap();
+    assert_eq!(hex::encode(&octets), "120a000001e8fe6f80");
+    assert_eq!(RemoteGtpUPeer::decode(&octets), Some(peer));
+}
