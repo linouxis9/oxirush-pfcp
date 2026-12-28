@@ -574,11 +574,14 @@ pub enum Event {
         /// The peer.
         peer: SocketAddr,
     },
-    /// A deleted session ended without its last usage reports.
+    /// The node ended a session, in one of these cases:
     ///
-    /// A UP function can send reports after the response to a deletion (§5.2.2.3.1). The node
-    /// keeps the session for them until [`NodeConfig::keep`] after its last message. Call
-    /// [`Node::end_session`] to end it earlier, once you have all reports.
+    /// - A deleted session ended without its last usage reports. A UP function can send reports
+    ///   after the response to a deletion (§5.2.2.3.1). The node keeps the session for them until
+    ///   [`NodeConfig::keep`] after its last message. Call [`Node::end_session`] to end it
+    ///   earlier, once you have all reports.
+    /// - As a UP function, you accepted an association setup that crossed your own. The session is
+    ///   older than both, and the setup does not ask to keep it (§6.2.6.2.2).
     SessionEnded {
         /// The local SEID of the session.
         local_seid: u64,

@@ -383,19 +383,7 @@ impl Node {
                 self.heartbeats.remove(&old.peer);
             }
             if let Some(retained) = retained {
-                let keeps = |session: &Session| match &retained {
-                    None => false,
-                    Some(addresses) => {
-                        addresses.is_empty() || addresses.contains(&session.peer.ip())
-                    }
-                };
-                let of_it = self
-                    .sessions
-                    .iter()
-                    .filter(|(_, session)| session.node == key && !keeps(session))
-                    .map(|(seid, _)| *seid)
-                    .collect();
-                ended = self.sessions.end(of_it);
+                ended = self.end_replaced(&key, mark, retained);
             }
         }
         if let Some(interval) = self.config.heartbeat {
@@ -407,6 +395,28 @@ impl Node {
             replaced: replaced.is_some(),
             sessions: ended,
         });
+    }
+
+    /// Ends the sessions of the association of `key` that are older than `mark`, but those that a
+    /// setup asks to keep: of the addresses `retained`, or all for an empty list.
+    pub(super) fn end_replaced(
+        &mut self,
+        key: &[u8],
+        mark: u64,
+        retained: Option<Vec<IpAddr>>,
+    ) -> Vec<u64> {
+        let keeps = |session: &Session| {
+            retained.as_ref().is_some_and(|addresses| {
+                addresses.is_empty() || addresses.contains(&session.peer.ip())
+            })
+        };
+        let of_it = self
+            .sessions
+            .iter()
+            .filter(|(_, session)| session.node == key && session.mark < mark && !keeps(session))
+            .map(|(seid, _)| *seid)
+            .collect();
+        self.sessions.end(of_it)
     }
 
     pub(super) fn release(&mut self, key: &[u8], now: Option<Duration>) {

@@ -18,7 +18,8 @@
 //! What the responses and the answers change of the associations and the sessions, and the
 //! sessions that the caller adopts from another SMF of its set (§5.22).
 
-use core::net::SocketAddr;
+use alloc::vec::Vec;
+use core::net::{IpAddr, SocketAddr};
 use core::time::Duration;
 
 use super::*;
@@ -372,6 +373,9 @@ impl Node {
             (Body::AssociationSetupResponse(_), Effect::Setup(retained, set)) => {
                 let peer = self.request_address(request.from);
                 if self.crossed(peer, node_id, request.association) {
+                    if self.config.function == Function::Up {
+                        self.end_before_crossing(now, peer, retained);
+                    }
                     return;
                 }
                 // The retention of the sessions is the UP function's (§6.2.6.2.2): a CP
@@ -393,6 +397,26 @@ impl Node {
             (Body::AssociationReleaseResponse(_), _) => self.release(&key_of(node_id), Some(now)),
             _ => {}
         }
+    }
+
+    /// The peer accepted the setup of this UP function before the UP function accepts the setup of
+    /// the peer. That one says which sessions of the association before both stay (§6.2.6.2.2).
+    fn end_before_crossing(
+        &mut self,
+        now: Duration,
+        peer: SocketAddr,
+        retained: Option<Vec<IpAddr>>,
+    ) {
+        let association = self.association_of(peer).expect("crossed");
+        let (key, mark) = (association.key.clone(), association.mark);
+        for local_seid in self.end_replaced(&key, mark, retained) {
+            self.events.push_back(Event::SessionEnded { local_seid });
+        }
+        self.fail_all(Some(now), |node, request| {
+            request.association == Some(mark)
+                && request.message_type == 56
+                && node.session_of(request).is_none()
+        });
     }
 
     /// The session that the caller's acceptance of an establishment makes, of the local

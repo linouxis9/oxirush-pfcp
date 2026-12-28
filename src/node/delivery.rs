@@ -526,10 +526,21 @@ impl Node {
     /// An old request or reply must not act on the next association at this address.
     pub(super) fn retire(&mut self, mark: u64, now: Option<Duration>) {
         self.answers.forget_association(mark);
+        self.fail_all(now, |_, request| {
+            request.message_type != 5 && request.association == Some(mark)
+        });
+    }
+
+    /// Ends the outstanding requests that `which` selects with [`Failure::AssociationEnded`].
+    pub(super) fn fail_all(
+        &mut self,
+        now: Option<Duration>,
+        which: impl Fn(&Self, &Outstanding) -> bool,
+    ) {
         let pending: Vec<_> = self
             .outstanding
             .iter()
-            .filter(|(_, request)| request.message_type != 5 && request.association == Some(mark))
+            .filter(|(_, request)| which(self, request))
             .map(|(sequence, _)| *sequence)
             .collect();
         for sequence in pending {

@@ -1228,3 +1228,58 @@ fn an_answer_to_a_crossed_setup_keeps_new_sessions() {
         assert!(events(&mut smf).is_empty());
     }
 }
+
+/// §6.2.6.2.2: a UP function whose own setup crosses that of the CP function ends the sessions
+/// of the association that both replace, but those that the CP function retains. The sessions
+/// made since stay.
+#[test]
+fn a_crossed_setup_ends_the_old_sessions_of_the_up_function() {
+    for retains in [false, true] {
+        let (mut smf, mut upf) = associated(at(0));
+        let (_, old) = established(&mut smf, &mut upf, at(0));
+        let setup =
+            |id| AssociationSetupRequest::new(node_id(id), RecoveryTimeStamp::new(NtpTime(1000)));
+        upf.request(at(1), SMF, Message::node(0, setup(UPF)))
+            .unwrap();
+        let mut from_smf = setup(SMF);
+        if retains {
+            from_smf
+                .set_pfcp_session_retention_information(PfcpSessionRetentionInformation::default());
+        }
+        let from_smf = Message::node(500, from_smf).encode().unwrap();
+        upf.handle_datagram(at(1), SMF, &from_smf);
+        let (crossed, _) = request(&mut upf);
+        // The answer to the setup of the UP function comes first
+        pass(&mut upf, &mut smf, SMF, at(1));
+        let (received, _) = request(&mut smf);
+        let answer = AssociationSetupResponse::new(
+            node_id(SMF),
+            accepted(),
+            RecoveryTimeStamp::new(NtpTime(1000)),
+        );
+        smf.respond(at(1), &received, answer).unwrap();
+        pass(&mut smf, &mut upf, UPF, at(1));
+        events(&mut upf);
+        let (_, new) = established(&mut smf, &mut upf, at(2));
+        let report = upf
+            .session_request(at(2), old, SessionReportRequest::default())
+            .unwrap();
+        events(&mut upf);
+        upf.respond(at(3), &crossed, setup_answer()).unwrap();
+        let ended = [
+            Event::SessionEnded { local_seid: old },
+            Event::Failed {
+                request: report,
+                to: SMF,
+                failure: Failure::AssociationEnded,
+            },
+        ];
+        match retains {
+            true => assert!(events(&mut upf).is_empty()),
+            false => assert_eq!(events(&mut upf), ended),
+        }
+        assert_eq!(upf.session(old).is_some(), retains);
+        assert_eq!(upf.sequence(report).is_some(), retains);
+        assert!(upf.session(new).is_some());
+    }
+}
