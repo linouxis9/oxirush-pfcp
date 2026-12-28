@@ -1233,6 +1233,38 @@ fn a_cp_keeps_released_sessions_only_with_an_mpas_upf() {
     assert!(!kept.is_empty());
 }
 
+/// §6.2.8.2: a request of a session that a CP function keeps after a release goes on. It ends with
+/// the next association with the same UP function, which may have given the SEID to another
+/// session.
+#[test]
+fn a_new_association_ends_the_requests_of_the_sessions_kept_by_a_cp() {
+    let (mut smf, mut upf) = (node(SMF, Function::Cp), node(UPF, Function::Up));
+    let up = UpFunctionFeatures {
+        mpas: true,
+        ..up_features()
+    };
+    set_up(&mut smf, &mut upf, at(0), mpas(), up.clone());
+    events(&mut smf);
+    let (cp_seid, _) = established(&mut smf, &mut upf, at(0));
+    let modification = smf
+        .session_request(at(1), cp_seid, SessionModificationRequest::default())
+        .unwrap();
+    sent(&mut smf);
+    assert!(smf.end_association(UPF));
+    assert!(smf.sequence(modification).is_some());
+    events(&mut smf);
+    set_up(&mut smf, &mut upf, at(2), mpas(), up);
+    let ended = Event::Failed {
+        request: modification,
+        to: UPF,
+        failure: Failure::AssociationEnded,
+    };
+    assert!(events(&mut smf).contains(&ended));
+    assert!(smf.session(cp_seid).is_some());
+    smf.handle_timeout(at(1) + T1);
+    assert!(sent(&mut smf).is_empty());
+}
+
 /// §5.22.3 bullet 1, §6.2.6.3: a UPF may set the associations up itself, with MPAS in its
 /// requests; each SMF of the set then says its MPAS and its SMF Set ID in its Association
 /// Setup Response, which the UPF takes: a release leaves a session to another SMF of the

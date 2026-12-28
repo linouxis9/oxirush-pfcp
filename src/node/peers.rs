@@ -384,9 +384,19 @@ impl Node {
             if let Some(retained) = retained {
                 ended = self.end_replaced(&key, mark, retained);
             }
-            // A CP function does not know which sessions its peer still has.
             let sessions_stay = self.config.function == Function::Up;
             self.retire(old.mark, Some(now), sessions_stay);
+        }
+        // A CP function does not know which sessions its peer still has. The requests of those that
+        // it kept after a release have no association.
+        if self.config.function == Function::Cp {
+            self.fail_all(Some(now), |node, request| {
+                request.association.is_none()
+                    && node
+                        .session_of(request)
+                        .and_then(|local| node.sessions.get(&local))
+                        .is_some_and(|session| session.node == key)
+            });
         }
         if let Some(interval) = self.config.heartbeat {
             self.heartbeats.insert(peer, now.saturating_add(interval));
