@@ -1199,7 +1199,6 @@ async fn a_local_send_failure_identifies_the_request() {
             (v6, Some(1), Some(1))
         );
         assert_eq!(smf.statistics().send_errors, 1);
-        assert_eq!(smf.statistics().last_send_error, Some(error));
         assert_eq!(error.kind, expected.kind());
         assert_eq!(error.raw_os_error, expected.raw_os_error());
         let response = within(smf.request(upf.handle().local_addr(), heartbeat()))
@@ -1234,7 +1233,6 @@ async fn a_local_send_failure_is_reported_to_the_responder() {
         assert_eq!(error.to, peer.local_addr().unwrap());
         assert_eq!((error.message_type, error.sequence), (Some(6), Some(17)));
         assert_eq!(handle.statistics().send_errors, 1);
-        assert_eq!(handle.statistics().last_send_error, Some(error));
         assert_eq!(handle.statistics().sent, 0);
         // Delivery was local. The accepted association and cached reply survive.
         assert_eq!(
@@ -1247,7 +1245,6 @@ async fn a_local_send_failure_is_reported_to_the_responder() {
         peer.send_to(&setup(17), handle.local_addr()).await.unwrap();
         let stats = statistics_once(&handle, |s| s.send_errors == 2).await;
         assert_eq!(stats.send_errors, 2);
-        assert_eq!(stats.last_send_error, Some(error));
     })
     .await;
 }

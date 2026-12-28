@@ -62,8 +62,8 @@ use std::boxed::Box;
 use std::collections::BTreeMap;
 use std::io;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use std::vec;
 
@@ -143,8 +143,6 @@ pub struct Statistics {
     pub events_dropped: u64,
     /// Datagrams that the socket did not send because of an error.
     pub send_errors: u64,
-    /// The most recent local send failure, including automatic replies and retransmissions.
-    pub last_send_error: Option<SendError>,
     /// Errors of the socket while receiving.
     pub receive_errors: u64,
     /// Datagrams that were received.
@@ -158,7 +156,7 @@ pub struct Statistics {
 struct Counts {
     incoming_dropped: AtomicU64,
     events_dropped: AtomicU64,
-    send_errors: Mutex<(u64, Option<SendError>)>,
+    send_errors: AtomicU64,
     receive_errors: AtomicU64,
     received: AtomicU64,
     sent: AtomicU64,
@@ -167,12 +165,10 @@ struct Counts {
 impl Counts {
     fn snapshot(&self) -> Statistics {
         let read = |count: &AtomicU64| count.load(Ordering::Relaxed);
-        let (send_errors, last_send_error) = *self.send_errors.lock().unwrap();
         Statistics {
             incoming_dropped: read(&self.incoming_dropped),
             events_dropped: read(&self.events_dropped),
-            send_errors,
-            last_send_error,
+            send_errors: read(&self.send_errors),
             receive_errors: read(&self.receive_errors),
             received: read(&self.received),
             sent: read(&self.sent),
@@ -618,7 +614,7 @@ impl Handle {
     ///
     /// If the closure sends a request, its result is an [`Event::Response`] or an
     /// [`Event::Failed`] from [`Endpoint::event`]. The closure returns before the UDP write.
-    /// See [`Statistics::last_send_error`] for local send failures.
+    /// [`Statistics::send_errors`] counts the writes that failed.
     ///
     /// ```no_run
     /// # use oxirush_pfcp::{endpoint::Handle, node::RequestId};
@@ -823,9 +819,7 @@ impl Task {
                 kind: error.kind(),
                 raw_os_error: error.raw_os_error(),
             };
-            let mut errors = self.statistics.send_errors.lock().unwrap();
-            errors.0 += 1;
-            errors.1 = Some(failure);
+            self.statistics.send_errors.fetch_add(1, Ordering::Relaxed);
             return Err(failure);
         }
         self.statistics.sent.fetch_add(1, Ordering::Relaxed);

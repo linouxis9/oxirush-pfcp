@@ -19,8 +19,8 @@ If several of your dependencies use oxirush-utils, update them together. Types o
   use for a received request, including the peer's current SEID.
 - `Session::awaiting_usage_reports()` identifies a deleted session retained for
   final usage reports.
-- The endpoint reports local UDP write failures with `EndpointError::Send`.
-  `Statistics::last_send_error` includes the destination, sequence and socket error.
+- `EndpointError::Send` reports a request or an answer that the socket cannot send. It has the
+  destination, the sequence number and the error of the socket.
 - Set `NodeConfig::answer_heartbeats` to `false` to answer Heartbeat Requests yourself.
   The default is `true`. Add this field if you construct `NodeConfig` with a struct literal.
 - `Node::sequence()` returns the sequence number of an outstanding request.

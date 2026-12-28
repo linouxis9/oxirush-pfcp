@@ -410,7 +410,7 @@ async fn main() -> Result<(), Error> {
 
 An `EndpointError::Send` reports a local UDP write failure. A successful write
 does not confirm that the peer received the datagram. Check `Handle::statistics()`
-for dropped incoming requests, lost events and the most recent send error.
+for dropped incoming requests, lost events and failed writes.
 
 ## Read and change the IEs of a message
 
