@@ -305,13 +305,12 @@ impl Incoming {
 
     async fn command(&self, command: impl FnOnce(Sent) -> Command) -> Result<(), EndpointError> {
         let commands = self.commands.upgrade().ok_or(EndpointError::Closed)?;
-        let (reply, done) = oneshot::channel();
+        let (reply, mut done) = oneshot::channel();
         commands
             .send(command(reply))
             .await
             .map_err(|_| EndpointError::Closed)?;
-        drop(commands);
-        done.await.map_err(|_| EndpointError::Closed)?
+        answer_to(&commands, &mut done).await?
     }
 }
 
@@ -328,6 +327,21 @@ enum Dropped {
     Waiting(u64),
     /// A request whose response arrived before the drop, and the response.
     Answered(RequestId, OwnedMessage),
+}
+
+/// Waits for the answer to a command in the queue.
+///
+/// A caller that has its place in the queue when the task ends can queue its command after the end.
+/// Nobody takes this command, so its answer never comes: the end of the queue is the answer.
+async fn answer_to<T>(
+    commands: &mpsc::Sender<Command>,
+    answer: &mut oneshot::Receiver<T>,
+) -> Result<T, EndpointError> {
+    tokio::select! {
+        biased;
+        answer = &mut *answer => answer.map_err(|_| EndpointError::Closed),
+        () = commands.closed() => answer.try_recv().map_err(|_| EndpointError::Closed),
+    }
 }
 
 /// A closure of [`Handle::with`].
@@ -601,9 +615,9 @@ impl Handle {
             .send(command(token, reply))
             .await
             .map_err(|_| EndpointError::Closed)?;
-        let answer = (&mut waiting.response).await;
+        let answer = answer_to(&self.commands, &mut waiting.response).await;
         waiting.done = true;
-        let (_, message) = answer.map_err(|_| EndpointError::Closed)??;
+        let (_, message) = answer??;
         Ok(message)
     }
 
@@ -615,6 +629,8 @@ impl Handle {
     /// If the closure sends a request, its result is an [`Event::Response`] or an
     /// [`Event::Failed`] from [`Endpoint::event`]. The closure returns before the UDP write.
     /// [`Statistics::send_errors`] counts the writes that failed.
+    ///
+    /// A panic in the closure ends the endpoint.
     ///
     /// ```no_run
     /// # use oxirush_pfcp::{endpoint::Handle, node::RequestId};
@@ -632,7 +648,7 @@ impl Handle {
         &self,
         with: impl FnOnce(&mut Node, Duration) -> T + Send + 'static,
     ) -> Result<T, EndpointError> {
-        let (reply, answer) = oneshot::channel();
+        let (reply, mut answer) = oneshot::channel();
         let command = Command::On(Box::new(move |node, now| {
             let _ = reply.send(with(node, now));
         }));
@@ -640,7 +656,7 @@ impl Handle {
             .send(command)
             .await
             .map_err(|_| EndpointError::Closed)?;
-        answer.await.map_err(|_| EndpointError::Closed)
+        answer_to(&self.commands, &mut answer).await
     }
 }
 
@@ -911,6 +927,44 @@ mod tests {
         assert!(start.elapsed() >= Duration::from_millis(20));
         let never = tokio::time::timeout(Duration::from_millis(20), sleep_until(None)).await;
         assert!(never.is_err());
+    }
+
+    /// A caller that has its place in the queue when the task ends can queue its command after the
+    /// end. It does not wait for ever, whether the endpoint was closed, a closure panicked or the
+    /// runtime of the endpoint shut down.
+    #[test]
+    fn a_command_queued_after_the_end_does_not_wait() {
+        let new = || {
+            let mut builder = tokio::runtime::Builder::new_current_thread();
+            builder.enable_all().build().unwrap()
+        };
+        let caller = new();
+        for end in ["close", "panic", "shutdown"] {
+            let config = {
+                let id = crate::NodeId::Ipv4([127, 0, 0, 1].into());
+                NodeConfig::new(id, crate::node::Function::Up, NtpTime(1))
+            };
+            let runtime = new();
+            let any = SocketAddr::from(([127, 0, 0, 1], 0));
+            let endpoint = runtime.block_on(Endpoint::bind(any, config)).unwrap();
+            let handle = endpoint.handle();
+            let place = caller.block_on(handle.commands.reserve()).unwrap();
+            match end {
+                "close" => runtime.block_on(endpoint.close()),
+                "panic" => {
+                    let panicked = runtime.block_on(handle.with(|_, _| panic!("on purpose")));
+                    assert_eq!(panicked, Err::<(), _>(EndpointError::Closed));
+                }
+                _ => drop(runtime),
+            }
+            let (reply, mut answer) = oneshot::channel::<()>();
+            place.send(Command::On(Box::new(move |_, _| drop(reply))));
+            let answer = caller.block_on(async {
+                let answer = answer_to(&handle.commands, &mut answer);
+                tokio::time::timeout(Duration::from_secs(5), answer).await
+            });
+            assert_eq!(answer, Ok(Err(EndpointError::Closed)), "{end}");
+        }
     }
 
     /// A request whose retransmission the socket refuses goes on: the peer can have the first

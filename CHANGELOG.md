@@ -160,6 +160,8 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 - `Node::respond()` does not decode its own answer again.
 - If you drop the future of `Handle::request` or `Handle::session_request` just when the response
   arrives, `Endpoint::event` returns the response. It was lost before.
+- A call of a `Handle` or an `Incoming` returns `EndpointError::Closed` if the endpoint ends at
+  the same time. It could wait for ever.
 - After a restart or a new association of a peer, a `Node` no longer answers a new request
   with an old answer.
 - The path of a deviation has the position of an IE if its row has a second one:
