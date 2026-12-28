@@ -44,7 +44,9 @@
 //!             {
 //!                 let accepted = Cause::new(CauseValue::RequestAccepted);
 //!                 let started = RecoveryTimeStamp::new(started);
-//!                 let answer = AssociationSetupResponse::new(id.clone(), accepted, started);
+//!                 let features = UpFunctionFeatures { ftup: true, ..Default::default() };
+//!                 let answer = AssociationSetupResponse::new(id.clone(), accepted, started)
+//!                     .with_up_function_features(features);
 //!                 node.respond(clock.elapsed(), &request, answer)?;
 //!             }
 //!         }
