@@ -1229,9 +1229,10 @@ fn a_rule_that_does_not_fit_the_session_has_a_cause() {
         let mut found = found.filter(|deviation| !plain.contains(deviation));
         let first = found.next().unwrap();
         assert_eq!(found.next(), None);
-        let mut response = SessionModificationResponse::new(Cause::new(first.cause.unwrap()));
-        response.offending_ie = first.offending_ie().map(OffendingIe::new);
-        response.failed_rule_id = first.failed_rule_id();
+        let rejection = first.answer().unwrap();
+        let mut response = SessionModificationResponse::new(rejection.cause);
+        response.offending_ie = rejection.offending_ie;
+        response.failed_rule_id = rejection.failed_rule_id;
         let answer = Message::session(0x1001, 8, response);
         assert_eq!(answer.check(Interfaces::N4), []);
         (first.cause, first.offending_ie(), first.failed_rule_id())

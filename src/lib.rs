@@ -133,7 +133,7 @@ mod values_figures;
 
 use core::fmt;
 
-pub use check::{Deviation, DeviationKind};
+pub use check::{Deviation, DeviationKind, Rejection};
 pub use enums::*;
 pub use fields::*;
 pub use header::Header;

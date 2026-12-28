@@ -23,11 +23,11 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-use crate::OwnedFailedRuleId;
 use crate::enums::CauseValue;
 use crate::ie::{Codec, IeType, VENDOR};
 use crate::registry::ie_type_info;
 use crate::table::{Interfaces, Presence, Row, Table};
+use crate::{Cause, OffendingIe, OwnedFailedRuleId};
 use oxirush_utils::tables::TableFinding;
 
 /// One way in which a message breaks TS 29.244.
@@ -222,6 +222,18 @@ pub enum DeviationKind {
     Rule(&'static str),
 }
 
+/// What a response says to reject a request, from [`Deviation::answer`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rejection {
+    /// The Cause.
+    pub cause: Cause,
+    /// The IE that is missing or incorrect.
+    pub offending_ie: Option<OffendingIe>,
+    /// The rule that the request cannot create or change. Only the responses to an establishment
+    /// and a modification have this IE.
+    pub failed_rule_id: Option<OwnedFailedRuleId>,
+}
+
 impl Deviation {
     /// Creates a deviation that the receiver ignores.
     pub fn new(path: impl fmt::Display, clause: &'static str, kind: DeviationKind) -> Self {
@@ -248,6 +260,31 @@ impl Deviation {
             rule,
             ..Self::new(path, clause, kind)
         }
+    }
+
+    /// Returns the IEs of the response that rejects the request, or `None` if
+    /// [`cause`](Self::cause) is `None`.
+    ///
+    /// ```
+    /// use oxirush_pfcp::*;
+    ///
+    /// // A Session Establishment Request without its mandatory IEs
+    /// let request = Message::session(0, 7, SessionEstablishmentRequest::default());
+    /// let found = request.check(Interfaces::N4);
+    /// let rejection = found.iter().find_map(Deviation::answer).ok_or("no Cause")?;
+    /// let upf = NodeId::Ipv4([10, 0, 0, 2].into());
+    /// let mut response = SessionEstablishmentResponse::new(upf, rejection.cause);
+    /// response.offending_ie = rejection.offending_ie;
+    /// response.failed_rule_id = rejection.failed_rule_id;
+    /// assert_eq!(response.cause()?, CauseValue::MandatoryIeMissing);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn answer(&self) -> Option<Rejection> {
+        Some(Rejection {
+            cause: Cause::new(self.cause?),
+            offending_ie: self.offending_ie().map(OffendingIe::new),
+            failed_rule_id: self.failed_rule_id(),
+        })
     }
 
     /// Returns the IE type to put in the Offending IE of an answer with the

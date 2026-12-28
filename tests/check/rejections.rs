@@ -64,6 +64,7 @@ fn the_cause_follows_the_presence_of_the_grouped_ie() {
         "{found:?}"
     );
     assert_eq!(found[0].cause, None, "an optional grouped IE");
+    assert_eq!(found[0].answer(), None);
 
     let response = SessionEstablishmentResponse::default();
     let message = Message::session(0x1001, 7, response);

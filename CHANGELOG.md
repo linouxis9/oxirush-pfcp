@@ -36,7 +36,8 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 - `UeIpAddress::ipv4()`, `OuterHeaderCreation::gtpu_ipv4()`, `VolumeThreshold::total()`,
   `VolumeMeasurement::octets()`, `FailedRuleId::pdr()` and the like create these IEs. They set the
   flag of each field.
-- `Deviation::failed_rule_id()`: the rule to name in the answer to a request.
+- `Deviation::answer()`: the Cause, the Offending IE and the Failed Rule ID of the response that
+  rejects the request. `Deviation::failed_rule_id()` returns the last one.
 - `FailedRuleId::id()`: the ID of the rule as a number.
 - `CauseValue::accepts()` and `CauseValue::rejects()` distinguish acceptance, rejection
   and the reserved cause of 0.
