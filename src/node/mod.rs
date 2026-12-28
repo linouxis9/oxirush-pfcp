@@ -870,6 +870,7 @@ impl Node {
         self.next_transmit().map(|(_, transmit)| transmit)
     }
 
+    /// The next datagram, and the request that it sends for the first time, if it does.
     pub(crate) fn next_transmit(&mut self) -> Option<(Option<RequestId>, Transmit)> {
         for queue in &mut self.transmits {
             while let Some(queued) = queue.pop_front() {
@@ -885,7 +886,7 @@ impl Node {
                             priority: request.priority,
                             octets: request.octets.clone(),
                         };
-                        return Some((Some(id), transmit));
+                        return Some(((request.attempts == 0).then_some(id), transmit));
                     }
                 }
             }

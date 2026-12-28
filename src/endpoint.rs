@@ -186,7 +186,7 @@ impl Counts {
 pub enum EndpointError {
     /// The request ended without a usable response.
     Failed(Failure),
-    /// The socket failed to send a request or answer.
+    /// The socket failed to send an answer, or a request for the first time.
     Send(SendError),
     /// The node refused the request or the answer.
     Node(NodeError),
@@ -536,8 +536,9 @@ impl Handle {
     /// Sends a request to `to` and waits for its response.
     ///
     /// A successful result can carry a rejection. Check [`Message::cause`] before using the reply.
-    /// The first local write error stops retransmission. An earlier attempt may have reached the
-    /// peer.
+    ///
+    /// If the socket cannot send the request the first time, the request ends. If it cannot send a
+    /// retransmission, the node tries again after [`NodeConfig::t1`].
     ///
     /// Dropping the future cancels the request. If the response has already arrived,
     /// [`Endpoint::event`] returns it as an [`Event::Response`].
@@ -566,7 +567,7 @@ impl Handle {
 
     /// Sends a request to the peer of a session, and waits for the response.
     ///
-    /// Check [`Message::cause`] before using the response. Cancellation and local write errors
+    /// Check [`Message::cause`] before using the response. Cancellation and errors of the socket
     /// work as for [`request`](Self::request).
     ///
     /// # Errors
@@ -833,9 +834,10 @@ impl Task {
 
     /// Sends the datagrams of the node, and distributes its events.
     async fn flush(&mut self) {
-        while let Some((request, transmit)) = self.node.next_transmit() {
+        while let Some((first, transmit)) = self.node.next_transmit() {
+            // The peer can have a request that was sent before: only a first failure ends it.
             if let Err(error) = self.send(transmit).await
-                && let Some(id) = request
+                && let Some(id) = first
                 && let Some(reply) = self.reply(id)
             {
                 self.node.cancel(self.start.elapsed(), id);
@@ -915,6 +917,66 @@ mod tests {
         assert!(start.elapsed() >= Duration::from_millis(20));
         let never = tokio::time::timeout(Duration::from_millis(20), sleep_until(None)).await;
         assert!(never.is_err());
+    }
+
+    /// A request whose retransmission the socket refuses goes on: the peer can have the first
+    /// datagram, and the node sends the request again after T1 (§6.4).
+    #[tokio::test]
+    async fn a_retransmission_that_the_socket_refuses_does_not_end_the_request() {
+        let any = SocketAddr::from(([127, 0, 0, 1], 0));
+        let peer = UdpSocket::bind(any).await.unwrap();
+        let to = peer.local_addr().unwrap();
+        let (sender, commands) = mpsc::channel(1);
+        let (forgetting, forgets) = mpsc::unbounded_channel();
+        let (_cancels, cancelled) = mpsc::unbounded_channel();
+        let (incoming, _incoming) = mpsc::channel(1);
+        let (events, _events) = mpsc::channel(1);
+        let id = crate::NodeId::Ipv4([127, 0, 0, 1].into());
+        let mut task = Task {
+            socket: UdpSocket::bind(any).await.unwrap(),
+            ipv6: false,
+            node: Node::new(NodeConfig::new(id, crate::node::Function::Cp, NtpTime(1))),
+            start: Instant::now(),
+            responder: sender.downgrade(),
+            commands,
+            forgets,
+            forgetting,
+            cancelled,
+            incoming,
+            queued: Arc::default(),
+            incoming_octets: 0,
+            events,
+            pending: BTreeMap::new(),
+            tokens: BTreeMap::new(),
+            statistics: Arc::default(),
+        };
+        let stamp = || RecoveryTimeStamp::new(NtpTime(7));
+        let (reply, mut response) = oneshot::channel();
+        task.command(Command::Request {
+            to,
+            message: Message::node(0, HeartbeatRequest::new(stamp())),
+            token: 0,
+            reply,
+        })
+        .await;
+        task.flush().await;
+        for (refused, sent, errors) in [(true, 1, 1), (false, 2, 1)] {
+            // An IPv4 socket refuses an IPv4-mapped IPv6 address
+            task.ipv6 = refused;
+            let due = task.node.poll_timeout().unwrap();
+            task.node.handle_timeout(due);
+            task.flush().await;
+            let counts = task.statistics.snapshot();
+            assert_eq!((counts.sent, counts.send_errors), (sent, errors));
+            let waits = Err(oneshot::error::TryRecvError::Empty);
+            assert_eq!(response.try_recv(), waits);
+        }
+        let answer = Message::node(1, crate::HeartbeatResponse::new(stamp()));
+        let now = task.start.elapsed();
+        task.node
+            .handle_datagram(now, to, &answer.encode().unwrap());
+        task.flush().await;
+        assert!(response.try_recv().unwrap().is_ok());
     }
 
     /// The size of a request in the incoming queue: its box, its lists, its boxed grouped IEs
