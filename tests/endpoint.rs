@@ -726,6 +726,66 @@ async fn an_answer_in_vain_leaves_its_request_unanswered() {
     .await;
 }
 
+/// An answer whose future is dropped once it is queued still answers its request. If the node
+/// refuses it, the request comes again with its retransmission.
+#[tokio::test]
+async fn an_answer_dropped_after_it_is_queued_is_sent() {
+    ended(async {
+        let mut upf = Endpoint::bind(ANY, config(Function::Up)).await.unwrap();
+        let handle = upf.handle();
+        let accept = || {
+            AssociationSetupResponse::new(
+                NodeId::Ipv4(Ipv4Addr::LOCALHOST),
+                accepted(),
+                RecoveryTimeStamp::new(NtpTime(7)),
+            )
+        };
+        let refused = Message {
+            header: Header {
+                priority: Some(16),
+                ..Header::node(1)
+            },
+            body: accept().into(),
+        };
+        // The task takes from its queues in a random order. Each peer keeps its port to the end: a
+        // second peer on the port would get the answer of the first one
+        let mut peers = Vec::new();
+        for turn in 0..40 {
+            let peer = tokio::net::UdpSocket::bind(ANY).await.unwrap();
+            let from = peer.local_addr().unwrap();
+            peer.send_to(&setup(1), handle.local_addr()).await.unwrap();
+            let mut incoming = within(upf.incoming()).await.unwrap();
+            if turn % 2 == 0 {
+                let refused = incoming.respond_message(refused.clone(), Delivery::Send);
+                let mut refused = Box::pin(refused);
+                assert!(once(&mut refused).await.is_none());
+                if turn % 8 == 0 {
+                    // The refusal comes before the drop
+                    handle.with(|_, _| ()).await.unwrap();
+                }
+                drop(refused);
+                drop(incoming);
+                handle.with(|_, _| ()).await.unwrap();
+                peer.send_to(&setup(1), handle.local_addr()).await.unwrap();
+                incoming = within(upf.incoming()).await.unwrap();
+            }
+            if turn % 4 < 2 {
+                assert!(once(incoming.respond(accept())).await.is_none());
+            } else {
+                let answer = Message::node(1, accept());
+                let answer = incoming.respond_message(answer, Delivery::Send);
+                assert!(once(answer).await.is_none());
+                drop(incoming);
+            }
+            within(peer.recv_from(&mut [0; 256])).await.unwrap();
+            let associated = handle.with(move |node, _| node.association(from).is_some());
+            assert!(associated.await.unwrap(), "turn {turn}");
+            peers.push(peer);
+        }
+    })
+    .await;
+}
+
 /// An answer that does not encode, or that is not the request's response, is an error
 /// of `respond`.
 #[tokio::test]

@@ -245,6 +245,8 @@ impl Incoming {
     /// A successful write does not confirm delivery. If the write fails, the node keeps the answer
     /// and its effects. It can resend the answer when the peer retries.
     ///
+    /// If you drop the future, the answer can still be sent.
+    ///
     /// # Errors
     ///
     /// - [`EndpointError::Send`]: the socket could not send the answer.
@@ -287,7 +289,8 @@ impl Incoming {
 
     /// Answers the request with any message, for tests. You can call it more than once.
     ///
-    /// See [`Node::respond_message`] for its effect on the node.
+    /// See [`Node::respond_message`] for its effect on the node. If you drop the future, the message
+    /// can still be sent.
     ///
     /// # Errors
     ///
@@ -745,7 +748,17 @@ impl Task {
                         }
                     }
                 }
-                Some(request) = self.forgets.recv() => self.node.forget(&request),
+                Some(request) = self.forgets.recv() => {
+                    // An answer whose future was dropped can be in the queue, and comes first. The
+                    // node forgets only a request without an answer
+                    for _ in 0..self.commands.len() {
+                        if let Ok(command) = self.commands.try_recv() {
+                            self.command(command).await;
+                            self.flush().await;
+                        }
+                    }
+                    self.node.forget(&request);
+                }
                 Some(dropped) = self.cancelled.recv() => match dropped {
                     Dropped::Waiting(token) => {
                         if let Some(id) = self.tokens.remove(&token) {
