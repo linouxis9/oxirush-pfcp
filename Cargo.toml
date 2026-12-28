@@ -15,6 +15,7 @@ readme = "README.md"
 # read, is named, and so are the scripts under tests/ that it names.
 include = [
     "/src/**/*.rs",
+    "/examples/session.rs",
     "/tests/**/*.rs",
     "/tests/**/*.tsv",
     "/tests/**/*.py",
@@ -48,6 +49,10 @@ oxirush-utils = { version = "0.6", git = "https://github.com/linouxis9/oxirush-u
 hex = "0.4.3"
 tokio = { version = "1.38", features = ["macros", "net", "rt", "sync", "time"] }
 serde_json = "1.0.154"
+
+[[example]]
+name = "session"
+required-features = ["endpoint"]
 
 [[test]]
 name = "codec"

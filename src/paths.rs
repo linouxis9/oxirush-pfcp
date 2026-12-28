@@ -198,9 +198,10 @@ pub fn row_at(
 /// Sets the value at `path`.
 ///
 /// It adds the grouped IEs and lists that are missing on the way. A position equal to the length
-/// of a list adds an entry. `null` removes the value, as [`remove`] does. If a value is written as
-/// text or a number, a path to one of its other members turns it into an object: `"minute"` becomes
-/// `{"value": "minute", "Spare": 8}`.
+/// of a list adds an entry. `null` removes the value, as [`remove`] does.
+///
+/// If a value is written as text or a number, a path to one of its other members turns it into an
+/// object: `"minute"` becomes `{"value": "minute", "Spare": 8}`.
 ///
 /// `set` does not check the value. [`Message::from_tree`](crate::Message::from_tree) does.
 ///

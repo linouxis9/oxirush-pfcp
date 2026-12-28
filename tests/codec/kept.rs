@@ -474,3 +474,31 @@ fn vendor_ies_without_an_enterprise_id_read_with_the_first_two_octets_as_it() {
         assert_eq!(message.check(interface), read.check(interface));
     }
 }
+
+/// An Update URR between two IEs that the crate does not know: a quota set to zero or removed
+/// leaves both at their places (§5.6.3).
+#[test]
+fn a_changed_quota_keeps_the_unknown_ies_around_it() {
+    let wire = "7ffe0001aa00510004000000017ffd0001bb";
+    let octets = hex::decode(wire).unwrap();
+    let received = UpdateUrr::decode(&octets).unwrap();
+    let mut zero = received.clone();
+    zero.set_volume_quota(VolumeQuota {
+        tovol: true,
+        total_volume: Some(0),
+        ..Default::default()
+    });
+    let mut removed = received.clone();
+    removed.push_null(VolumeQuota::IE_TYPE);
+    for (update, quota) in [
+        (received, ""),
+        (zero, "00490009010000000000000000"),
+        (removed, "00490000"),
+    ] {
+        let mut encoded = Vec::new();
+        update.encode(&mut encoded).unwrap();
+        let encoded = hex::encode(encoded);
+        assert!(encoded.contains(quota), "{encoded}");
+        assert_eq!(encoded.replacen(quota, "", 1), wire);
+    }
+}
