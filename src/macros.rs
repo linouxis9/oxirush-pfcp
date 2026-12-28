@@ -126,4 +126,31 @@ macro_rules! pfcp_enum {
     };
 }
 
-pub(crate) use {pfcp_bits, pfcp_enum, pfcp_ies, pfcp_layout, pfcp_messages, pfcp_table};
+/// The method `into_owned` and the alias `Owned...` of a value written by hand: `$value` takes it
+/// apart, and `$copy` builds the one that borrows nothing.
+macro_rules! owned {
+    ($ty:ident, $value:pat => $copy:expr) => {
+        impl oxirush_utils::fields::IntoOwned for $ty<'_> {
+            type Owned = $ty<'static>;
+            fn into_owned(self) -> $ty<'static> {
+                let $value = self;
+                $copy
+            }
+        }
+
+        impl $ty<'_> {
+            /// Copies the octets that the value borrows, so that you can keep it.
+            #[doc(alias("to_owned", "owned", "keep"))]
+            pub fn into_owned(self) -> $ty<'static> {
+                oxirush_utils::fields::IntoOwned::into_owned(self)
+            }
+        }
+
+        oxirush_utils::fields::__pastey::paste! {
+            #[doc = concat!("A [`", stringify!($ty), "`] that borrows nothing.")]
+            pub type [<Owned $ty>] = $ty<'static>;
+        }
+    };
+}
+
+pub(crate) use {owned, pfcp_bits, pfcp_enum, pfcp_ies, pfcp_layout, pfcp_messages, pfcp_table};

@@ -942,25 +942,7 @@ macro_rules! pfcp_octets {
 
         oxirush_utils::reads_itself!($ty<'a>);
 
-        impl oxirush_utils::fields::IntoOwned for $ty<'_> {
-            type Owned = $ty<'static>;
-            fn into_owned(self) -> $ty<'static> {
-                $ty(self.0.into_owned())
-            }
-        }
-
-        impl $ty<'_> {
-            /// Copies the octets that the value borrows, so that you can keep it.
-            #[doc(alias("to_owned", "owned", "keep"))]
-            pub fn into_owned(self) -> $ty<'static> {
-                $ty(self.0.into_owned())
-            }
-        }
-
-        oxirush_utils::fields::__pastey::paste! {
-            #[doc = concat!("A [`", stringify!($ty), "`] that borrows nothing.")]
-            pub type [<Owned $ty>] = $ty<'static>;
-        }
+        crate::macros::owned!($ty, $ty(octets) => $ty(octets.into_owned()));
 
         impl $ty<'_> {
             /// The name of its field.
@@ -1084,43 +1066,10 @@ pub(crate) use {pfcp_field, pfcp_octets};
 // The values written by hand read as themselves: the accessor of their row gives the value.
 oxirush_utils::reads_itself!(NodeId<'a>, NetworkInstance<'a>);
 
-impl oxirush_utils::fields::IntoOwned for NodeId<'_> {
-    type Owned = NodeId<'static>;
-    fn into_owned(self) -> NodeId<'static> {
-        match self {
-            NodeId::Ipv4(address) => NodeId::Ipv4(address),
-            NodeId::Ipv6(address) => NodeId::Ipv6(address),
-            NodeId::Fqdn(name) => NodeId::Fqdn(name.into_owned()),
-            NodeId::Other(first, octets) => NodeId::Other(first, octets.into_owned()),
-        }
-    }
-}
-
-impl NodeId<'_> {
-    /// Copies the octets that the value borrows, so that you can keep it.
-    #[doc(alias("to_owned", "owned", "keep"))]
-    pub fn into_owned(self) -> NodeId<'static> {
-        oxirush_utils::fields::IntoOwned::into_owned(self)
-    }
-}
-
-/// A [`NodeId`] that borrows nothing.
-pub type OwnedNodeId = NodeId<'static>;
-
-impl oxirush_utils::fields::IntoOwned for NetworkInstance<'_> {
-    type Owned = NetworkInstance<'static>;
-    fn into_owned(self) -> NetworkInstance<'static> {
-        NetworkInstance(self.0.into_owned())
-    }
-}
-
-impl NetworkInstance<'_> {
-    /// Copies the octets that the value borrows, so that you can keep it.
-    #[doc(alias("to_owned", "owned", "keep"))]
-    pub fn into_owned(self) -> NetworkInstance<'static> {
-        oxirush_utils::fields::IntoOwned::into_owned(self)
-    }
-}
-
-/// A [`NetworkInstance`] that borrows nothing.
-pub type OwnedNetworkInstance = NetworkInstance<'static>;
+crate::macros::owned!(NodeId, value => match value {
+    NodeId::Ipv4(address) => NodeId::Ipv4(address),
+    NodeId::Ipv6(address) => NodeId::Ipv6(address),
+    NodeId::Fqdn(name) => NodeId::Fqdn(name.into_owned()),
+    NodeId::Other(first, octets) => NodeId::Other(first, octets.into_owned()),
+});
+crate::macros::owned!(NetworkInstance, NetworkInstance(name) => NetworkInstance(name.into_owned()));

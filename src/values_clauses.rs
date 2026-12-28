@@ -1209,26 +1209,10 @@ mac_addresses! {
 // The values written by hand read as themselves: the accessor of their row gives the value.
 oxirush_utils::reads_itself!(FqCsid<'a>);
 
-impl oxirush_utils::fields::IntoOwned for FqCsid<'_> {
-    type Owned = FqCsid<'static>;
-    fn into_owned(self) -> FqCsid<'static> {
-        FqCsid {
-            node_id_type: self.node_id_type,
-            node_address: self.node_address.into_owned(),
-            csids: self.csids,
-            node_type: self.node_type,
-            extra: self.extra.into_owned(),
-        }
-    }
-}
-
-impl FqCsid<'_> {
-    /// Copies the octets that the value borrows, so that you can keep it.
-    #[doc(alias("to_owned", "owned", "keep"))]
-    pub fn into_owned(self) -> FqCsid<'static> {
-        oxirush_utils::fields::IntoOwned::into_owned(self)
-    }
-}
-
-/// A [`FqCsid`] that borrows nothing.
-pub type OwnedFqCsid = FqCsid<'static>;
+crate::macros::owned!(FqCsid, value => FqCsid {
+    node_id_type: value.node_id_type,
+    node_address: value.node_address.into_owned(),
+    csids: value.csids,
+    node_type: value.node_type,
+    extra: value.extra.into_owned(),
+});

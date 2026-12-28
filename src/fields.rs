@@ -467,44 +467,11 @@ impl<'a> FieldTree<'a> for SsmAddress {
     }
 }
 
-impl oxirush_utils::fields::IntoOwned for NameLv16<'_> {
-    type Owned = NameLv16<'static>;
-    fn into_owned(self) -> NameLv16<'static> {
-        NameLv16(self.0.into_owned())
-    }
-}
-
-impl NameLv16<'_> {
-    /// Copies the octets that the value borrows, so that you can keep it.
-    #[doc(alias("to_owned", "owned", "keep"))]
-    pub fn into_owned(self) -> NameLv16<'static> {
-        oxirush_utils::fields::IntoOwned::into_owned(self)
-    }
-}
-
-/// A [`NameLv16`] that borrows nothing.
-pub type OwnedNameLv16 = NameLv16<'static>;
-
-impl oxirush_utils::fields::IntoOwned for DomainNameAndProtocol<'_> {
-    type Owned = DomainNameAndProtocol<'static>;
-    fn into_owned(self) -> DomainNameAndProtocol<'static> {
-        DomainNameAndProtocol {
-            domain_name: self.domain_name.into_owned(),
-            domain_name_protocol: self.domain_name_protocol.into_owned(),
-        }
-    }
-}
-
-impl DomainNameAndProtocol<'_> {
-    /// Copies the octets that the value borrows, so that you can keep it.
-    #[doc(alias("to_owned", "owned", "keep"))]
-    pub fn into_owned(self) -> DomainNameAndProtocol<'static> {
-        oxirush_utils::fields::IntoOwned::into_owned(self)
-    }
-}
-
-/// A [`DomainNameAndProtocol`] that borrows nothing.
-pub type OwnedDomainNameAndProtocol = DomainNameAndProtocol<'static>;
+crate::macros::owned!(NameLv16, NameLv16(name) => NameLv16(name.into_owned()));
+crate::macros::owned!(DomainNameAndProtocol, value => DomainNameAndProtocol {
+    domain_name: value.domain_name.into_owned(),
+    domain_name_protocol: value.domain_name_protocol.into_owned(),
+});
 
 #[cfg(test)]
 mod tests {

@@ -50,20 +50,12 @@ pub struct RawIe<'a> {
     pub octets: Octets<'a>,
 }
 
-impl oxirush_utils::fields::IntoOwned for RawIe<'_> {
-    type Owned = RawIe<'static>;
-    fn into_owned(self) -> RawIe<'static> {
-        RawIe {
-            ie_type: self.ie_type,
-            enterprise_id: self.enterprise_id,
-            length: self.length,
-            octets: self.octets.into_owned(),
-        }
-    }
-}
-
-/// A [`RawIe`] that borrows nothing.
-pub type OwnedRawIe = RawIe<'static>;
+crate::macros::owned!(RawIe, value => RawIe {
+    ie_type: value.ie_type,
+    enterprise_id: value.enterprise_id,
+    length: value.length,
+    octets: value.octets.into_owned(),
+});
 
 #[cfg(feature = "tree")]
 pub(crate) use oxirush_utils::fields::UNKNOWN_OCTETS;
@@ -93,12 +85,6 @@ impl<'a> RawIe<'a> {
             length: None,
             octets: octets.into(),
         }
-    }
-
-    /// Copies the octets that the IE borrows, so that you can keep it.
-    #[doc(alias("to_owned", "owned", "keep"))]
-    pub fn into_owned(self) -> RawIe<'static> {
-        oxirush_utils::fields::IntoOwned::into_owned(self)
     }
 
     /// Returns whether the IE has the length 0.
