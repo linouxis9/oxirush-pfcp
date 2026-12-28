@@ -497,8 +497,6 @@ pub(crate) struct Answers {
     /// The requests that wait for their answer, the rejections of the node and the other
     /// answers, by when they go.
     waiting: BTreeSet<(Duration, SocketAddr, u32)>,
-    /// Requests that can still change their association, by association mark.
-    active: BTreeMap<(u64, u64), (SocketAddr, u32)>,
     rejections: BTreeSet<(Duration, SocketAddr, u32)>,
     answers: BTreeSet<(Duration, SocketAddr, u32)>,
     /// How many requests of hosts without an association wait for their answer.
@@ -542,9 +540,6 @@ impl Answers {
     pub(crate) fn remove(&mut self, key: &(SocketAddr, u32)) -> Option<Answered> {
         let entry = self.entries.remove(key)?;
         self.index(&entry).remove(&(entry.expires, key.0, key.1));
-        if let Some(mark) = entry.open.as_ref().and_then(|r| r.association) {
-            self.active.remove(&(mark, entry.id));
-        }
         if entry.stranger && entry.response.is_none() {
             self.strangers -= 1;
         }
@@ -553,15 +548,6 @@ impl Answers {
 
     fn insert(&mut self, key: (SocketAddr, u32), entry: Answered) {
         self.index(&entry).insert((entry.expires, key.0, key.1));
-        // A setup can cross the peer's setup and still needs its answer.
-        if let Some(mark) = entry
-            .open
-            .as_ref()
-            .filter(|r| r.message_type != 5)
-            .and_then(|r| r.association)
-        {
-            self.active.insert((mark, entry.id), key);
-        }
         if entry.stranger && entry.response.is_none() {
             self.strangers += 1;
         }
@@ -668,11 +654,7 @@ impl Answers {
     /// End the request of `key` as its peer does, which takes no answer of it after: the
     /// request, as the node gave it to the caller, while it was open.
     pub(crate) fn end(&mut self, key: &(SocketAddr, u32)) -> Option<super::Received> {
-        let open = self.entries.get_mut(key)?.open.take()?;
-        if let Some(mark) = open.association {
-            self.active.remove(&(mark, open.id));
-        }
-        Some(*open)
+        self.entries.get_mut(key)?.open.take().map(|open| *open)
     }
 
     /// Keep a rejection of the node's own of `request`, when there is room.
@@ -708,8 +690,16 @@ impl Answers {
 
     /// Forget unanswered requests. Keep completed replies, including the release itself.
     pub(crate) fn forget_association(&mut self, mark: u64) {
-        let range = (mark, 0)..=(mark, u64::MAX);
-        while let Some((_, &key)) = self.active.range(range.clone()).next() {
+        // A setup can cross the peer's setup and still needs its answer.
+        let of_it =
+            |open: &super::Received| open.message_type != 5 && open.association == Some(mark);
+        let gone: Vec<(SocketAddr, u32)> = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.open.as_deref().is_some_and(of_it))
+            .map(|(key, _)| *key)
+            .collect();
+        for key in gone {
             self.remove(&key);
         }
     }
