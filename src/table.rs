@@ -159,6 +159,7 @@ mod tests {
     #[test]
     fn the_entries_of_a_row_are_its_values_and_its_kept_ies() {
         use crate::{CreatePdr, RawIe, SessionEstablishmentRequest};
+        let value = |nth| Entry::Value { nth, header_key: 1 };
         let entries = |scope: &SessionEstablishmentRequest| {
             let mut entries = Vec::new();
             each_entry(scope, 1, |entry| entries.push(entry));
@@ -185,34 +186,19 @@ mod tests {
         ];
         assert_eq!(
             entries(&request),
-            [
-                Entry::Kept(1),
-                Entry::Value(0),
-                Entry::Value(1),
-                Entry::Kept(2)
-            ]
+            [Entry::Kept(1), value(0), value(1), Entry::Kept(2)]
         );
         // Without an order: the values, then the kept IEs of the row
         request.order.clear();
         assert_eq!(
             entries(&request),
-            [
-                Entry::Value(0),
-                Entry::Value(1),
-                Entry::Kept(1),
-                Entry::Kept(2)
-            ]
+            [value(0), value(1), Entry::Kept(1), Entry::Kept(2)]
         );
         // An order of fewer values than the row has: the others after them
         request.order = alloc::vec![Placed::Field(1)];
         assert_eq!(
             entries(&request),
-            [
-                Entry::Value(0),
-                Entry::Value(1),
-                Entry::Kept(1),
-                Entry::Kept(2)
-            ]
+            [value(0), value(1), Entry::Kept(1), Entry::Kept(2)]
         );
     }
 
