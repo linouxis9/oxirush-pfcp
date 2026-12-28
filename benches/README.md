@@ -87,28 +87,6 @@ The `verify` command checks a byte-for-byte round trip and prints each field nam
 rule index and numeric value. It runs outside the timing loop. A decode alone
 does different work in the two libraries.
 
-## Replace an association under load
-
-`churn` uses an in-memory CP node. Each cycle releases and restores one association.
-A different peer has 16 modifications outstanding. Their replies arrive in reverse order.
-One reply is lost. After one simulated T1 the program checks the retransmission byte for byte.
-
-The arguments are the peer count, sessions per peer (at least 16) and cycles. Each
-completed cycle must preserve all sessions and finish all 16 outstanding requests.
-
-```sh
-cargo build --release --features tree,node
-target/release/churn 64 16 1000
-target/release/churn 64 1024 1000
-target/release/churn 1024 64 1000
-cargo build --release --features heap,tree,node
-target/release/churn 64 1024 10
-```
-
-The timing build reports requests per second and p50 and p99 cycle times. These
-measure local work without a socket. The heap build counts allocations and reports
-retained bytes. Both builds report offers, completions, retransmissions, evictions and refusals.
-
 ## Historical results
 
 These are measurements of `4a06bbe` for the codec and `583d295` for the node.
