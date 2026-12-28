@@ -1866,101 +1866,50 @@ fn a_retransmission_of_a_held_request_is_an_event() {
     assert!(events(&mut upf).is_empty());
 }
 
-/// Two requests of one sequence number and one length that differ in the high bit of two
-/// octets at offsets 7 mod 8 are two requests: the node gives the second to its caller,
-/// and does not answer it with the response to the first.
+/// Two requests of one sequence number, length and Node ID that differ in the high bit of two or
+/// three octets are two requests: the node gives the second to its caller, and does not answer it
+/// with the response to the first.
 #[test]
-fn a_request_that_differs_in_two_high_bits_is_no_retransmission() {
-    let (_, mut upf) = associated(at(0));
+fn a_request_that_differs_in_a_few_high_bits_is_no_retransmission() {
     let mut message = establishment(0x8080_8080_8080_8080);
     message.header.sequence = 77;
     let octets = message.encode().unwrap();
     let original = Message::decode(&octets).unwrap().into_owned();
-    // A pair of octets at offsets 7 mod 8, after the header, whose high bits flipped
-    // decode to another request of the same sequence number and the same Node ID
-    let changed = (16..octets.len())
-        .filter(|p| p % 8 == 7)
-        .flat_map(|p| {
-            (p + 1..octets.len())
-                .filter(|q| q % 8 == 7)
-                .map(move |q| (p, q))
-        })
-        .map(|(p, q)| {
-            let mut changed = octets.clone();
-            changed[p] ^= 0x80;
-            changed[q] ^= 0x80;
-            changed
-        })
-        .find(|changed| {
-            Message::decode(changed).is_ok_and(|decoded| {
-                decoded != original
-                    && decoded.header.sequence == 77
-                    && decoded.node_id() == original.node_id()
+    // Octets at offsets 7 mod 8, after the header, and 4 octets apart: here the SEID and the
+    // address of the CP F-SEID
+    for places in [&[0, 8][..], &[0, 4, 8]] {
+        let (_, mut upf) = associated(at(0));
+        let changed = (23..octets.len() - 8)
+            .step_by(8)
+            .map(|first| {
+                let mut changed = octets.clone();
+                for place in places {
+                    changed[first + place] ^= 0x80;
+                }
+                changed
             })
-        })
-        .expect("a pair of octets");
-    upf.handle_datagram(at(1), SMF, &octets);
-    let (received, _) = request(&mut upf);
-    let up_f_seid = FSeid::ipv4(0x99, Ipv4Addr::new(10, 0, 0, 2));
-    upf.respond(
-        at(1),
-        &received,
-        SessionEstablishmentResponse::new(node_id(UPF), accepted()).with_up_f_seid(up_f_seid),
-    )
-    .unwrap();
-    let _ = sent(&mut upf);
-    let _ = events(&mut upf);
-    // A restarted SMF sends another request of the same sequence number and length
-    upf.handle_datagram(at(2), SMF, &changed);
-    let (_, message) = request(&mut upf);
-    assert_ne!(message, original);
-    assert!(sent(&mut upf).is_empty());
-}
-
-/// Two requests of one sequence number, length and Node ID that differ in the high bit
-/// of three octets at offsets 7, 11 and 15 mod 8, here the SEID and the address of the CP
-/// F-SEID, are two requests: the node gives the second to its caller, and does not answer
-/// it with the response to the first.
-#[test]
-fn a_request_that_differs_in_three_high_bits_is_no_retransmission() {
-    let (_, mut upf) = associated(at(0));
-    let mut message = establishment(0x8080_8080_8080_8080);
-    message.header.sequence = 77;
-    let octets = message.encode().unwrap();
-    let original = Message::decode(&octets).unwrap().into_owned();
-    let changed = (16..octets.len().saturating_sub(8))
-        .filter(|p| p % 8 == 7)
-        .map(|p| {
-            let mut changed = octets.clone();
-            for at in [p, p + 4, p + 8] {
-                changed[at] ^= 0x80;
-            }
-            changed
-        })
-        .find(|changed| {
-            Message::decode(changed).is_ok_and(|decoded| {
-                decoded != original
-                    && decoded.header.sequence == 77
-                    && decoded.node_id() == original.node_id()
+            .find(|changed| {
+                Message::decode(changed).is_ok_and(|decoded| {
+                    decoded != original
+                        && decoded.header.sequence == 77
+                        && decoded.node_id() == original.node_id()
+                })
             })
-        })
-        .expect("three octets");
-    upf.handle_datagram(at(1), SMF, &octets);
-    let (received, _) = request(&mut upf);
-    let up_f_seid = FSeid::ipv4(0x99, Ipv4Addr::new(10, 0, 0, 2));
-    upf.respond(
-        at(1),
-        &received,
-        SessionEstablishmentResponse::new(node_id(UPF), accepted()).with_up_f_seid(up_f_seid),
-    )
-    .unwrap();
-    let _ = sent(&mut upf);
-    let _ = events(&mut upf);
-    // A restarted SMF sends another request of the same sequence number and length
-    upf.handle_datagram(at(2), SMF, &changed);
-    let (_, message) = request(&mut upf);
-    assert_ne!(message, original);
-    assert!(sent(&mut upf).is_empty());
+            .expect("another request");
+        upf.handle_datagram(at(1), SMF, &octets);
+        let (received, _) = request(&mut upf);
+        let up_f_seid = FSeid::ipv4(0x99, Ipv4Addr::new(10, 0, 0, 2));
+        let answer = SessionEstablishmentResponse::new(node_id(UPF), accepted());
+        upf.respond(at(1), &received, answer.with_up_f_seid(up_f_seid))
+            .unwrap();
+        sent(&mut upf);
+        events(&mut upf);
+        // A restarted SMF sends another request of the same sequence number and length
+        upf.handle_datagram(at(2), SMF, &changed);
+        let (_, message) = request(&mut upf);
+        assert_ne!(message, original);
+        assert!(sent(&mut upf).is_empty());
+    }
 }
 
 #[test]
