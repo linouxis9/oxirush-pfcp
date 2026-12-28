@@ -40,6 +40,7 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 - `FailedRuleId::id()`: the ID of the rule as a number.
 - `CauseValue::accepts()` and `CauseValue::rejects()` distinguish acceptance, rejection
   and the reserved cause of 0.
+- `paths::remove()` removes the value at a path from a tree.
 - `NetworkInstance::name()`, `ApnDnn::from_name()` and `ApnDnn::name()` convert a name from and to
   text.
 

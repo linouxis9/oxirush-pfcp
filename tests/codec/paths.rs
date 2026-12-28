@@ -1342,3 +1342,32 @@ fn a_misspelt_member_of_a_scalar_written_as_an_object_names_what_the_value_has()
         "{error}"
     );
 }
+
+/// `paths::remove` takes one IE of a list, the whole list and a member of a value, and tells an
+/// unknown name from a value that is not there.
+#[test]
+fn remove_takes_an_ie_a_list_and_a_member() {
+    let written = tree!({
+        "message": "PFCP Session Modification Request",
+        "header": {"SEID": 1, "Sequence Number": 5},
+        "ies": {
+            "Remove FAR": [{"FAR ID": 1}, {"FAR ID": 2}],
+            "Remove PDR": [{"PDR ID": 1}, {"PDR ID": 2}],
+        }
+    });
+    let mut tree = written.clone();
+    remove(&mut tree, "/pfcp/Remove FAR/0").unwrap();
+    remove(&mut tree, "/pfcp/Remove PDR").unwrap();
+    assert_eq!(tree["ies"], tree!({"Remove FAR": [{"FAR ID": 2}]}));
+    remove(&mut tree, "/header/SEID").unwrap();
+    assert_eq!(tree["header"], tree!({"Sequence Number": 5}));
+    let before = tree.clone();
+    for (path, kind) in [
+        ("/pfcp/Remove URR", tree::ErrorKind::NothingSelected),
+        ("/pfcp/Remove Nothing", tree::ErrorKind::NoSuchMember),
+    ] {
+        let refused = remove(&mut tree, path).unwrap_err();
+        assert_eq!(refused.kind(), kind, "{path}");
+    }
+    assert_eq!(tree, before);
+}

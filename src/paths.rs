@@ -17,7 +17,7 @@
 
 //! Reads and edits the tree of a message by path.
 //!
-//! [`select`] returns the values at a path, and [`set`] changes one:
+//! [`select`] returns the values at a path, [`set`] changes one, and [`remove`] removes one:
 //!
 //! ```
 //! use oxirush_pfcp::{paths, tree};
@@ -33,6 +33,9 @@
 //! let first = tree::Path::new("/pfcp/Update FAR/0/FAR ID")?;
 //! paths::set(&mut tree, &first, 2)?;
 //! assert_eq!(paths::select(&tree, &first)?, [&tree!(2)]);
+//!
+//! paths::remove(&mut tree, "/pfcp/Update FAR/0/Apply Action")?;
+//! assert_eq!(tree["ies"], tree!({"Update FAR": [{"FAR ID": 2}]}));
 //! # Ok::<(), tree::Error>(())
 //! ```
 //!
@@ -50,7 +53,7 @@
 //!
 //! # The path
 //!
-//! Give [`select`], [`set`] or [`row_at`] a path as text. To reuse a path, parse it with
+//! Give [`select`], [`set`], [`remove`] or [`row_at`] a path as text. To reuse a path, parse it with
 //! [`tree::Path::new`] and pass a reference to it.
 //!
 //! - `/pfcp` is short for the IEs of the message. The paths of [`Deviation`](crate::Deviation)
@@ -195,8 +198,9 @@ pub fn row_at(
 /// Sets the value at `path`.
 ///
 /// It adds the grouped IEs and lists that are missing on the way. A position equal to the length
-/// of a list adds an entry. If a value is written as text or a number, a path to one of its other
-/// members turns it into an object: `"minute"` becomes `{"value": "minute", "Spare": 8}`.
+/// of a list adds an entry. `null` removes the value, as [`remove`] does. If a value is written as
+/// text or a number, a path to one of its other members turns it into an object: `"minute"` becomes
+/// `{"value": "minute", "Spare": 8}`.
 ///
 /// `set` does not check the value. [`Message::from_tree`](crate::Message::from_tree) does.
 ///
@@ -215,6 +219,21 @@ pub fn set(
     value: impl Into<Value>,
 ) -> Result<(), tree::Error> {
     oxirush_utils::tables::set::<Pfcp>(tree, path, value)
+}
+
+/// Removes the value at `path`.
+///
+/// A path to a list, without a position, removes all its IEs.
+///
+/// # Errors
+///
+/// The tree stays the same after an error.
+///
+/// - [`NoSuchMember`](tree::ErrorKind::NoSuchMember): the table or the value at that place does not
+///   have the name.
+/// - [`NothingSelected`](tree::ErrorKind::NothingSelected): the message has no value at `path`.
+pub fn remove(tree: &mut Value, path: &(impl tree::AsPath + ?Sized)) -> Result<(), tree::Error> {
+    oxirush_utils::tables::remove::<Pfcp>(tree, path)
 }
 
 #[cfg(test)]
