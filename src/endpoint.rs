@@ -39,7 +39,11 @@
 //!             Some(incoming) = endpoint.incoming() => {
 //!                 if matches!(incoming.message.body, Body::SessionDeletionRequest(_)) {
 //!                     let accepted = Cause::new(CauseValue::RequestAccepted);
-//!                     incoming.respond(SessionDeletionResponse::new(accepted)).await?;
+//!                     let response = SessionDeletionResponse::new(accepted);
+//!                     // One failed answer does not end the loop
+//!                     if let Err(error) = incoming.respond(response).await {
+//!                         eprintln!("no answer: {error}");
+//!                     }
 //!                 }
 //!             }
 //!         }

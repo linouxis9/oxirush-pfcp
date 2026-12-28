@@ -90,7 +90,10 @@ async fn upf(mut endpoint: Endpoint) -> Result<(), Error> {
             Body::SessionDeletionRequest(_) => SessionDeletionResponse::new(accepted()).into(),
             _ => continue, // No answer: the SMF sends the request again
         };
-        incoming.respond(answer).await?;
+        // One failed answer does not end the loop
+        if let Err(error) = incoming.respond(answer).await {
+            eprintln!("no answer: {error}");
+        }
     }
     Ok(())
 }

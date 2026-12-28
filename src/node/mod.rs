@@ -47,11 +47,16 @@
 //!                 let features = UpFunctionFeatures { ftup: true, ..Default::default() };
 //!                 let answer = AssociationSetupResponse::new(id.clone(), accepted, started)
 //!                     .with_up_function_features(features);
-//!                 node.respond(clock.elapsed(), &request, answer)?;
+//!                 // One failed answer does not end the loop
+//!                 if let Err(error) = node.respond(clock.elapsed(), &request, answer) {
+//!                     eprintln!("no answer: {error}");
+//!                 }
 //!             }
 //!         }
 //!         while let Some(datagram) = node.poll_transmit() {
-//!             socket.send_to(&datagram.octets, datagram.to)?;
+//!             if let Err(error) = socket.send_to(&datagram.octets, datagram.to) {
+//!                 eprintln!("not sent to {}: {error}", datagram.to);
+//!             }
 //!         }
 //!         // Wait for a datagram, or until the next timer. A socket refuses a wait of 0
 //!         let wait = node.poll_timeout().map(|at| at.saturating_sub(clock.elapsed()));
