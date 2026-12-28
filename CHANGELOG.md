@@ -73,6 +73,8 @@ If several of your dependencies use oxirush-utils, update them together. Types o
   key or a password. A pattern with every field needs it.
 - **Breaking:** the trait `Check` is gone. `deviations()` is a method of `Codec`.
 - **Breaking:** `Codec` has a lifetime. Implement `decode_with` instead of `decode`.
+- **Breaking:** `Queues::requests` limits the requests of the `Handle`s that wait for a response,
+  to 65,536 by default. The next request waits. Add this field if you write every field of `Queues`.
 - `Node` and `Endpoint` give an `OwnedMessage`, and accept a message that borrows.
 - A new association resets the load and the overload of its peer.
 - `decode` of a Session Establishment Request with 16 PDRs makes 13 allocations instead of

@@ -53,6 +53,8 @@
 //! If you drop an [`Incoming`] without an answer or its queue is full, the node forgets it.
 //! You can receive that request again if the peer retries.
 //!
+//! A request of yours above [`Queues::requests`] waits. It is not dropped.
+//!
 //! # Batches
 //!
 //! The endpoint sends and receives one datagram per system call. To use `recvmmsg` or
@@ -68,7 +70,7 @@ use std::time::{Duration, Instant};
 use std::vec;
 
 use tokio::net::UdpSocket;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::message::{Body, Message, OwnedBody, OwnedMessage};
@@ -79,12 +81,19 @@ use crate::node::{
 /// The size of the largest datagram.
 const DATAGRAM: usize = 65_535;
 
-/// The size of each queue of an [`Endpoint`]. 0 is taken as 1.
+/// The size of each queue of an [`Endpoint`], and the limit of its own requests. 0 is taken as 1.
 #[derive(Debug, Clone, Copy)]
 pub struct Queues {
     /// Requests and other calls of the [`Handle`]s, before the node processes them.
     /// Default: 1,024.
     pub commands: usize,
+    /// Requests of the [`Handle`]s that wait for their response, for all peers together. The next
+    /// request waits until one of them ends. Default: 65,536.
+    ///
+    /// A request to a peer that does not answer keeps its place for [`NodeConfig::t1`] times
+    /// [`NodeConfig::n1`] + 1. With a low limit, requests to the other peers wait for it. A request
+    /// of [`Handle::with`] does not count.
+    pub requests: usize,
     /// Requests of peers that wait for [`Endpoint::incoming`]. Default: 1,024.
     pub incoming: usize,
     /// The memory of the waiting requests, without their strings, in octets. Default: 64 MiB.
@@ -100,6 +109,7 @@ impl Default for Queues {
     fn default() -> Self {
         Self {
             commands: 1024,
+            requests: 65_536,
             incoming: 1024,
             incoming_octets: 64 << 20,
             events: 1024,
@@ -317,7 +327,15 @@ impl Incoming {
 /// The response to a request of a [`Handle`], and the ID of the request.
 type Answer = Result<(RequestId, OwnedMessage), EndpointError>;
 
-type Reply = oneshot::Sender<Answer>;
+/// The future that waits for the response to a request.
+struct Caller {
+    reply: oneshot::Sender<Answer>,
+    /// What its cancel names.
+    token: u64,
+    /// Its place among the requests in progress ([`Queues::requests`]).
+    _place: OwnedSemaphorePermit,
+}
+
 type Sent = oneshot::Sender<Result<(), EndpointError>>;
 
 /// A request whose future was dropped.
@@ -351,14 +369,12 @@ enum Command {
     Request {
         to: SocketAddr,
         message: OwnedMessage,
-        token: u64,
-        reply: Reply,
+        caller: Caller,
     },
     SessionRequest {
         local_seid: u64,
         body: OwnedBody,
-        token: u64,
-        reply: Reply,
+        caller: Caller,
     },
     Respond {
         request: Received,
@@ -406,6 +422,8 @@ pub struct Handle {
     commands: mpsc::Sender<Command>,
     cancels: mpsc::UnboundedSender<Dropped>,
     tokens: Arc<AtomicU64>,
+    /// The places for requests in progress.
+    places: Arc<Semaphore>,
     statistics: Arc<Counts>,
 }
 
@@ -431,17 +449,20 @@ impl Endpoint {
     ) -> io::Result<Self> {
         let socket = UdpSocket::bind(address).await?;
         let local = socket.local_addr()?;
-        // A channel of no entry is none to tokio: one, as the node takes its zeroes.
-        let (commands, command_rx) = mpsc::channel(queues.commands.max(1));
-        let (incoming_tx, incoming) = mpsc::channel(queues.incoming.max(1));
-        let (events_tx, events) = mpsc::channel(queues.events.max(1));
+        // Tokio accepts neither 0 nor more than this
+        let size = |entries: usize| entries.clamp(1, Semaphore::MAX_PERMITS);
+        let (commands, command_rx) = mpsc::channel(size(queues.commands));
+        let (incoming_tx, incoming) = mpsc::channel(size(queues.incoming));
+        let (events_tx, events) = mpsc::channel(size(queues.events));
         let (forgetting, forgets) = mpsc::unbounded_channel();
         let (cancels, cancelled) = mpsc::unbounded_channel();
         let (stop, stopped) = oneshot::channel();
         let statistics = Arc::new(Counts::default());
         let queued = Arc::new(AtomicUsize::new(0));
+        let places = Arc::new(Semaphore::new(size(queues.requests)));
         let task = Task {
             socket,
+            places: places.clone(),
             ipv6: local.is_ipv6(),
             node: Node::new(config),
             start: Instant::now(),
@@ -464,6 +485,7 @@ impl Endpoint {
             commands,
             cancels,
             tokens: Arc::new(AtomicU64::new(0)),
+            places,
             statistics,
         };
         Ok(Self {
@@ -566,11 +588,10 @@ impl Handle {
         message: Message<'_>,
     ) -> Result<OwnedMessage, EndpointError> {
         let message = message.into_owned();
-        self.send_request(|token, reply| Command::Request {
+        self.send_request(|caller| Command::Request {
             to,
             message,
-            token,
-            reply,
+            caller,
         })
         .await
     }
@@ -590,19 +611,20 @@ impl Handle {
         body: impl Into<Body<'_>>,
     ) -> Result<OwnedMessage, EndpointError> {
         let body = body.into().into_owned();
-        self.send_request(|token, reply| Command::SessionRequest {
+        self.send_request(|caller| Command::SessionRequest {
             local_seid,
             body,
-            token,
-            reply,
+            caller,
         })
         .await
     }
 
     async fn send_request(
         &self,
-        command: impl FnOnce(u64, Reply) -> Command,
+        command: impl FnOnce(Caller) -> Command,
     ) -> Result<OwnedMessage, EndpointError> {
+        let place = self.places.clone().acquire_owned().await;
+        let place = place.map_err(|_| EndpointError::Closed)?;
         let token = self.tokens.fetch_add(1, Ordering::Relaxed);
         let (reply, response) = oneshot::channel();
         let mut waiting = Waiting {
@@ -612,7 +634,11 @@ impl Handle {
             done: false,
         };
         self.commands
-            .send(command(token, reply))
+            .send(command(Caller {
+                reply,
+                token,
+                _place: place,
+            }))
             .await
             .map_err(|_| EndpointError::Closed)?;
         let answer = answer_to(&self.commands, &mut waiting.response).await;
@@ -667,6 +693,8 @@ struct Task {
     node: Node,
     start: Instant,
     commands: mpsc::Receiver<Command>,
+    /// The places for requests in progress, which end with the task.
+    places: Arc<Semaphore>,
     /// A weak sender for the answers, so that they do not keep the task alive.
     responder: mpsc::WeakSender<Command>,
     /// The requests whose `Incoming` was dropped without an answer.
@@ -679,10 +707,17 @@ struct Task {
     queued: Arc<AtomicUsize>,
     incoming_octets: usize,
     events: mpsc::Sender<Event>,
-    /// The requests that wait for a response, and their tokens.
-    pending: BTreeMap<RequestId, (Reply, u64)>,
+    /// The callers of the requests that wait for a response, and the requests by token.
+    pending: BTreeMap<RequestId, Caller>,
     tokens: BTreeMap<u64, RequestId>,
     statistics: Arc<Counts>,
+}
+
+/// Ends the requests that wait for a place, also after a panic in a closure of [`Handle::with`].
+impl Drop for Task {
+    fn drop(&mut self) {
+        self.places.close();
+    }
 }
 
 impl Task {
@@ -736,25 +771,23 @@ impl Task {
         match command {
             // A future dropped once it queued its request, before the task took it: its
             // cancel came first and found nothing, and the request is not sent.
-            Command::Request { reply, .. } | Command::SessionRequest { reply, .. }
-                if reply.is_closed() => {}
+            Command::Request { caller, .. } | Command::SessionRequest { caller, .. }
+                if caller.reply.is_closed() => {}
             Command::Request {
                 to,
                 message,
-                token,
-                reply,
+                caller,
             } => {
                 let sent = self.node.request(now, to, message);
-                self.pending_or(sent, token, reply);
+                self.pending_or(sent, caller);
             }
             Command::SessionRequest {
                 local_seid,
                 body,
-                token,
-                reply,
+                caller,
             } => {
                 let sent = self.node.session_request(now, local_seid, body);
-                self.pending_or(sent, token, reply);
+                self.pending_or(sent, caller);
             }
             Command::Respond {
                 request,
@@ -781,24 +814,24 @@ impl Task {
         }
     }
 
-    /// Keeps the reply of a request that the node sent, or answers with the error.
-    fn pending_or(&mut self, sent: Result<RequestId, NodeError>, token: u64, reply: Reply) {
+    /// Keeps the caller of a request that the node sent, or answers with the error.
+    fn pending_or(&mut self, sent: Result<RequestId, NodeError>, caller: Caller) {
         match sent {
             Ok(id) => {
-                self.pending.insert(id, (reply, token));
-                self.tokens.insert(token, id);
+                self.tokens.insert(caller.token, id);
+                self.pending.insert(id, caller);
             }
             Err(error) => {
-                let _ = reply.send(Err(EndpointError::Node(error)));
+                let _ = caller.reply.send(Err(EndpointError::Node(error)));
             }
         }
     }
 
     /// Takes the reply of a request that ends. A later cancel no longer finds it.
-    fn reply(&mut self, id: RequestId) -> Option<Reply> {
-        let (reply, token) = self.pending.remove(&id)?;
-        self.tokens.remove(&token);
-        Some(reply)
+    fn reply(&mut self, id: RequestId) -> Option<oneshot::Sender<Answer>> {
+        let caller = self.pending.remove(&id)?;
+        self.tokens.remove(&caller.token);
+        Some(caller.reply)
     }
 
     /// Queues an event for the caller. If the queue is full, it drops the event and counts it.
@@ -981,6 +1014,7 @@ mod tests {
         let (events, _events) = mpsc::channel(1);
         let id = crate::NodeId::Ipv4([127, 0, 0, 1].into());
         let mut task = Task {
+            places: Arc::new(Semaphore::new(1)),
             socket: UdpSocket::bind(any).await.unwrap(),
             ipv6: false,
             node: Node::new(NodeConfig::new(id, crate::node::Function::Cp, NtpTime(1))),
@@ -1000,11 +1034,15 @@ mod tests {
         };
         let stamp = || RecoveryTimeStamp::new(NtpTime(7));
         let (reply, mut response) = oneshot::channel();
+        let place = Arc::new(Semaphore::new(1)).try_acquire_owned().unwrap();
         task.command(Command::Request {
             to,
             message: Message::node(0, HeartbeatRequest::new(stamp())),
-            token: 0,
-            reply,
+            caller: Caller {
+                reply,
+                token: 0,
+                _place: place,
+            },
         })
         .await;
         task.flush().await;
@@ -1066,7 +1104,7 @@ mod tests {
     /// What the receiver of the cancels sees when a cancel comes: whether the reply of the
     /// request is closed then. Its waker runs in the send of the cancel.
     struct Probe {
-        reply: Mutex<Option<Reply>>,
+        reply: Mutex<Option<oneshot::Sender<Answer>>>,
         closed: Mutex<Option<bool>>,
     }
 
@@ -1076,7 +1114,12 @@ mod tests {
         }
 
         fn wake_by_ref(self: &Arc<Self>) {
-            let closed = self.reply.lock().unwrap().as_ref().map(Reply::is_closed);
+            let closed = self
+                .reply
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|reply| reply.is_closed());
             *self.closed.lock().unwrap() = closed;
         }
     }
@@ -1093,6 +1136,7 @@ mod tests {
             commands,
             cancels,
             tokens: Arc::new(AtomicU64::new(0)),
+            places: Arc::new(Semaphore::new(1)),
             statistics: Arc::new(Counts::default()),
         };
         let heartbeat = crate::Message {
@@ -1103,11 +1147,11 @@ mod tests {
         let mut request = Box::pin(handle.request(to, heartbeat));
         let mut context = Context::from_waker(Waker::noop());
         assert!(request.as_mut().poll(&mut context).is_pending());
-        let Ok(Command::Request { reply, .. }) = queued.try_recv() else {
+        let Ok(Command::Request { caller, .. }) = queued.try_recv() else {
             panic!("no request queued");
         };
         let probe = Arc::new(Probe {
-            reply: Mutex::new(Some(reply)),
+            reply: Mutex::new(Some(caller.reply)),
             closed: Mutex::new(None),
         });
         let waker = Waker::from(probe.clone());

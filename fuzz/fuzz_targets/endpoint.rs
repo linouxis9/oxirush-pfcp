@@ -79,6 +79,7 @@ fn config(function: Function) -> NodeConfig {
 
 const QUEUES: Queues = Queues {
     commands: 2,
+    requests: 2,
     incoming: 2,
     incoming_octets: 4096,
     events: 2,

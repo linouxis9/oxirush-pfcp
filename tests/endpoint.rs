@@ -1082,31 +1082,109 @@ async fn an_entity_of_the_smf_takes_a_session_over() {
     .await;
 }
 
-/// Queues of no entry are of one, as a node takes its zeroes: the endpoint runs, and its
-/// requests come in.
+/// A request above the limit waits until another one ends, with a response or because its
+/// future is dropped. The end of the endpoint ends both.
 #[tokio::test]
-async fn queues_of_no_entry_hold_one() {
+async fn the_requests_in_progress_are_bounded() {
     ended(async {
         let queues = Queues {
-            commands: 0,
-            incoming: 0,
-            incoming_octets: 0,
-            events: 0,
+            requests: 1,
+            ..Queues::default()
         };
-        let mut upf = Endpoint::bind_with(ANY, config(Function::Up), queues)
-            .await
-            .unwrap();
+        let config = NodeConfig {
+            t1: Duration::from_secs(10),
+            ..config(Function::Cp)
+        };
+        let endpoint = Endpoint::bind_with(ANY, config, queues).await.unwrap();
+        let smf = endpoint.handle();
         let peer = tokio::net::UdpSocket::bind(ANY).await.unwrap();
-        peer.send_to(&setup(1), upf.handle().local_addr())
+        let to = peer.local_addr().unwrap();
+        let ask = || Box::pin(smf.request(to, heartbeat()));
+        let next = async || {
+            let mut buffer = [0; 64];
+            let (length, _) = within(peer.recv_from(&mut buffer)).await.unwrap();
+            let request = Message::decode(&buffer[..length]).unwrap();
+            request.header.sequence
+        };
+        let (mut first, mut second, mut third) = (ask(), ask(), ask());
+        for request in [&mut first, &mut second, &mut third] {
+            assert!(once(request).await.is_none());
+        }
+        assert_eq!(next().await, 1);
+        smf.with(|_, _| ()).await.unwrap();
+        assert_eq!(smf.statistics().sent, 1);
+        let response = HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(1)));
+        let response = Message::node(1, response).encode().unwrap();
+        peer.send_to(&response, smf.local_addr()).await.unwrap();
+        assert!(within(first).await.is_ok());
+        assert!(once(&mut second).await.is_none());
+        assert_eq!(next().await, 2);
+        drop(second);
+        let end = async {
+            assert_eq!(next().await, 3);
+            endpoint.close().await;
+        };
+        let (third, fourth, ()) = tokio::join!(third, ask(), end);
+        assert_eq!(third, Err(EndpointError::Closed));
+        assert_eq!(fourth, Err(EndpointError::Closed));
+    })
+    .await;
+}
+
+/// The end of the endpoint ends a request that waits for a place, also when the place is held by
+/// a request that nobody polls. A later request ends at once.
+#[tokio::test]
+async fn the_end_ends_a_request_without_a_place() {
+    ended(async {
+        let queues = Queues {
+            commands: 1,
+            requests: 1,
+            ..Queues::default()
+        };
+        let endpoint = Endpoint::bind_with(ANY, config(Function::Cp), queues)
             .await
             .unwrap();
-        let incoming = within(upf.incoming()).await.unwrap();
-        assert_eq!(incoming.request.sequence, 1);
-        assert!(
-            within(upf.handle().with(|node, _| node.counters()))
+        let smf = endpoint.handle();
+        // This call fills the queue of commands, so the first request holds its place and waits
+        assert!(once(smf.with(|_, _| ())).await.is_none());
+        let mut first = Box::pin(smf.request(ANY, heartbeat()));
+        let mut second = Box::pin(smf.request(ANY, heartbeat()));
+        assert!(once(&mut first).await.is_none());
+        assert!(once(&mut second).await.is_none());
+        endpoint.close().await;
+        assert_eq!(within(second).await, Err(EndpointError::Closed));
+        let later = smf.request(ANY, heartbeat());
+        assert_eq!(within(later).await, Err(EndpointError::Closed));
+        drop(first);
+    })
+    .await;
+}
+
+/// Queues of no entry are of one, as a node takes its zeroes, and a size above what Tokio
+/// accepts is its limit: the endpoint runs, requests come in, and its own go out.
+#[tokio::test]
+async fn queues_of_any_size_work() {
+    ended(async {
+        for size in [0, usize::MAX] {
+            let queues = Queues {
+                commands: size,
+                requests: size,
+                incoming: size,
+                incoming_octets: size,
+                events: size,
+            };
+            let mut upf = Endpoint::bind_with(ANY, config(Function::Up), queues)
                 .await
-                .is_ok()
-        );
+                .unwrap();
+            let handle = upf.handle();
+            let peer = tokio::net::UdpSocket::bind(ANY).await.unwrap();
+            peer.send_to(&setup(1), handle.local_addr()).await.unwrap();
+            let incoming = within(upf.incoming()).await.unwrap();
+            assert_eq!(incoming.request.sequence, 1);
+            let smf = Endpoint::bind(ANY, config(Function::Cp)).await.unwrap();
+            let request = handle.request(smf.handle().local_addr(), heartbeat());
+            assert!(within(request).await.is_ok());
+        }
     })
     .await;
 }
