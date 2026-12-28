@@ -524,11 +524,24 @@ impl Node {
     }
 
     /// An old request or reply must not act on the next association at this address.
-    pub(super) fn retire(&mut self, mark: u64, now: Option<Duration>) {
+    ///
+    /// With `sessions_stay`, the requests of the sessions that the node still has go on, as
+    /// requests of the association that has the session now.
+    pub(super) fn retire(&mut self, mark: u64, now: Option<Duration>, sessions_stay: bool) {
         self.answers.forget_association(mark);
-        self.fail_all(now, |_, request| {
-            request.message_type != 5 && request.association == Some(mark)
+        let retired =
+            |request: &Outstanding| request.message_type != 5 && request.association == Some(mark);
+        self.fail_all(now, |node, request| {
+            let goes_on =
+                sessions_stay && request.message_type >= 52 && node.session_of(request).is_some();
+            retired(request) && !goes_on
         });
+        for request in self.outstanding.values_mut().filter(|r| retired(r)) {
+            let local = request.mark.and_then(|mark| self.sessions.of_mark(mark));
+            let session = local.and_then(|local| self.sessions.get(&local));
+            let owner = session.and_then(|session| self.associations.get(&session.node));
+            request.association = owner.map(|association| association.mark);
+        }
     }
 
     /// Ends the outstanding requests that `which` selects with [`Failure::AssociationEnded`].

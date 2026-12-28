@@ -360,7 +360,11 @@ pub enum Delivery {
 pub enum Failure {
     /// No response came, although the request was sent again N1 times (§6.4).
     Timeout,
-    /// The association that owned the request ended or was replaced.
+    /// The association of the request ended or was replaced.
+    ///
+    /// A request of a session does not end if the session goes on, such as a usage report of a
+    /// session that a new association setup retains. In a CP function, a new association also ends
+    /// the requests of its sessions. Send them again if the UP function kept the session.
     AssociationEnded,
     /// The peer does not support version 1 of PFCP (§7.6.2). Every outstanding request to it
     /// fails.

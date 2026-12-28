@@ -377,7 +377,6 @@ impl Node {
         self.start_again([peer].into_iter().chain(old), &key);
         let mut ended = Vec::new();
         if let Some(old) = &replaced {
-            self.retire(old.mark, Some(now));
             // The heartbeats go to the new address, also of the same peer on another port.
             if old.peer != peer {
                 self.heartbeats.remove(&old.peer);
@@ -385,6 +384,9 @@ impl Node {
             if let Some(retained) = retained {
                 ended = self.end_replaced(&key, mark, retained);
             }
+            // A CP function does not know which sessions its peer still has.
+            let sessions_stay = self.config.function == Function::Up;
+            self.retire(old.mark, Some(now), sessions_stay);
         }
         if let Some(interval) = self.config.heartbeat {
             self.heartbeats.insert(peer, now.saturating_add(interval));
@@ -423,7 +425,6 @@ impl Node {
         let Some(association) = self.associations.remove(key) else {
             return;
         };
-        self.retire(association.mark, now);
         let peer = association.peer;
         if self.by_peer.get(&self.peer_key(peer)).map(Vec::as_slice) == Some(key) {
             self.by_peer.remove(&self.peer_key(peer));
@@ -438,13 +439,15 @@ impl Node {
         // The sessions of the association: those of its key, and those of its peer's
         // address that no live association owns. A session that another association took
         // over (its node is that of a live association) stays with it (§5.22.3 bullet 3).
+        // One that an outstanding request holds ends with the request.
         let of_it: Vec<u64> = self
             .sessions
             .iter()
             .filter(|(_, session)| {
-                session.node == key
-                    || (!self.associations.contains_key(&session.node)
-                        && self.same_peer(session.peer, peer))
+                !session.reserved
+                    && (session.node == key
+                        || (!self.associations.contains_key(&session.node)
+                            && self.same_peer(session.peer, peer)))
             })
             .map(|(seid, _)| *seid)
             .collect();
@@ -465,7 +468,7 @@ impl Node {
             _ => None,
         };
         let keeps = heir.is_some() || (mpas && self.config.function == Function::Cp);
-        let (mut kept, ended) = match keeps {
+        let (kept, ended) = match keeps {
             true => (of_it, Vec::new()),
             false => (Vec::new(), self.sessions.end(of_it)),
         };
@@ -474,7 +477,7 @@ impl Node {
                 self.sessions.set_node(*seid, heir.clone());
             }
         }
-        kept.retain(|seid| !self.sessions.is_held(*seid));
+        self.retire(association.mark, now, true);
         if self.association_of(peer).is_none() {
             self.heartbeats.remove(&peer);
         }
@@ -512,8 +515,9 @@ impl Node {
 
     /// Ends the association with `peer` and its sessions, without a message to the peer.
     ///
-    /// An [`Event::Released`] lists the sessions. Outstanding requests fail with
-    /// [`Failure::AssociationEnded`]. Answers to pending requests return [`NodeError::Forgotten`].
+    /// An [`Event::Released`] lists the sessions that ended and those that did not. Outstanding
+    /// requests fail with [`Failure::AssociationEnded`], but not those of a session that did not
+    /// end. Answers to pending requests return [`NodeError::Forgotten`].
     /// Returns `false` if there is no association.
     pub fn end_association(&mut self, peer: SocketAddr) -> bool {
         let Some(key) = self

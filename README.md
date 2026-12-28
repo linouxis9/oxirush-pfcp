@@ -252,7 +252,7 @@ retries an unanswered request every three seconds, up to three times.
 |---|---|
 | After a call that changes the node | Drain events and datagrams. Read `poll_timeout()` again and call `handle_timeout()` when due. |
 | `Event::Request` | Call `respond()` before `keep` expires, or `forget()` to allow a retry. A stale answer returns `NodeError::Forgotten`. |
-| `Event::Failed` | Stop waiting for the request. `Failure::AssociationEnded` means the association ended or was replaced. |
+| `Event::Failed` | Stop waiting for the request. `Failure::AssociationEnded` means the association ended or was replaced. The requests of a session that goes on do not end. |
 | `Event::Released` | Remove the listed sessions. Check the SMF set before deleting sessions listed in `kept`. |
 | `Event::Associated` with `replaced: true` | As a UP function remove the listed sessions. As a CP function reconcile the old sessions with the peer. |
 | `Event::PeerRestarted` | End the affected sessions with `end_sessions_of(peer)`. |

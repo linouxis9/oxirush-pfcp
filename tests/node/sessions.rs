@@ -2665,3 +2665,79 @@ fn an_old_move_leaves_a_new_reservation_of_its_target_alone() {
         }
     }
 }
+
+/// §6.2.6.2.2, §6.2.8: a usage report of a session that outlives its association is sent again
+/// until it has its response: of a session that a new setup retains, and of one that another SMF
+/// of the set takes over. The report of a session that ends fails.
+#[test]
+fn a_report_of_a_session_that_stays_outlives_the_association() {
+    let smf_b = Ipv4Addr::new(10, 0, 0, 5).into_socket(8805);
+    let smfs = [
+        (SMF, node_id(SMF), mpas(), Some("set")),
+        (smf_b, node_id(smf_b), mpas(), Some("set")),
+    ];
+    let retention = PfcpSessionRetentionInformation::default;
+    let setup =
+        || AssociationSetupRequest::new(node_id(SMF), RecoveryTimeStamp::new(NtpTime(2000)));
+    let release = || AssociationReleaseRequest::new(node_id(SMF)).into();
+    for (stays, smfs, body) in [
+        (
+            true,
+            &smfs[..1],
+            Body::from(setup().with_pfcp_session_retention_information(retention())),
+        ),
+        (false, &smfs[..1], setup().into()),
+        (true, &smfs[..], release()),
+        (false, &smfs[..1], release()),
+    ] {
+        let (mut upf, up_seid) = upf_of_set(true, smfs);
+        let report = upf
+            .session_request(at(1), up_seid, SessionReportRequest::default())
+            .unwrap();
+        let first = sent(&mut upf);
+        let update = AssociationUpdateRequest::new(node_id(UPF));
+        let of_node = upf.request(at(1), SMF, Message::node(0, update)).unwrap();
+        sent(&mut upf);
+        upf.handle_datagram(
+            at(2),
+            SMF,
+            &Message {
+                header: Header::node(9),
+                body,
+            }
+            .encode()
+            .unwrap(),
+        );
+        let (received, message) = request(&mut upf);
+        let answer: Body = match message.body {
+            Body::AssociationSetupRequest(_) => setup_answer().into(),
+            _ => AssociationReleaseResponse::new(node_id(UPF), accepted()).into(),
+        };
+        upf.respond(at(2), &received, answer).unwrap();
+        sent(&mut upf);
+        let failed: Vec<_> = events(&mut upf)
+            .into_iter()
+            .filter_map(|event| match event {
+                Event::Failed { request, .. } => Some(request),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(upf.session(up_seid).is_some(), stays);
+        if !stays {
+            assert_eq!(failed, [report, of_node]);
+            continue;
+        }
+        assert_eq!(failed, [of_node]);
+        upf.handle_timeout(at(4));
+        assert_eq!(sent(&mut upf), first);
+        // It belongs to the association that has the session now, and ends with that one
+        let owner = if smfs.len() == 1 { SMF } else { smf_b };
+        assert!(upf.end_association(owner));
+        let ended = Event::Failed {
+            request: report,
+            to: SMF,
+            failure: Failure::AssociationEnded,
+        };
+        assert!(events(&mut upf).contains(&ended));
+    }
+}
