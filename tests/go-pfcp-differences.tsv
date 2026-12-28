@@ -45,6 +45,7 @@ value	116	has no such type	refuses: unexpected EOF	8.1.2	crate	Table 8.1.2-1 has
 value	119	keeps it as octets	decodes	8.2.84	crate	A Multiplier has 12 octets; go-pfcp returns the octets of any length
 value	121	decodes	refuses: unexpected EOF	8.2.86	both	A Subsequent Volume Quota of no flag: check() tells "no bit is set", go-pfcp refuses its value
 value	122	keeps it as octets	decodes	8.2.87	crate	The Subsequent Time Quota has four octets, which the value lacks; the accessor of go-pfcp returns no error
+value	133	decodes	refuses: unexpected EOF	8.2.93	both	A MAC address of no address: check() tells "neither SOUR nor DEST is set", go-pfcp refuses its value
 value	141	keeps it as octets	decodes	8.2.101	crate	SUPIF, GPSIF or PEIF (bits 5 to 7) gives a field whose length runs past the value; go-pfcp v0.0.24 reads the fields of bits 1 to 4 alone
 value	144	decodes	refuses: unexpected EOF	8.2.103	crate	The Number of MAC addresses, the addresses, and the C-TAG and the S-TAG after their lengths, as Figure 8.2.103-1 has them: go-pfcp reads one MAC address more than the number says (i <= n) and both lengths at one octet, and refuses its own vector
 value	144	keeps it as octets	decodes	8.2.103	crate	The Length of C-TAG or of S-TAG runs past the value; go-pfcp reads one MAC address more than the number says and returns no error

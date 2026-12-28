@@ -301,6 +301,10 @@ pfcp_layout! {
         upper_source_mac_address "Upper Source MAC address value": Mac if usou,
         upper_destination_mac_address "Upper Destination MAC address value": Mac if udes,
     }
+    check(this, path, found) {
+        // It "shall contain an MAC address value".
+        flag_rule(!(this.sour || this.dest), path, "8.2.93", "neither SOUR nor DEST is set", found);
+    }
 }
 
 pfcp_layout! {

@@ -427,8 +427,9 @@ FLAG_PHRASES = [
     # 1, then the PAN and PAR flags shall be set".
     ('flags of a value', re.compile(r'(?i)\bif [A-Za-z /-]+ is \d+, then the [A-Za-z0-9, -]+ flags? shall be set\b')),
     # Of an IE of addresses that has one: "The CP IP Address IE shall contain an IPv4
-    # and/or IPv6 address", one of the flags V4 and V6.
-    ('an address', re.compile(r'(?i)\bshall contain an IPv4 and/or IPv6 address\b')),
+    # and/or IPv6 address", one of the flags V4 and V6; "It shall contain an MAC address
+    # value", one of SOUR and DEST.
+    ('an address', re.compile(r'(?i)\bshall contain an IPv4 and/or IPv6 address\b|\bIt shall contain an MAC address value\b')),
     # Of a flag whose field is of the field of another flag: "if this bit is set to "1",
     # the Length of Domain Name and the Domain Name fields shall also be present".
     ('also present', re.compile(r'(?i)\bif this bit is set to ["“]1["”],[^.;]*\bshall also be present\b')),

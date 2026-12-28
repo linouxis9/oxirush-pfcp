@@ -1392,6 +1392,7 @@ fn flag_checked(ie_type: u16, octets: &[u8]) -> Option<Vec<(&'static str, Deviat
         NodeReportType,
         RemoteGtpUPeer,
         SubsequentVolumeQuota,
+        MacAddress,
         CTag,
         STag,
         IpMulticastAddress,
