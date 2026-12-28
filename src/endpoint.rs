@@ -86,6 +86,9 @@ use crate::node::{
 const DATAGRAM: usize = 65_535;
 
 /// The size of each queue of an [`Endpoint`], and the limit of its own requests. 0 is taken as 1.
+///
+/// A call waits while its queue is full, or while the limit is reached. A future that you keep
+/// but do not poll can hold up the calls behind it until you drop it.
 #[derive(Debug, Clone, Copy)]
 pub struct Queues {
     /// Requests and other calls of the [`Handle`]s, before the node processes them.
@@ -365,6 +368,7 @@ async fn answer_to<T>(
     tokio::select! {
         biased;
         answer = &mut *answer => answer.map_err(|_| EndpointError::Closed),
+        // The answer can come just before the end: look at it once more
         () = commands.closed() => answer.try_recv().map_err(|_| EndpointError::Closed),
     }
 }
