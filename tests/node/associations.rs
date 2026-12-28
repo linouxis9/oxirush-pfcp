@@ -1231,12 +1231,13 @@ fn an_answer_to_a_crossed_setup_keeps_new_sessions() {
 
 /// §6.2.6.2.2: a UP function whose own setup crosses that of the CP function ends the sessions
 /// of the association that both replace, but those that the CP function retains. The sessions
-/// made since stay.
+/// made since stay, and so do the last reports of the sessions deleted before (§5.2.2.3.1).
 #[test]
 fn a_crossed_setup_ends_the_old_sessions_of_the_up_function() {
     for retains in [false, true] {
         let (mut smf, mut upf) = associated(at(0));
         let (_, old) = established(&mut smf, &mut upf, at(0));
+        let old_deleted = established(&mut smf, &mut upf, at(0));
         let setup =
             |id| AssociationSetupRequest::new(node_id(id), RecoveryTimeStamp::new(NtpTime(1000)));
         upf.request(at(1), SMF, Message::node(0, setup(UPF)))
@@ -1261,6 +1262,26 @@ fn a_crossed_setup_ends_the_old_sessions_of_the_up_function() {
         pass(&mut smf, &mut upf, UPF, at(1));
         events(&mut upf);
         let (_, new) = established(&mut smf, &mut upf, at(2));
+        let new_deleted = established(&mut smf, &mut upf, at(2));
+        // The last reports of two sessions that the SMF deletes wait for their responses
+        let last_reports = [old_deleted, new_deleted].map(|(cp_seid, up_seid)| {
+            let report = upf
+                .session_request(at(2), up_seid, SessionReportRequest::default())
+                .unwrap();
+            sent(&mut upf);
+            smf.session_request(at(2), cp_seid, SessionDeletionRequest::default())
+                .unwrap();
+            pass(&mut smf, &mut upf, UPF, at(2));
+            let (received, _) = request(&mut upf);
+            let pending = PFCPSDRspFlags {
+                puru: true,
+                ..Default::default()
+            };
+            let answer = SessionDeletionResponse::new(accepted()).with_pfcpsdrsp_flags(pending);
+            upf.respond(at(2), &received, answer).unwrap();
+            assert!(upf.session(up_seid).is_none());
+            report
+        });
         let report = upf
             .session_request(at(2), old, SessionReportRequest::default())
             .unwrap();
@@ -1281,5 +1302,6 @@ fn a_crossed_setup_ends_the_old_sessions_of_the_up_function() {
         assert_eq!(upf.session(old).is_some(), retains);
         assert_eq!(upf.sequence(report).is_some(), retains);
         assert!(upf.session(new).is_some());
+        assert!(last_reports.iter().all(|id| upf.sequence(*id).is_some()));
     }
 }

@@ -409,13 +409,18 @@ impl Node {
     ) {
         let association = self.association_of(peer).expect("crossed");
         let (key, mark) = (association.key.clone(), association.mark);
+        // The last report of a session deleted before goes on (§5.2.2.3.1)
+        let of_sessions: BTreeSet<RequestId> = self
+            .outstanding
+            .values()
+            .filter(|request| self.session_of(request).is_some())
+            .map(|request| request.id)
+            .collect();
         for local_seid in self.end_replaced(&key, mark, retained) {
             self.events.push_back(Event::SessionEnded { local_seid });
         }
         self.fail_all(Some(now), |node, request| {
-            request.association == Some(mark)
-                && request.message_type == 56
-                && node.session_of(request).is_none()
+            of_sessions.contains(&request.id) && node.session_of(request).is_none()
         });
     }
 
