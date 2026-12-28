@@ -15,6 +15,8 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 
 ### Added
 
+- `Node::response_header()` returns the header that `Node::respond()` would
+  use for a received request, including the peer's current SEID.
 - `Session::awaiting_usage_reports()` identifies a deleted session retained for
   final usage reports.
 - The endpoint reports local UDP write failures with `EndpointError::Send`.

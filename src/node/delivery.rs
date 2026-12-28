@@ -720,9 +720,17 @@ impl Node {
         self.respond(now, &request.ok_or(NodeError::NotAHandover)?, body)
     }
 
-    /// The header of the response to `request`: its sequence number, the peer's SEID of
-    /// its session, and its priority.
-    pub(super) fn response_header(&self, request: &Received) -> Header {
+    /// Returns the header [`respond`](Self::respond) would use now for a
+    /// request received by this node. This leaves the send queue unchanged.
+    /// Call `respond` to check that the request still awaits a reply and to send it.
+    ///
+    /// The response copies the request's sequence number. For a session it
+    /// also copies the priority and uses the peer's SEID. An establishment
+    /// supplies that SEID in its CP F-SEID. Other requests follow their
+    /// original session through any moves. If the peer's SEID is unknown or
+    /// that session has ended, the header has SEID zero (§7.2.2.4.2), even
+    /// when a new session has the same local SEID.
+    pub fn response_header(&self, request: &Received) -> Header {
         if is_node_related(request.message_type) {
             return Header::node(request.sequence);
         }

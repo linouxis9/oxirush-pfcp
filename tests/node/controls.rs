@@ -807,6 +807,9 @@ fn response_copies_priority() {
     pass(&mut smf, &mut upf, UPF, at(1));
     let (received, _) = request(&mut upf);
     assert_eq!(received.priority, Some(2));
+    let preview = upf.response_header(&received);
+    assert_eq!(preview.priority, Some(2));
+    assert_eq!(preview.seid, Some(cp_seid));
     upf.respond(
         at(1),
         &received,
@@ -815,7 +818,7 @@ fn response_copies_priority() {
     .unwrap();
     let answer = sent(&mut upf).remove(0);
     assert_eq!(answer.priority, 2);
-    assert_eq!(decoded(&answer).header.priority, Some(2));
+    assert_eq!(decoded(&answer).header, preview);
 }
 
 /// §6.2.4.3.2.1: a new Overload Control Sequence Number for a new period of validity is

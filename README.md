@@ -218,10 +218,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(message.to_string(), "PFCP Association Setup Request (sequence 1)");
     let accepted = Cause::new(CauseValue::RequestAccepted);
     let recovery = RecoveryTimeStamp::new(started);
+    let preview = upf.response_header(&request);
     upf.respond(now, &request, AssociationSetupResponse::new(upf_id, accepted, recovery))?;
 
     // The SMF receives the response. The association exists
     let answer = upf.poll_transmit().ok_or("no answer")?;
+    assert_eq!(Message::decode(&answer.octets)?.header, preview);
     smf.handle_datagram(now, upf_address, &answer.octets);
     let mut events = Vec::new();
     while let Some(event) = smf.poll_event() {

@@ -166,6 +166,10 @@ fn a_session_follows_its_f_seids() {
         .unwrap();
     pass(&mut smf, &mut upf, UPF, at(0));
     let (received, _) = request(&mut upf);
+    assert_eq!(
+        upf.response_header(&received),
+        Header::session(cp_seid, received.sequence)
+    );
     let up_seid = upf.new_session();
     // The UPF's F-SEID has another address than its socket
     let up_f_seid = FSeid::ipv4(up_seid, Ipv4Addr::new(10, 0, 0, 22));
@@ -194,6 +198,8 @@ fn a_session_follows_its_f_seids() {
     let request = decoded(&sent(&mut smf)[0]);
     upf.handle_datagram(at(1), SMF, &request.encode().unwrap());
     let (received, _) = self::request(&mut upf);
+    let preview = upf.response_header(&received);
+    assert_eq!(preview.seid, Some(cp_seid));
     upf.respond(
         at(1),
         &received,
@@ -206,6 +212,7 @@ fn a_session_follows_its_f_seids() {
     );
     // The response goes to the SEID of the request; what follows, to the new one
     let response = decoded(&sent(&mut upf)[0]);
+    assert_eq!(response.header, preview);
     assert_eq!(response.header.seid, Some(cp_seid));
     smf.handle_datagram(
         at(1),
@@ -1537,9 +1544,11 @@ fn an_answer_does_not_act_on_a_reused_seid() {
     pass(&mut upf, &mut smf, SMF, at(1));
     let peer_seid = |smf: &Node| smf.session(cp_seid).and_then(|session| session.peer_seid);
     assert_eq!(peer_seid(&smf), Some(0x99));
+    let preview = smf.response_header(&report);
+    assert_eq!(preview, Header::session(0, report.sequence));
     smf.respond(at(1), &report, SessionReportResponse::new(accepted()))
         .unwrap();
-    assert_eq!(decoded(&sent(&mut smf)[0]).header.seid, Some(0));
+    assert_eq!(decoded(&sent(&mut smf)[0]).header, preview);
     assert_eq!(
         peer_seid(&smf),
         Some(0x99),
@@ -1812,9 +1821,11 @@ fn an_answer_after_two_moves_goes_to_its_session() {
     smf.handle_datagram(at(2), UPF, &earlier.encode().unwrap());
     let (received, _) = request(&mut smf);
     assert_eq!(received.seid, Some(0x88));
+    let preview = smf.response_header(&report);
+    assert_eq!(preview, Header::session(up_seid, report.sequence));
     smf.respond(at(2), &report, SessionReportResponse::new(accepted()))
         .unwrap();
-    assert_eq!(decoded(&sent(&mut smf)[0]).header.seid, Some(up_seid));
+    assert_eq!(decoded(&sent(&mut smf)[0]).header, preview);
     assert!(
         smf.session(0x88).is_none(),
         "the session that the UPF deleted stays at its last SEID"

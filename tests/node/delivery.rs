@@ -180,13 +180,16 @@ fn response_copies_sequence() {
     let octets = Message::node(0x1234, update).encode().unwrap();
     upf.handle_datagram(at(1), SMF, &octets);
     let (received, _) = request(&mut upf);
+    let preview = upf.response_header(&received);
+    assert_eq!(preview, Header::node(0x1234));
+    assert!(sent(&mut upf).is_empty());
     upf.respond(
         at(1),
         &received,
         AssociationUpdateResponse::new(node_id(UPF), accepted()),
     )
     .unwrap();
-    assert_eq!(decoded(&sent(&mut upf)[0]).header.sequence, 0x1234);
+    assert_eq!(decoded(&sent(&mut upf)[0]).header, preview);
 }
 
 #[test]
