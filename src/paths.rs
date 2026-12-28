@@ -179,8 +179,8 @@ pub fn select<'v>(
 ///     "header": {"Sequence Number": 1},
 ///     "ies": {"Recovery Time Stamp": 7}
 /// });
-/// let (row, info) = paths::row_at(&tree, "/pfcp/Source IP Address")?.unwrap();
-/// assert_eq!((row.name, info.ie_type), ("Source IP Address", 192));
+/// let row = paths::row_at(&tree, "/pfcp/Source IP Address")?;
+/// assert!(row.is_some_and(|(row, info)| (row.name, info.ie_type) == ("Source IP Address", 192)));
 /// assert!(paths::row_at(&tree, "/header/Sequence Number")?.is_none());
 /// # Ok::<(), tree::Error>(())
 /// ```

@@ -134,7 +134,7 @@ fn a_network_instance_and_an_apn_from_their_text() {
     assert_eq!(apn.0, NetworkInstance::from_name(name).unwrap().0);
     assert_eq!(apn.name().as_deref(), Some(name));
     assert_eq!(ApnDnn(b"internet".to_vec().into()).name(), None);
-    assert_eq!(ApnDnn::from_name("internet..gprs"), None);
+    assert_eq!(ApnDnn::from_name("internet..gprs"), Err(Error::Name));
 }
 
 /// §8.2.131: the FQDN of an SMF Set ID is labels as RFC 1035 writes them, as that of a
@@ -989,13 +989,13 @@ fn a_network_instance_of_labels_is_its_name() {
             error.to_string().contains("expected a domain name"),
             "{error}"
         );
-        assert_eq!(NetworkInstance::from_name(name), None, "{name}");
+        assert_eq!(NetworkInstance::from_name(name), Err(Error::Name), "{name}");
     }
     assert!(tree::from_value::<NetworkInstance>(&tree!(["a"; 127].join("."))).is_ok());
     assert!(tree::from_value::<NetworkInstance>(&tree!({"octets": "08"})).is_err());
     assert_eq!(
         NetworkInstance::from_name("ims.mnc093"),
-        Some(instance(b"\x03ims\x06mnc093"))
+        Ok(instance(b"\x03ims\x06mnc093"))
     );
     for (octets, written) in [
         (

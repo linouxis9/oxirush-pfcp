@@ -42,7 +42,7 @@
 //!             if let Event::Request { request, message } = event
 //!                 && let Body::AssociationSetupRequest(_) = message.body
 //!             {
-//!                 let accepted = Cause::new(CauseValue::RequestAccepted);
+//!                 let accepted = CauseValue::RequestAccepted;
 //!                 let started = RecoveryTimeStamp::new(started);
 //!                 let features = UpFunctionFeatures { ftup: true, ..Default::default() };
 //!                 let answer = AssociationSetupResponse::new(id.clone(), accepted, started)

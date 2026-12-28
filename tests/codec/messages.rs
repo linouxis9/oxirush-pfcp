@@ -512,7 +512,7 @@ fn the_spare_bits_of_a_header_are_in_their_places() {
 #[test]
 fn a_mandatory_ie_of_a_received_message_is_required_by_name() {
     let mut message = establishment();
-    let request = message.body.as_session_establishment_request_mut().unwrap();
+    let request = message.body_mut::<SessionEstablishmentRequest>().unwrap();
     assert_eq!(request.create_pdr().map(<[_]>::len), Ok(2));
     let pdi = request.create_pdr().unwrap()[0].pdi().unwrap();
     assert_eq!(pdi.source_interface(), Ok(SourceInterfaceValue::Access));
@@ -545,9 +545,9 @@ fn the_ies_of_a_received_message_are_read_by_their_rows() -> Result<(), Error> {
     let message = establishment();
 
     // The message of its type, or an error that names both
-    let request = message.as_session_establishment_request()?;
+    let request = message.body::<SessionEstablishmentRequest>()?;
     let wrong = heartbeat_request()
-        .as_session_establishment_request()
+        .body::<SessionEstablishmentRequest>()
         .unwrap_err();
     let named = "expected PFCP Session Establishment Request, found PFCP Heartbeat Request";
     assert_eq!(wrong.to_string(), named);

@@ -19,6 +19,7 @@
 //! what a caller reads of them and the clause that `check()` names.
 
 use super::*;
+use oxirush_pfcp::identity::Rates;
 
 /// An F-SEID of an IPv4 address and one of an IPv6 address, as their constructors build
 /// them: the flag of the family, the SEID, then the address (§8.2.37); an F-TEID of each
@@ -592,10 +593,10 @@ fn a_field_holds_what_its_bits_hold() {
         value.deviations().into_iter().map(|d| d.kind).collect()
     }
     for (ul, fits) in [(most, true), (most + 1, false)] {
-        let mbr = Mbr {
-            ul_mbr: U40(ul),
-            ..Default::default()
-        };
+        let mbr = Mbr::from(Rates {
+            uplink: ul,
+            downlink: 0,
+        });
         assert_eq!(mbr.encode(&mut Vec::new()).is_ok(), fits, "{ul}");
         assert_eq!(kinds(&mbr).is_empty(), fits, "{ul}");
     }

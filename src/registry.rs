@@ -101,10 +101,11 @@ pub use oxirush_utils::tables::Form;
 /// ```
 /// use oxirush_pfcp::{Form, ie_type_info};
 ///
-/// let cause = ie_type_info(19).unwrap();
+/// let cause = ie_type_info(19).ok_or("unknown IE type")?;
 /// assert_eq!(cause.name, "Cause");
 /// assert_eq!((cause.form, cause.fixed), (Form::Fixed, Some(1)));
 /// assert_eq!(cause.clause, "8.2.1");
+/// # Ok::<(), &str>(())
 /// ```
 ///
 /// With the feature `tree`, `tree_of()` returns the tree of a value from its octets, and
@@ -116,16 +117,17 @@ pub use oxirush_utils::tables::Form;
 ///
 /// // A Create FAR with a FAR ID and an Apply Action
 /// let octets = [0, 108, 0, 4, 0, 0, 0, 1, 0, 44, 0, 2, 2, 0];
-/// let create_far = ie_type_info(3).unwrap();
+/// let create_far = ie_type_info(3).ok_or("unknown IE type")?;
 /// assert_eq!(
 ///     create_far.tree_of(&octets, None),
 ///     Some(tree!({"FAR ID": 1, "Apply Action": {"FORW": true}}))
 /// );
 ///
 /// // The uplink bit rate of an MBR is a number of 40 bits
-/// let mbr = ie_type_info(26).unwrap().takes().unwrap();
+/// let mbr = ie_type_info(26).and_then(|info| info.takes()).ok_or("no tree")?;
 /// assert_eq!(mbr.member("UL MBR"), Some(&tree::Takes::Number((1 << 40) - 1)));
 /// # }
+/// # Ok::<(), &str>(())
 /// ```
 pub type IeTypeInfo = oxirush_utils::tables::IeTypeInfo<crate::Pfcp>;
 

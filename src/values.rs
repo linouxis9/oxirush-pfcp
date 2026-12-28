@@ -25,9 +25,11 @@ use crate::Error;
 use crate::check::{Deviation, DeviationKind};
 use crate::enums::*;
 use crate::fields::*;
+use crate::identity::Rates;
 use crate::ie::Codec;
 use crate::macros::{pfcp_bits, pfcp_layout};
 use crate::octets::Octets;
+use crate::{Cause, RatType, RtpHeaderExtensionType};
 
 /// A value of one field, then the octets that a later release adds, and the rules of its
 /// clause that follow it: a [`pfcp_layout`] of that field, whose tree is the field alone,
@@ -47,6 +49,23 @@ macro_rules! pfcp_field {
             }
         }
     )*};
+}
+
+/// Makes an IE with one named value from that value, so that `with_cause` and the like take both.
+macro_rules! from_its_value {
+    ($($ty:ident($value:ty))*) => {$(
+        impl From<$value> for $ty {
+            fn from(value: $value) -> Self {
+                Self::new(value)
+            }
+        }
+    )*};
+}
+
+from_its_value! {
+    Cause(CauseValue)
+    RatType(RatTypeValue)
+    RtpHeaderExtensionType(RtpHeaderExtensionTypeValue)
 }
 
 pfcp_field! {
@@ -662,10 +681,13 @@ impl<'a> NetworkInstance<'a> {
     ///
     /// The name is encoded as labels (§8.2.4, TS 23.003 clause 9.1).
     ///
-    /// Returns `None` if a label is empty or longer than 63 octets, or if the name is longer than
-    /// 253 octets.
-    pub fn from_name(name: &str) -> Option<Self> {
-        fqdn_of(name).map(|labels| Self(labels.into()))
+    /// # Errors
+    ///
+    /// [`Error::Name`]: a label is empty or longer than 63 octets, or the name is longer than 253
+    /// octets.
+    pub fn from_name(name: &str) -> Result<Self, Error> {
+        let labels = fqdn_of(name).ok_or(Error::Name)?;
+        Ok(Self(labels.into()))
     }
 
     /// Returns the name as text, for example `internet`.
@@ -682,10 +704,13 @@ impl crate::ApnDnn<'_> {
     /// [Message::check](crate::Message::check) checks the operator identifier, label syntax
     /// and encoded length limits of TS 23.003 clauses 9 and 9A.
     ///
-    /// Returns `None` if a label is empty or longer than 63 octets, or if the name is longer than
-    /// 253 octets.
-    pub fn from_name(name: &str) -> Option<Self> {
-        fqdn_of(name).map(|labels| Self(labels.into()))
+    /// # Errors
+    ///
+    /// [`Error::Name`]: a label is empty or longer than 63 octets, or the name is longer than 253
+    /// octets.
+    pub fn from_name(name: &str) -> Result<Self, Error> {
+        let labels = fqdn_of(name).ok_or(Error::Name)?;
+        Ok(Self(labels.into()))
     }
 
     /// Returns the name as text.
@@ -746,9 +771,45 @@ pub(crate) const NAME_TAKES: &oxirush_utils::tree::Takes = &oxirush_utils::tree:
 
 pfcp_layout! {
     /// MBR (§8.2.8): the maximum bit rates, in kbps.
+    ///
+    /// ```
+    /// use oxirush_pfcp::identity::Rates;
+    /// use oxirush_pfcp::{CreateQer, GateStatus, QerId};
+    ///
+    /// let rates = Rates { uplink: 100_000, downlink: 200_000 };
+    /// let qer = CreateQer::new(QerId::new(1), GateStatus::default()).with_maximum_bitrate(rates);
+    /// assert_eq!(qer.maximum_bitrate()?.dl_mbr.0, 200_000);
+    /// # Ok::<(), oxirush_pfcp::Error>(())
+    /// ```
     pub struct Mbr "8.2.8" { fields { ul_mbr "UL MBR": U40, dl_mbr "DL MBR": U40 } }
     /// GBR (§8.2.9): the guaranteed bit rates, in kbps.
     pub struct Gbr "8.2.9" { fields { ul_gbr "UL GBR": U40, dl_gbr "DL GBR": U40 } }
+}
+
+impl From<Rates> for Mbr {
+    /// Creates the maximum bit rates.
+    ///
+    /// `encode()` returns an error for a rate above 40 bits.
+    fn from(rates: Rates) -> Self {
+        Self {
+            ul_mbr: U40(rates.uplink),
+            dl_mbr: U40(rates.downlink),
+            ..Self::default()
+        }
+    }
+}
+
+impl From<Rates> for Gbr {
+    /// Creates the guaranteed bit rates.
+    ///
+    /// `encode()` returns an error for a rate above 40 bits.
+    fn from(rates: Rates) -> Self {
+        Self {
+            ul_gbr: U40(rates.uplink),
+            dl_gbr: U40(rates.downlink),
+            ..Self::default()
+        }
+    }
 }
 
 pfcp_layout! {

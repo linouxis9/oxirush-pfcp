@@ -17,16 +17,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // An SMF creates a session. PDR 1 matches the packets that come from the base
     // station, and asks the UPF to choose the tunnel endpoint (F-TEID)
     let smf = Ipv4Addr::new(10, 0, 0, 1);
-    let access = SourceInterface::new(SourceInterfaceValue::Access);
-    let pdi = Pdi::new(access).with_local_f_teid(FTeid::choose_ipv4());
+    let pdi = Pdi::new(SourceInterfaceValue::Access).with_local_f_teid(FTeid::choose_ipv4());
     let pdr = CreatePdr::new_n4(PdrId::new(1), Precedence::new(255), pdi)
         .with_far_id(FarId::new(1));
 
     // FAR 1 forwards these packets to the data network
-    let to_core = DestinationInterface::new(DestinationInterfaceValue::Core);
+    let to_core = ForwardingParameters::new(DestinationInterfaceValue::Core);
     let forward = ApplyAction { forw: true, ..Default::default() };
-    let far = CreateFar::new(FarId::new(1), forward)
-        .with_forwarding_parameters(ForwardingParameters::new(to_core));
+    let far = CreateFar::new(FarId::new(1), forward).with_forwarding_parameters(to_core);
 
     // SEID 0x1001 names the session at the SMF. The header has SEID 0, because the
     // UPF has not chosen its own yet. The sequence number is 7
@@ -38,7 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The UPF decodes the message and reads its IEs
     let message = Message::decode(&octets)?;
     assert_eq!(message.to_string(), "PFCP Session Establishment Request (SEID 0x0, sequence 7)");
-    let request = message.as_session_establishment_request()?;
+    let request = message.body::<SessionEstablishmentRequest>()?;
     let pdr = &request.create_pdr()?[0];
     assert_eq!(pdr.pdi()?.source_interface()?, SourceInterfaceValue::Access);
 
@@ -144,8 +142,7 @@ use oxirush_pfcp::*;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cp = [192, 0, 2, 1].into();
     let rule = |id, source, teid, ip| {
-        let pdi = Pdi::new(SourceInterface::new(source))
-            .with_local_f_teid(FTeid::ipv4(teid, ip));
+        let pdi = Pdi::new(source).with_local_f_teid(FTeid::ipv4(teid, ip));
         CreatePdr::new_sxa(PdrId::new(id), pdi)
             .with_outer_header_removal(OuterHeaderRemoval::default())
             .with_far_id(FarId::new(1))
@@ -162,7 +159,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(kept.check(Interfaces::SXA).is_empty());
 
     // A QoS Flow Identifier (QFI) belongs on N4. Check its location on Sxa.
-    let pdr = &mut kept.as_session_establishment_request_mut()?.create_pdr[0];
+    let pdr = &mut kept.body_mut::<SessionEstablishmentRequest>()?.create_pdr[0];
     pdr.pdi.as_mut().ok_or("missing PDI")?.push_qfi(Qfi::new(9));
     let problems = kept.check(Interfaces::SXA);
     assert!(problems.iter().any(|d| {
@@ -216,12 +213,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // The UPF receives the datagram, and you answer the request
     upf.handle_datagram(now, smf_address, &datagram.octets);
-    let Some(Event::Request { request, message }) = upf.poll_event() else { unreachable!() };
+    let Some(Event::Request { request, message }) = upf.poll_event() else {
+        return Err("expected a request".into());
+    };
     assert_eq!(message.to_string(), "PFCP Association Setup Request (sequence 1)");
-    let accepted = Cause::new(CauseValue::RequestAccepted);
     let recovery = RecoveryTimeStamp::new(started);
     let features = UpFunctionFeatures { ftup: true, ..Default::default() };
-    let reply = AssociationSetupResponse::new(upf_id, accepted, recovery)
+    let reply = AssociationSetupResponse::new(upf_id, CauseValue::RequestAccepted, recovery)
         .with_up_function_features(features);
     let preview = upf.response_header(&request);
     upf.respond(now, &request, reply)?;
@@ -323,7 +321,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let established = "PFCP Session Establishment Response (SEID 0x1001, sequence 7)";
     assert_eq!(message.to_string(), established);
     assert_eq!(message.node_id(), Some(&NodeId::Ipv4(Ipv4Addr::new(10, 0, 0, 2))));
-    let response = message.as_session_establishment_response()?;
+    let response = message.body::<SessionEstablishmentResponse>()?;
     let cause = response.cause()?;
     assert!(cause.accepts());
     assert_eq!(cause, CauseValue::RequestAccepted);
@@ -332,8 +330,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!((up_f_seid.seid, up_f_seid.ipv4), (0x2001, Some(Ipv4Addr::new(10, 0, 0, 2))));
 
     // Turn it into a rejection, which has no F-SEID
-    let response = message.as_session_establishment_response_mut()?;
-    response.set_cause(Cause::new(CauseValue::NoResourcesAvailable));
+    let response = message.body_mut::<SessionEstablishmentResponse>()?;
+    response.set_cause(CauseValue::NoResourcesAvailable);
     response.clear_up_f_seid();
     let encoded = message.encode()?;
     let rejected = Message::decode(&encoded)?;
@@ -341,7 +339,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(rejected.check(Interfaces::N4).is_empty());
 
     // The error of a missing IE names it
-    let response = message.as_session_establishment_response_mut()?;
+    let response = message.body_mut::<SessionEstablishmentResponse>()?;
     response.clear_cause();
     let missing = "missing mandatory Cause in PFCP Session Establishment Response \
                    (Table 7.5.3.1-1)";
@@ -388,6 +386,37 @@ On receipt, check `pdr.has_null(QerId::IE_TYPE)` first. The list
 omission and removal cases. The same applies to URR IDs with
 `UrrId::IE_TYPE`. In a tree the removal is `"QER ID": [{"octets": ""}]`.
 
+## Report the usage of a session
+
+A UPF reports the volume that a URR measured. A report of a volume needs a start and an end
+time. Reports about the start or the stop of traffic, or about MAC addresses, have none.
+
+```rust
+use oxirush_pfcp::*;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // URR 1 reached its volume threshold after one minute. This is its first report
+    let start = NtpTime::from_unix(1_700_000_000);
+    let end = NtpTime::from_unix(1_700_000_060);
+    let trigger = UsageReportTrigger { volth: true, ..Default::default() };
+    let usage = UsageReport::new(UrrId::new(1), UrSeqn::new(0), trigger)
+        .with_start_time(StartTime::new(start))
+        .with_end_time(EndTime::new(end))
+        .with_volume_measurement(VolumeMeasurement::octets(1_000, 50_000));
+    let kind = ReportType { usar: true, ..Default::default() };
+    let report = SessionReportRequest::new(kind).with_usage_report(usage);
+    let octets = Message::session(0x1001, 8, report).encode()?;
+
+    // The SMF reads the report
+    let message = Message::decode(&octets)?;
+    assert!(message.check(Interfaces::N4).is_empty());
+    let usage = &message.body::<SessionReportRequest>()?.usage_report()?[0];
+    assert_eq!((usage.urr_id()?, usage.volume_measurement()?.total_volume), (1, Some(51_000)));
+    assert_eq!(usage.end_time()?.unix() - usage.start_time()?.unix(), 60);
+    Ok(())
+}
+```
+
 ## Receive datagrams into one buffer
 
 | Use | To |
@@ -421,7 +450,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for _ in 0..2 {
         let (length, _peer) = upf.recv_from(&mut buffer)?;
         let message = Message::decode(&buffer[..length])?;
-        if let Ok(request) = message.as_session_establishment_request() {
+        if let Ok(request) = message.body::<SessionEstablishmentRequest>() {
             assert_eq!(request.cp_f_seid()?.seid, 0x1001);
             kept.push(message.into_owned());
         } else {
@@ -455,8 +484,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // This request creates FAR 1. Its PDR 1 names the FAR `far_id`
     let (smf, upf) = ([10, 0, 0, 1].into(), [10, 0, 0, 2].into());
     let request = |far_id| {
-        let access = Pdi::new(SourceInterface::new(SourceInterfaceValue::Access));
-        let pdr = CreatePdr::new_n4(PdrId::new(1), Precedence::new(32), access)
+        let pdi = Pdi::new(SourceInterfaceValue::Access);
+        let pdr = CreatePdr::new_n4(PdrId::new(1), Precedence::new(32), pdi)
             .with_far_id(FarId::new(far_id));
         let discard = ApplyAction { drop: true, ..Default::default() };
         let far = CreateFar::new(FarId::new(1), discard);
@@ -492,7 +521,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(rules, SessionRules::new());
     let correct = request(1);
     assert!(correct.check_with(Interfaces::N4, &known.with_session(&rules)).is_empty());
-    let accepted = Cause::new(CauseValue::RequestAccepted);
+    let accepted = CauseValue::RequestAccepted;
     let answer = SessionEstablishmentResponse::new(NodeId::Ipv4(upf), accepted)
         .with_up_f_seid(FSeid::ipv4(0x2001, upf));
     rules.apply(&correct, &Message::session(0x1001, 7, answer));

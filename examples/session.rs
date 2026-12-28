@@ -47,7 +47,7 @@ fn require_success(response: &Message) -> Result<(), Error> {
 fn uplink_teid(response: &Message) -> Result<u32, Error> {
     require_success(response)?;
     let created = response
-        .as_session_establishment_response()?
+        .body::<SessionEstablishmentResponse>()?
         .created_pdr()?;
     let pdr = created
         .iter()
@@ -61,7 +61,7 @@ fn uplink_teid(response: &Message) -> Result<u32, Error> {
 
 // The UPF answers the requests of the SMF
 async fn upf(mut endpoint: Endpoint) -> Result<(), Error> {
-    let accepted = || Cause::new(CauseValue::RequestAccepted);
+    let accepted = CauseValue::RequestAccepted;
     let handle = endpoint.handle();
     while let Some(incoming) = endpoint.incoming().await {
         let answer: OwnedBody = match &incoming.message.body {
@@ -71,7 +71,7 @@ async fn upf(mut endpoint: Endpoint) -> Result<(), Error> {
                     ftup: true,
                     ..Default::default()
                 };
-                AssociationSetupResponse::new(NodeId::Ipv4(IP), accepted(), started)
+                AssociationSetupResponse::new(NodeId::Ipv4(IP), accepted, started)
                     .with_up_function_features(features)
                     .into()
             }
@@ -79,15 +79,15 @@ async fn upf(mut endpoint: Endpoint) -> Result<(), Error> {
                 // The UPF chooses its SEID, and the tunnel of PDR 1
                 let seid = handle.with(|node, _| node.new_session()).await?;
                 let tunnel = CreatedPdr::new(PdrId::new(1)).with_f_teid(FTeid::ipv4(0x77, IP));
-                SessionEstablishmentResponse::new(NodeId::Ipv4(IP), accepted())
+                SessionEstablishmentResponse::new(NodeId::Ipv4(IP), accepted)
                     .with_up_f_seid(FSeid::ipv4(seid, IP))
                     .with_created_pdr(tunnel)
                     .into()
             }
             Body::SessionModificationRequest(_) => {
-                SessionModificationResponse::new(accepted()).into()
+                SessionModificationResponse::new(accepted).into()
             }
-            Body::SessionDeletionRequest(_) => SessionDeletionResponse::new(accepted()).into(),
+            Body::SessionDeletionRequest(_) => SessionDeletionResponse::new(accepted).into(),
             _ => continue, // No answer: the SMF sends the request again
         };
         // One failed answer does not end the loop
@@ -118,14 +118,12 @@ async fn main() -> Result<(), Error> {
 
     // 2. The session. PDR 1 matches the packets from the gNB, on a tunnel that the UPF
     // chooses. PDR 2 matches the packets to the phone. FAR 2 buffers them for now
-    let uplink = Pdi::new(SourceInterface::new(SourceInterfaceValue::Access))
-        .with_local_f_teid(FTeid::choose_ipv4());
+    let uplink = Pdi::new(SourceInterfaceValue::Access).with_local_f_teid(FTeid::choose_ipv4());
     let phone = UeIpAddress {
         sd: true,
         ..UeIpAddress::ipv4(Ipv4Addr::new(10, 60, 0, 1))
     };
-    let downlink =
-        Pdi::new(SourceInterface::new(SourceInterfaceValue::Core)).with_ue_ip_address(phone);
+    let downlink = Pdi::new(SourceInterfaceValue::Core).with_ue_ip_address(phone);
     let forward = ApplyAction {
         forw: true,
         ..Default::default()
@@ -134,7 +132,7 @@ async fn main() -> Result<(), Error> {
         buff: true,
         ..Default::default()
     };
-    let core = DestinationInterface::new(DestinationInterfaceValue::Core);
+    let to_core = ForwardingParameters::new(DestinationInterfaceValue::Core);
     let pdr = |id, pdi| CreatePdr::new_n4(PdrId::new(id), Precedence::new(255), pdi);
     let far = |id, action| CreateFar::new(FarId::new(id), action);
     let seid = smf.with(|node, _| node.new_session()).await?;
@@ -146,21 +144,19 @@ async fn main() -> Result<(), Error> {
             pdr(2, downlink).with_far_id(FarId::new(2)),
         ],
         [
-            far(1, forward.clone()).with_forwarding_parameters(ForwardingParameters::new(core)),
+            far(1, forward.clone()).with_forwarding_parameters(to_core),
             far(2, buffer),
         ],
     )
-    .with_pdn_type(PdnType::new(PdnTypeValue::Ipv4));
+    .with_pdn_type(PdnTypeValue::Ipv4);
     let response = smf
         .request(address, Message::session(0, 0, request))
         .await?;
     assert_eq!(uplink_teid(&response)?, 0x77); // Give it to the gNB
 
     // A rejection needs no Created PDR.
-    let rejected = SessionEstablishmentResponse::new(
-        NodeId::Ipv4(IP),
-        Cause::new(CauseValue::NoResourcesAvailable),
-    );
+    let rejected =
+        SessionEstablishmentResponse::new(NodeId::Ipv4(IP), CauseValue::NoResourcesAvailable);
     let rejected = Message::session(seid, response.header.sequence, rejected);
     assert!(rejected.check(Interfaces::N4).is_empty());
     assert!(
@@ -172,9 +168,8 @@ async fn main() -> Result<(), Error> {
 
     // 3. The gNB has its tunnel: FAR 2 forwards the packets to it
     let tunnel = OuterHeaderCreation::gtpu_ipv4(0x55, Ipv4Addr::new(192, 0, 2, 10));
-    let access = DestinationInterface::new(DestinationInterfaceValue::Access);
     let to_gnb = UpdateForwardingParameters::new()
-        .with_destination_interface(access)
+        .with_destination_interface(DestinationInterfaceValue::Access)
         .with_outer_header_creation(tunnel);
     let far = UpdateFar::new(FarId::new(2))
         .with_apply_action(forward)

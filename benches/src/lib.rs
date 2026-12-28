@@ -2,6 +2,7 @@
 
 use std::net::Ipv4Addr;
 
+use oxirush_pfcp::identity::Rates;
 use oxirush_pfcp::*;
 
 /// The Network Instance `internet`.
@@ -62,10 +63,9 @@ fn urr(id: u32) -> CreateUrr<'static> {
 fn qer(id: u32) -> CreateQer<'static> {
     // QER ID, Gate Status, MBR, QFI
     CreateQer::new(QerId::new(id), GateStatus::default())
-        .with_maximum_bitrate(Mbr {
-            ul_mbr: U40(1_000_000),
-            dl_mbr: U40(1_000_000),
-            ..Default::default()
+        .with_maximum_bitrate(Rates {
+            uplink: 1_000_000,
+            downlink: 1_000_000,
         })
         .with_qos_flow_identifier(Qfi {
             qfi_value: 9,
@@ -202,7 +202,7 @@ pub fn eps(interface: Interfaces) -> Vec<u8> {
 
 /// The UP function returns the allocated tunnels. A partial acceptance excludes PDR 1.
 pub fn answer(request: &Message, partial: bool) -> OwnedMessage {
-    let rules = request.as_session_establishment_request().unwrap();
+    let rules = request.body::<SessionEstablishmentRequest>().unwrap();
     let up = Ipv4Addr::new(10, 0, 0, 2);
     let cause = if partial {
         CauseValue::RequestPartiallyAccepted

@@ -1421,10 +1421,10 @@ fn a_traffic_endpoint_whose_qfis_are_removed() {
     endpoint.push_null(Qfi::IE_TYPE);
     let update = SessionModificationRequest::default().with_update_traffic_endpoint(endpoint);
     let mut both = Message::session(0x2001, 8, update.clone());
-    both.as_session_modification_request_mut()
+    both.body_mut::<SessionModificationRequest>()
         .unwrap()
         .create_pdr = create
-        .as_session_modification_request()
+        .body::<SessionModificationRequest>()
         .unwrap()
         .create_pdr
         .clone();

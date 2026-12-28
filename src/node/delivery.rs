@@ -412,8 +412,9 @@ impl Node {
     /// let mut node = Node::new(NodeConfig::new(id, Function::Cp, NtpTime(1)));
     /// assert!(node.reserve_sequence_at(1));
     /// assert!(!node.reserve_sequence_at(1));
-    /// assert_ne!(node.reserve_sequence().unwrap(), 1);
+    /// assert_ne!(node.reserve_sequence()?, 1);
     /// assert!(node.release_sequence(1));
+    /// # Ok::<(), oxirush_pfcp::node::NodeError>(())
     /// ```
     pub fn reserve_sequence_at(&mut self, sequence: u32) -> bool {
         sequence <= 0x00ff_ffff && self.sequence_free(sequence) && self.reserved.insert(sequence)

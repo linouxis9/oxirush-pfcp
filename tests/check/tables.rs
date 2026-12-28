@@ -720,7 +720,7 @@ fn an_update_pdr_distinguishes_omitted_cleared_and_replaced_rule_ids() {
         assert_eq!(decoded.check(Interfaces::N4), []);
         assert_eq!(decoded.encode().unwrap(), wire);
         let read = &decoded
-            .as_session_modification_request()
+            .body::<SessionModificationRequest>()
             .unwrap()
             .update_pdr[0];
         assert_eq!(read.urr_id, pdr.urr_id);

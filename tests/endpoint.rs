@@ -995,7 +995,7 @@ async fn a_response_before_the_cancel_of_its_request_is_an_event() {
         });
         dropped.await.unwrap();
         let response = response_of(&mut endpoint).await;
-        assert!(response.as_heartbeat_response().is_ok(), "{response}");
+        assert!(response.body::<HeartbeatResponse>().is_ok(), "{response}");
     })
     .await;
 }

@@ -27,8 +27,13 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 - `Node::reserve_sequence_at()` reserves a specific sequence number for a raw request.
 - `request.cp_f_seid()`, and such a method for every IE of a message or a grouped IE. It
   returns the IE, or `Missing`, an error that names the IE and the message.
-- `message.as_heartbeat_request()`, and such a method for every message. It returns the
-  message, or `Error::WrongMessage`.
+- `message.body::<HeartbeatRequest>()` and `body_mut` return the message of that type, or
+  `Error::WrongMessage`.
+- `MessageBody`: the trait of the message structs. `HeartbeatRequest::MESSAGE_TYPE` is 1.
+- `CauseValue`, `RatTypeValue` and `RtpHeaderExtensionTypeValue` convert into their IE:
+  `response.set_cause(CauseValue::RequestAccepted)`.
+- `identity::Rates { uplink, downlink }` converts into an `Mbr` and a `Gbr`:
+  `qer.with_maximum_bitrate(rates)`. `identity` is the module of oxirush-utils.
 - `set_<ie>()`, `push_<ie>()` and `clear_<ie>()` change an IE in place.
 - `cause()`, `node_id()` and `recovery_time_stamp()` on `Message`.
 - `request_of()`: the request that a response answers.
@@ -64,6 +69,8 @@ If several of your dependencies use oxirush-utils, update them together. Types o
   [far])`.
 - **Breaking:** a list of values that borrow nothing, such as `urr_id`, is a `List`, not a
   `Vec`. Write `[id].into()` instead of `vec![id]`.
+- **Breaking:** `NetworkInstance::from_name()` returns a `Result`, not an `Option`. The error,
+  `Error::Name`, says what a name can be.
 - **Breaking:** `extra` is an `Extra`, not an `Octets`. Write `Extra::default()`.
 - **Breaking:** `Octets::from(&slice)` borrows, and `Octets::copied` is gone. Use
   `Octets::from(slice.to_vec())` to copy.
@@ -102,6 +109,7 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 | `NodeConfig::new(id, function, seconds)` | `NodeConfig::new(id, function, NtpTime(seconds))` |
 | `SessionEstablishmentRequest::new_n4(node, f_seid, pdr, far)` | `new_n4(node, f_seid, [pdr], [far])` |
 | `pdi.ue_ip_address = vec![address]` | `pdi.ue_ip_address = [address].into()` |
+| `NetworkInstance::from_name(name)`, an `Option` | `NetworkInstance::from_name(name)?` |
 | `extra: Octets::default()` | `extra: Extra::default()`, or `..Default::default()` |
 | `NodeId::Fqdn(Octets::from(&labels[..]))`, kept after `labels` | `NodeId::Fqdn(Octets::from(labels.clone()))` |
 | `Octets::copied(slice)` | `Octets::from(slice)` to borrow, `Octets::from(slice.to_vec())` to copy |

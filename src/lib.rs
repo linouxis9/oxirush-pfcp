@@ -30,7 +30,7 @@
 //! let octets = message.encode()?;
 //! let message = Message::decode(&octets)?;
 //! assert_eq!(message.to_string(), "PFCP Heartbeat Request (sequence 7)");
-//! let request = message.as_heartbeat_request()?;
+//! let request = message.body::<HeartbeatRequest>()?;
 //! assert_eq!(request.recovery_time_stamp()?.unix(), 1_700_000_000);
 //! # Ok::<(), Error>(())
 //! ```
@@ -154,6 +154,8 @@ pub use values::*;
 pub use values_clauses::*;
 pub use values_figures::*;
 
+pub use oxirush_utils::identity;
+
 /// JSON trees, re-exported from oxirush-utils.
 ///
 /// A [`Value`](tree::Value) is a JSON value, and `tree!` creates one from a literal. Use
@@ -196,7 +198,8 @@ impl oxirush_utils::tables::Protocol for Pfcp {
     }
 }
 
-pub use oxirush_utils::tables::{Missing, WrongMessage};
+pub use oxirush_utils::message::{MessageBody, WrongMessage};
+pub use oxirush_utils::tables::Missing;
 
 /// An error of decoding, encoding or reading a message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -280,10 +283,13 @@ pub enum Error {
         /// The clause of the IE.
         clause: &'static str,
     },
+    /// A name for [`NetworkInstance::from_name`] or [`ApnDnn::from_name`] has an empty label, a label
+    /// longer than 63 octets, or more than 253 octets.
+    Name,
     /// The IE that you asked for is absent, as in `request.cp_f_seid()?`.
     Missing(Missing),
     /// The message has another type than the one that you asked for, as in
-    /// `message.as_heartbeat_request()?`.
+    /// `message.body::<HeartbeatRequest>()?`.
     WrongMessage(WrongMessage),
 }
 
@@ -342,6 +348,9 @@ impl fmt::Display for Error {
                     f,
                     "invalid {ie}: {field} does not match the flags or the other fields (TS 29.244 {clause})"
                 )
+            }
+            Self::Name => {
+                f.write_str("expected a name of at most 253 octets, with labels of 1 to 63 octets")
             }
             Self::Missing(missing) => write!(f, "{missing}"),
             Self::WrongMessage(wrong) => write!(f, "{wrong}"),
