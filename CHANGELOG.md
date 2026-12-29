@@ -118,6 +118,9 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 
 ### Fixed
 
+- The first sequence number of a `Node` comes from its Recovery Time Stamp. It was always 1, so
+  a node that started again within a few seconds could get the answers that its peer kept for
+  the requests of the last start.
 - `Node` sends a Version Not Supported Response for ordinary responses in an
   unsupported version. Only a response matching the request type, sequence
   number and peer ends that request.

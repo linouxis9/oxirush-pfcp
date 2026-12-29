@@ -1170,18 +1170,18 @@ async fn the_requests_in_progress_are_bounded() {
         for request in [&mut first, &mut second, &mut third] {
             assert!(once(request).await.is_none());
         }
-        assert_eq!(next().await, 1);
+        let sequence = next().await;
         smf.with(|_, _| ()).await.unwrap();
         assert_eq!(smf.statistics().sent, 1);
         let response = HeartbeatResponse::new(RecoveryTimeStamp::new(NtpTime(1)));
-        let response = Message::node(1, response).encode().unwrap();
+        let response = Message::node(sequence, response).encode().unwrap();
         peer.send_to(&response, smf.local_addr()).await.unwrap();
         assert!(within(first).await.is_ok());
         assert!(once(&mut second).await.is_none());
-        assert_eq!(next().await, 2);
+        assert_eq!(next().await, sequence + 1);
         drop(second);
         let end = async {
-            assert_eq!(next().await, 3);
+            assert_eq!(next().await, sequence + 2);
             endpoint.close().await;
         };
         let (third, fourth, ()) = tokio::join!(third, ask(), end);
@@ -1332,10 +1332,8 @@ async fn a_local_send_failure_identifies_the_request() {
         let Err(EndpointError::Send(error)) = result else {
             panic!("{result:?}")
         };
-        assert_eq!(
-            (error.to, error.message_type, error.sequence),
-            (v6, Some(1), Some(1))
-        );
+        assert_eq!((error.to, error.message_type), (v6, Some(1)));
+        assert!(error.sequence.is_some());
         assert_eq!(smf.statistics().send_errors, 1);
         assert_eq!(error.kind, expected.kind());
         assert_eq!(error.raw_os_error, expected.raw_os_error());

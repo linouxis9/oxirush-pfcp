@@ -813,6 +813,16 @@ enum Queued {
     Datagram(Transmit),
 }
 
+/// The first sequence number of a node that started at `start`.
+///
+/// A peer keeps its last answers by address and sequence number, for a retransmission (§6.4).
+/// A node that starts again soon must not get them, so the numbers of two starts within a
+/// minute are more than 100,000 apart.
+const fn first_sequence(start: NtpTime) -> u32 {
+    // 2^24 divided by the golden ratio: its multiples are spread evenly
+    start.0.wrapping_mul(0x9e_3779) & 0x00ff_ffff
+}
+
 impl Node {
     /// Creates a node without associations or sessions.
     pub fn new(mut config: NodeConfig) -> Self {
@@ -822,8 +832,8 @@ impl Node {
         config.heartbeat = config.heartbeat.map(|interval| interval.max(LEAST));
         let sessions = Sessions::new(config.request_port);
         Self {
+            next_sequence: first_sequence(config.recovery_time_stamp),
             config,
-            next_sequence: 1,
             next_request: 1,
             next_seid: 1,
             next_received: 1,

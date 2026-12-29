@@ -474,3 +474,30 @@ fn the_controls_of_a_peer_start_again_with_its_association() {
     assert_eq!(smf.load_control(UPF), None);
     assert_eq!(smf.overload_control(UPF), None);
 }
+
+/// A node that starts again soon is answered anew: its sequence numbers are far from those of
+/// its last starts, whose answers the peer still keeps for a retransmission (§6.4).
+#[test]
+fn a_node_that_starts_again_is_not_given_an_answer_of_its_last_start() {
+    let mut upf = node(UPF, Function::Up);
+    let mut starts: Vec<u32> = Vec::new();
+    for second in 1000..1060 {
+        let mut smf = Node::new(NodeConfig {
+            recovery_time_stamp: NtpTime(second),
+            ..config(SMF, Function::Cp)
+        });
+        let id = (smf.request(at(1), UPF, Message::node(0, beat(second)))).unwrap();
+        let first = smf.sequence(id).unwrap();
+        for other in &starts {
+            let apart = first.abs_diff(*other);
+            assert!(
+                apart.min((1 << 24) - apart) > 100_000,
+                "{first} and {other}"
+            );
+        }
+        starts.push(first);
+        sent(&mut smf);
+        // The UPF gives its caller the request in the place of an answer that it keeps
+        set_up(&mut smf, &mut upf, at(1), cp_features(), up_features());
+    }
+}

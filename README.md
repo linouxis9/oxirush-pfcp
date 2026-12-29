@@ -206,7 +206,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The SMF sets up an association. The next timer is the retransmission
     let setup = AssociationSetupRequest::new(smf_id, RecoveryTimeStamp::new(started));
     let id = smf.request(now, upf_address, Message::node(0, setup))?;
-    assert_eq!(smf.sequence(id), Some(1));
+    let sequence = smf.sequence(id).ok_or("no sequence number")?;
     let datagram = smf.poll_transmit().ok_or("nothing to send")?;
     assert_eq!((datagram.to, datagram.octets.len()), (upf_address, 25));
     assert_eq!(smf.poll_timeout(), Some(Duration::from_secs(3)));
@@ -216,7 +216,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let Some(Event::Request { request, message }) = upf.poll_event() else {
         return Err("expected a request".into());
     };
-    assert_eq!(message.to_string(), "PFCP Association Setup Request (sequence 1)");
+    let expected = format!("PFCP Association Setup Request (sequence {sequence})");
+    assert_eq!(message.to_string(), expected);
     let recovery = RecoveryTimeStamp::new(started);
     let features = UpFunctionFeatures { ftup: true, ..Default::default() };
     let reply = AssociationSetupResponse::new(upf_id, CauseValue::RequestAccepted, recovery)
@@ -236,8 +237,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             other => format!("{other:?}"),
         });
     }
-    let association = "PFCP Association Setup Response (sequence 1)";
-    assert_eq!(events, ["associated with 10.0.0.2:8805", association]);
+    let association = format!("PFCP Association Setup Response (sequence {sequence})");
+    assert_eq!(events, ["associated with 10.0.0.2:8805", &association]);
     // The UPF advertises F-TEID allocation (TS 29.244 §5.5.1).
     assert!(smf.known(upf_address).and_then(|peer| peer.up_features).is_some_and(|up| up.ftup));
     assert_eq!(smf.poll_timeout(), Some(Duration::from_secs(60)));

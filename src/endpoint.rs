@@ -1066,6 +1066,7 @@ mod tests {
         })
         .await;
         task.flush().await;
+        let sequence = task.node.sequence(task.tokens[&0]).unwrap();
         for (refused, sent, errors) in [(true, 1, 1), (false, 2, 1)] {
             // An IPv4 socket refuses an IPv4-mapped IPv6 address
             task.ipv6 = refused;
@@ -1077,7 +1078,7 @@ mod tests {
             let waits = Err(oneshot::error::TryRecvError::Empty);
             assert_eq!(response.try_recv(), waits);
         }
-        let answer = Message::node(1, crate::HeartbeatResponse::new(stamp()));
+        let answer = Message::node(sequence, crate::HeartbeatResponse::new(stamp()));
         let now = task.start.elapsed();
         task.node
             .handle_datagram(now, to, &answer.encode().unwrap());
