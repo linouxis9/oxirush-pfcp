@@ -26,15 +26,18 @@ include = [
     "/LICENSE",
 ]
 
-# The crate is `no_std` and needs an allocator, but with `endpoint`.
+# Without `std`, the crate is `no_std` and needs an allocator.
 [features]
+default = ["std"]
+# A random first sequence number for each node.
+std = []
 # The tree of a message, its paths and its edits, on the engine of oxirush-utils.
 tree = ["oxirush-utils/tree"]
 # A PFCP entity without I/O: delivery, heartbeat, associations, sessions, load and
 # overload control.
 node = []
 # A node on a Tokio UDP socket, run by a task of its own.
-endpoint = ["node", "dep:tokio"]
+endpoint = ["node", "std", "dep:tokio"]
 # The layout of each value as the crate reads it, which the test `spec` compares with the
 # figures of the document: for that test alone.
 spec = []

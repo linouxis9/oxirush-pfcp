@@ -100,8 +100,17 @@ The documentation on docs.rs is that of 0.1. For this version, run
 | Run a PFCP node with your own sockets and timers | `node::Node` | `node` |
 | Run a PFCP node on Tokio | `endpoint::Endpoint` | `endpoint` |
 
-No feature is enabled by default. `endpoint` needs `std`, and enables `node`. Without
-it, the crate needs only an allocator. The minimum supported Rust version is 1.88.
+| Feature | Adds |
+|---------|------|
+| `std`, enabled by default | A random first sequence number for each `Node` |
+| `tree` | Trees and paths |
+| `node` | `Node` |
+| `endpoint` | `Endpoint`, on Tokio. It enables `node` and `std` |
+
+For `no_std`, set `default-features = false`. The crate then needs only an allocator, and the
+first sequence number of a `Node` comes from its Recovery Time Stamp.
+
+The minimum supported Rust version is 1.88.
 
 ## Read a capture
 

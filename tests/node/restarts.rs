@@ -475,29 +475,42 @@ fn the_controls_of_a_peer_start_again_with_its_association() {
     assert_eq!(smf.overload_control(UPF), None);
 }
 
-/// A node that starts again soon is answered anew: its sequence numbers are far from those of
-/// its last starts, whose answers the peer still keeps for a retransmission (§6.4).
-#[test]
-fn a_node_that_starts_again_is_not_given_an_answer_of_its_last_start() {
+/// A node that starts again soon is answered anew: `apart` holds for its first sequence number
+/// and that of each start before it, whose answers the peer still keeps for a retransmission
+/// (§6.4). `starts` are the Recovery Time Stamps.
+fn answered_anew(starts: impl IntoIterator<Item = u32>, apart: impl Fn(u32, u32) -> bool) {
     let mut upf = node(UPF, Function::Up);
-    let mut starts: Vec<u32> = Vec::new();
-    for second in 1000..1060 {
+    let mut firsts: Vec<u32> = Vec::new();
+    for start in starts {
         let mut smf = Node::new(NodeConfig {
-            recovery_time_stamp: NtpTime(second),
+            recovery_time_stamp: NtpTime(start),
             ..config(SMF, Function::Cp)
         });
-        let id = (smf.request(at(1), UPF, Message::node(0, beat(second)))).unwrap();
+        let id = (smf.request(at(1), UPF, Message::node(0, beat(start)))).unwrap();
         let first = smf.sequence(id).unwrap();
-        for other in &starts {
-            let apart = first.abs_diff(*other);
-            assert!(
-                apart.min((1 << 24) - apart) > 100_000,
-                "{first} and {other}"
-            );
+        for other in &firsts {
+            assert!(apart(first, *other), "{first} and {other}");
         }
-        starts.push(first);
+        firsts.push(first);
         sent(&mut smf);
         // The UPF gives its caller the request in the place of an answer that it keeps
         set_up(&mut smf, &mut upf, at(1), cp_features(), up_features());
     }
+}
+
+/// With `std`, two starts within the same second are answered anew too.
+#[cfg(feature = "std")]
+#[test]
+fn a_node_that_starts_again_is_not_given_an_answer_of_its_last_start() {
+    answered_anew([1000, 1000], |first, other| first != other);
+}
+
+/// Without `std`, the starts of a minute are, one each second.
+#[cfg(not(feature = "std"))]
+#[test]
+fn a_node_that_starts_again_is_not_given_an_answer_of_its_last_start() {
+    answered_anew(1000..1060, |first, other| {
+        let apart = first.abs_diff(other);
+        apart.min((1 << 24) - apart) > 100_000
+    });
 }

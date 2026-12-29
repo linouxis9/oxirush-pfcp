@@ -52,6 +52,8 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 
 ### Changed
 
+- **Breaking:** the new feature `std` is enabled by default. For `no_std`, set
+  `default-features = false`.
 - **Breaking:** `Message` and the types with octets have a lifetime: `Message<'a>`. Use
   `into_owned()`, or `OwnedMessage`, `OwnedCreatePdr`, `OwnedNodeId` and so on, to keep a
   value.
@@ -118,9 +120,9 @@ If several of your dependencies use oxirush-utils, update them together. Types o
 
 ### Fixed
 
-- The first sequence number of a `Node` comes from its Recovery Time Stamp. It was always 1, so
-  a node that started again within a few seconds could get the answers that its peer kept for
-  the requests of the last start.
+- The first sequence number of a `Node` is random with the feature `std`, and comes from its
+  Recovery Time Stamp without it. It was always 1, so a node that started again within a few
+  seconds could get the answers that its peer kept for the requests of the last start.
 - `Node` sends a Version Not Supported Response for ordinary responses in an
   unsupported version. Only a response matching the request type, sequence
   number and peer ends that request.

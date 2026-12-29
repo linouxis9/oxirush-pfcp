@@ -70,8 +70,15 @@
     doc = "| Run a PFCP node on Tokio | `endpoint` | `endpoint` |"
 )]
 //!
-//! No feature is enabled by default. The crate is `no_std` and needs an allocator. The
-//! feature `endpoint` needs `std`.
+//! | Feature | Adds |
+//! |---------|------|
+//! | `std`, enabled by default | A random first sequence number for each `Node` |
+//! | `tree` | Trees and paths |
+//! | `node` | `Node` |
+//! | `endpoint` | `Endpoint`, on Tokio. It enables `node` and `std` |
+//!
+//! For `no_std`, set `default-features = false`. The crate then needs only an allocator, and the
+//! first sequence number of a `Node` comes from its Recovery Time Stamp.
 //!
 //! # Messages and IEs
 //!
@@ -101,7 +108,7 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
 extern crate alloc;
-#[cfg(any(test, feature = "endpoint"))]
+#[cfg(any(test, feature = "std"))]
 extern crate std;
 
 mod across;

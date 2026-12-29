@@ -813,14 +813,23 @@ enum Queued {
     Datagram(Transmit),
 }
 
-/// The first sequence number of a node that started at `start`.
+/// The first sequence number of a node that started at `start`: a random one with `std`, and
+/// one from `start` without it.
 ///
 /// A peer keeps its last answers by address and sequence number, for a retransmission (§6.4).
-/// A node that starts again soon must not get them, so the numbers of two starts within a
-/// minute are more than 100,000 apart.
-const fn first_sequence(start: NtpTime) -> u32 {
+/// A node that starts again soon must not get them. Without `std`, the numbers of two starts
+/// within a minute are more than 100,000 apart, but those of two starts within the same second
+/// are equal.
+fn first_sequence(start: NtpTime) -> u32 {
+    #[cfg(feature = "std")]
+    let number = {
+        use std::hash::{BuildHasher, RandomState};
+        RandomState::new().hash_one(start.0) as u32
+    };
     // 2^24 divided by the golden ratio: its multiples are spread evenly
-    start.0.wrapping_mul(0x9e_3779) & 0x00ff_ffff
+    #[cfg(not(feature = "std"))]
+    let number = start.0.wrapping_mul(0x9e_3779);
+    number & 0x00ff_ffff
 }
 
 impl Node {
